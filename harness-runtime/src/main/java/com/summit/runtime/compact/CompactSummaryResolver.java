@@ -1,13 +1,12 @@
 package com.summit.runtime.compact;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.summit.core.json.JsonFieldScanner;
 import com.summit.core.json.LenientJsonReader;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Parses the raw text returned by the context-compaction model into a {@link ContextSummary}.
@@ -96,7 +95,11 @@ public final class CompactSummaryResolver {
                         + "from the raw text");
                 return salvaged;
             }
-        } catch (Exception unexpected) {
+        } catch (Exception | StackOverflowError unexpected) {
+            // StackOverflowError is listed explicitly: it is an Error, so "catch (Exception)" does not
+            // stop it, and a throw here aborts the caller's compaction without closing its telemetry
+            // pair. Salvage runs on model output, which is exactly the kind of input that used to
+            // drive the field patterns into a stack overflow.
             log.warn("【context-summary】failed to salvage the summary fields of the compact output, "
                     + "falling back to the raw text", unexpected);
         }
@@ -154,7 +157,9 @@ public final class CompactSummaryResolver {
     }
 
     /**
-     * Reads the summary fields straight out of the raw text with lenient, key-based patterns.
+     * Reads the summary fields straight out of the raw text with a lenient, key-based linear scan
+     * ({@link JsonFieldScanner}: a regex for a JSON string body recurses per character and overflows
+     * the stack on a long value, which is how salvage used to crash the whole request).
      * Used when the output holds no balanced JSON object at all (truncated output, prose
      * around the fields, ...) so the structured parts are still preserved instead of dumping
      * the whole raw text into the rebuilt context.
@@ -181,11 +186,9 @@ public final class CompactSummaryResolver {
     /** First {@code "key": "value"} occurrence of any of the given keys, unescaped. */
     private static String firstQuotedField(String text, String... names) {
         for (String name : names) {
-            // Pattern.quote: key aliases such as "completed[]" carry regex metacharacters.
-            Matcher matcher = Pattern.compile("\"" + Pattern.quote(name) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-                    .matcher(text);
-            if (matcher.find()) {
-                return unescape(matcher.group(1));
+            String value = JsonFieldScanner.readString(text, name);
+            if (value != null) {
+                return value;
             }
         }
         return null;
@@ -193,46 +196,13 @@ public final class CompactSummaryResolver {
 
     /** First {@code "key": [...]} occurrence of any of the given keys; both quoted and bare items are read. */
     private static List<String> listField(String text, String... names) {
-        List<String> result = new ArrayList<>();
         for (String name : names) {
-            // Pattern.quote: key aliases such as "completed[]" carry regex metacharacters.
-            Matcher array = Pattern.compile("\"" + Pattern.quote(name) + "\"\\s*:\\s*\\[([^]]*)").matcher(text);
-            if (!array.find()) {
-                continue;
-            }
-            Matcher item = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(array.group(1));
-            while (item.find()) {
-                String value = unescape(item.group(1));
-                if (!value.isBlank()) {
-                    result.add(value);
-                }
-            }
-            return result;
-        }
-        return result;
-    }
-
-    /** Resolves the escapes a model writes inside JSON string values (\\n, \\t, \\", \\\\). */
-    private static String unescape(String value) {
-        if (value == null || value.indexOf('\\') < 0) {
-            return value;
-        }
-        StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c != '\\' || i + 1 >= value.length()) {
-                out.append(c);
-                continue;
-            }
-            char next = value.charAt(++i);
-            switch (next) {
-                case 'n' -> out.append('\n');
-                case 't' -> out.append('\t');
-                case 'r' -> out.append('\r');
-                default -> out.append(next);
+            List<String> items = JsonFieldScanner.readStringArray(text, name);
+            if (items != null) {
+                return items.stream().filter(item -> !item.isBlank()).toList();
             }
         }
-        return out.toString();
+        return List.of();
     }
 
     private static String preview(String text) {

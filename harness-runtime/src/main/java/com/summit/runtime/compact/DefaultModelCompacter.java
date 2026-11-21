@@ -75,7 +75,10 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
             usage.publish(execution, ContextUpdateEvent.Phase.SQUEEZE_COMPLETED,
                     ContextUpdateEvent.Band.SUMMARY, "Model compaction completed");
             return true;
-        } catch (Exception e) {
+        } catch (Exception | StackOverflowError e) {
+            // StackOverflowError is caught on purpose: it is an Error, so it would otherwise escape and
+            // leave SQUEEZE_STARTED without its COMPLETED pair, keeping every consumer on "in flight".
+            // Failing the squeeze is the correct outcome here; the context simply stays uncompressed.
             log.warn("Model compaction failed: executionId={}", execution.getId(), e);
             usage.publish(execution, ContextUpdateEvent.Phase.SQUEEZE_COMPLETED,
                     ContextUpdateEvent.Band.SUMMARY, "Model compaction failed");

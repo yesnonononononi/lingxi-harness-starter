@@ -131,6 +131,35 @@ class CompactSummaryResolverTest {
         assertTrue(rebuilt.getFirst().contains("unresolved:\n[verify downstream listener]"));
     }
 
+    /**
+     * Long field values used to take the whole request down with a {@link StackOverflowError}: salvage
+     * read the fields with {@code ((?:[^"\\]|\\.)*)}, a quantified alternation the JDK engine recurses
+     * per repetition, so a few thousand characters of value were enough to exhaust the thread stack
+     * (measured: safe at 1000, fatal at 3000 characters on a 1 MB stack). Every shape below is real
+     * compact-model output: a value cut mid-string, a closed value inside an output whose tail was cut,
+     * and an escape-dense value.
+     */
+    @Test
+    void longFieldValuesAreSalvagedInsteadOfOverflowingTheStack() {
+        String body = "x".repeat(40_000);
+
+        ContextSummary cutMidValue = CompactSummaryResolver.resolve("{\"goal\": \"g\", \"summary\": \"" + body);
+        assertNotNull(cutMidValue);
+        assertEquals("g", cutMidValue.getGoal());
+        assertTrue(cutMidValue.getSummary().length() <= 20_000, "fallback keeps its length cap");
+
+        ContextSummary closedLongValue = CompactSummaryResolver.resolve(
+                "{\"goal\": \"g\", \"summary\": \"" + body + "\", \"pending\": [\"task-");
+        assertNotNull(closedLongValue);
+        assertEquals(body, closedLongValue.getSummary());
+
+        String escapeDense = "a\\\"b".repeat(10_000);
+        ContextSummary escapedValue = CompactSummaryResolver.resolve(
+                "{\"summary\": \"" + escapeDense + "\", \"pending\": [\"task-");
+        assertNotNull(escapedValue);
+        assertEquals("a\"b".repeat(10_000), escapedValue.getSummary());
+    }
+
     private static ConversationManager stubManager(List<String> rebuilt) {
         return (ConversationManager) Proxy.newProxyInstance(
                 ConversationManager.class.getClassLoader(),
