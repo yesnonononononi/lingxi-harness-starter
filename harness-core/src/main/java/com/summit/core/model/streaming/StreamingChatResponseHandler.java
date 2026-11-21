@@ -22,5 +22,11 @@ public interface StreamingChatResponseHandler {
     }
 
     void onFinalResponse(ChatResponseEntity chatResponseEntity);
+
+
+    /** Signals that the stream transport received an event or keepalive frame. */
+    default void onStreamingActivity() {
+    }
+
     void onError(Throwable err);
 }

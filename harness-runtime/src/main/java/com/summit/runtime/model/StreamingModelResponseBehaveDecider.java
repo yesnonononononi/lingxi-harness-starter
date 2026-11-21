@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @Slf4j
 @Getter
 public class StreamingModelResponseBehaveDecider implements StreamingModelResponseHandler {
-    public static final Duration DEFAULT_ACTIVE_WINDOW = Duration.ofSeconds(30);
+    public static final Duration DEFAULT_ACTIVE_WINDOW = Duration.ofSeconds(65);
     public static final Duration DEFAULT_HEARTBEAT_INTERVAL = Duration.ofSeconds(5);
 
     private static final ExecutorService CANCEL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
@@ -83,7 +83,7 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
     /**
      * Creates a streaming decider with configurable idle-timeout window and watchdog heartbeat interval.
      *
-     * @param activeWindow      max allowed silence between stream events; defaults to 30 seconds when {@code null}
+     * @param activeWindow      max allowed silence between stream events; defaults to 65 seconds when {@code null}
      * @param heartbeatInterval watchdog polling interval; defaults to 5 seconds when {@code null}
      */
     public StreamingModelResponseBehaveDecider(
@@ -191,6 +191,13 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
         }
 
 
+    }
+
+    @Override
+    public void onStreamingActivity() {
+        if (!this.reject.get()) {
+            ping();
+        }
     }
 
     @Override

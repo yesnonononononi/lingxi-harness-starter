@@ -465,6 +465,35 @@ class StreamingModelResponseBehaveDeciderTest {
         assertEquals(0, transport.cancelCount());
     }
 
+    @Test
+    void streamingActivityKeepsStreamAlivePastActiveWindow() throws Exception {
+        assertEquals(Duration.ofSeconds(65), StreamingModelResponseBehaveDecider.DEFAULT_ACTIVE_WINDOW);
+        CompletableFuture<ChatResponseEntity> future = new CompletableFuture<>();
+        StreamingModelResponseBehaveDecider handler = new StreamingModelResponseBehaveDecider(
+                new RuntimeEventPublisher(List.of()),
+                new AgentEventPublisher(List.of()),
+                StreamingModelResponseBehaveDecider.StreamingResponseContext.builder()
+                        .executionId("execution-1")
+                        .agentId("chatAgent")
+                        .responseId("1234567890123456789")
+                        .future(future)
+                        .build(),
+                null,
+                Duration.ofMillis(120),
+                Duration.ofMillis(20));
+        RecordingTransport transport = new RecordingTransport();
+
+        handler.onStreamStart(transport);
+        for (int i = 0; i < 4; i++) {
+            Thread.sleep(45);
+            handler.onStreamingActivity();
+        }
+        handler.onFinalResponse(response("completed"));
+
+        assertEquals("completed", future.get(1, TimeUnit.SECONDS).getAiMessageEntity().text());
+        assertEquals(0, transport.cancelCount());
+    }
+
     private static ChatResponseEntity response(String text) {
         return ChatResponseEntity.builder()
                 .aiMessageEntity(AiMessageEntity.builder().text(text).build())

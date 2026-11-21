@@ -180,6 +180,10 @@ public class ModelChatResolver {
 
                 checkInterruption(signal, streamingHandler);
 
+                if (line.startsWith(":") || line.startsWith("event:")) {
+                    streamingModelResponseHandler.onStreamingActivity();
+                    continue;
+                }
                 if (!line.startsWith("data:")) continue;
 
                 String payload = line.substring(5).strip();
@@ -188,6 +192,7 @@ public class ModelChatResolver {
                     done = true;
                     break;
                 }
+                streamingModelResponseHandler.onStreamingActivity();
 
                 ChatCompletionResponse response = JSON.readValue(payload, ChatCompletionResponse.class);
                 if (response.getError() != null && !response.getError().isNull()) {

@@ -117,11 +117,14 @@ final class AnthropicStreaming implements StreamingHandler {
         StringBuilder data = new StringBuilder();
         String line;
         while (!isCancelled() && (line = reader.readLine()) != null) {
-            if (line.startsWith("data:")) {
+            if (line.startsWith(":") || line.startsWith("event:")) {
+                handler.onStreamingActivity();
+            } else if (line.startsWith("data:")) {
                 if (!data.isEmpty()) data.append('\n');
                 int start = line.startsWith("data: ") ? 6 : 5;
                 data.append(line, start, line.length());
             } else if (line.isEmpty() && !data.isEmpty() && !isCancelled()) {
+                handler.onStreamingActivity();
                 JsonNode event = mapper.readTree(data.toString());
                 data.setLength(0);
                 if (message.accept(event)) return message.finish();
