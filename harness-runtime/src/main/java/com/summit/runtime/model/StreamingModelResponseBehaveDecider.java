@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @Slf4j
 @Getter
 public class StreamingModelResponseBehaveDecider implements StreamingModelResponseHandler {
-    public static final Duration DEFAULT_ACTIVE_WINDOW = Duration.ofSeconds(65);
+    public static final Duration DEFAULT_ACTIVE_WINDOW = Duration.ofSeconds(180);
     public static final Duration DEFAULT_HEARTBEAT_INTERVAL = Duration.ofSeconds(5);
 
     private static final ExecutorService CANCEL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
