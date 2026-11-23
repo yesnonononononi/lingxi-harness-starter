@@ -25,6 +25,8 @@ class ExecutionModelMetricsTest {
         assertEquals(400L, timing.firstTokenMillis(), "TTFT comes from the first round only");
         assertEquals(2000L, timing.modelMillis());
         assertEquals(2, timing.roundCount());
+        assertEquals(1350L, timing.generationMillis(),
+                "each round contributes its own output minus its own TTFT: (1200-400)+(800-250)");
     }
 
     @Test
@@ -38,5 +40,6 @@ class ExecutionModelMetricsTest {
         assertNull(timing.firstTokenMillis(), "non-streaming reports no first token");
         assertEquals(600L, timing.modelMillis());
         assertEquals(1, timing.roundCount(), "a null round is not counted");
+        assertEquals(600L, timing.generationMillis(), "non-streaming generation is the whole output span");
     }
 }

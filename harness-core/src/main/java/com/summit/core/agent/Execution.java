@@ -70,6 +70,8 @@ public class Execution {
     private long modelMillis;
     /** First loop round's time-to-first-token; {@code null} for a non-streaming execution. */
     private Long firstTokenMillis;
+    /** Summed pure-generation span across rounds (each round's output minus its own TTFT). */
+    private long generationMillis;
     /** Loop rounds that contributed timing; the TTFT divisor stays per execution, never per round. */
     private int modelRoundCount;
 
@@ -215,11 +217,12 @@ public class Execution {
         }
         this.modelRoundCount++;
         this.modelMillis += metrics.outputMillis();
+        this.generationMillis += metrics.generationMillis();
     }
 
     /** Snapshot of accumulated timing for the terminal event. */
     public ExecutionTiming toTiming(){
-        return new ExecutionTiming(modelMillis, firstTokenMillis, modelRoundCount);
+        return new ExecutionTiming(modelMillis, firstTokenMillis, modelRoundCount, generationMillis);
     }
     public void start(){
         this.executionState = ExecutionState.RUNNING;
