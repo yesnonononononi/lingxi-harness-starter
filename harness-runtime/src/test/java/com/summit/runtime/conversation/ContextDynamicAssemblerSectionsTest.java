@@ -42,7 +42,10 @@ class ContextDynamicAssemblerSectionsTest {
     private static final String MCP_SECTION_BODY = MCP_BODY + "\n- github - GitHub remote tools - 1 tools";
 
     private static final String SKILL_BODY =
-            "Before using a skill, call `read_skill` if you have  with its entry path below. "
+            "If the user names a skill, or the task clearly matches a skill's description, call `read_skill` with that skill's exact entry path before taking any task action. "
+                    + "Load every applicable skill first, then follow its instructions in full. "
+                    + "The catalog below carries summaries only: never infer or act on a skill's instructions until you have loaded it. "
+                    + "If a skill's full text is already present in this conversation (for example, because the user invoked it directly), follow it and do not load it again. "
                     + "Paths refer to the host-side Skill resources, independently of the execution workspace. "
                     + "Read referenced files with the same tool, resolving references against the directory of the file that contains them.\n"
                     + "\n- demo: Demo skill"

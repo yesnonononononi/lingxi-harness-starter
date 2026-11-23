@@ -207,7 +207,10 @@ public class ContextDynamicAssembler {
         if (skills == null || skills.isEmpty()) return null;
         StringBuilder stringBuilder = new StringBuilder();
 
-        stringBuilder.append("Before using a skill, call `read_skill` if you have  with its entry path below. ")
+        stringBuilder.append("If the user names a skill, or the task clearly matches a skill's description, call `read_skill` with that skill's exact entry path before taking any task action. ")
+                .append("Load every applicable skill first, then follow its instructions in full. ")
+                .append("The catalog below carries summaries only: never infer or act on a skill's instructions until you have loaded it. ")
+                .append("If a skill's full text is already present in this conversation (for example, because the user invoked it directly), follow it and do not load it again. ")
                 .append("Paths refer to the host-side Skill resources, independently of the execution workspace. ")
                 .append("Read referenced files with the same tool, resolving references against the directory of the file that contains them.\n");
 
