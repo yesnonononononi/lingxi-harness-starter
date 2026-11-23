@@ -47,9 +47,9 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
 
     /**
      * Request-send instant, and the first emitted token's instant, both in {@link System#nanoTime()}
-     * terms. Zero means "not observed yet": the first delta or {@link #onStreamStart} seeds the start,
-     * and a delta that arrives before {@link #markInvocationStart} still yields a finite span. They
-     * exist so the per-round audit can report TTFT and total output span without the terminal snapshot.
+     * terms. Zero means "not observed yet": the first non-empty delta seeds the token instant, while
+     * the request instant comes only from {@link #markInvocationStart}. They exist so the per-round
+     * audit can report TTFT and total output span without the terminal snapshot.
      */
     private final AtomicLong invocationStartNanos = new AtomicLong();
     private final AtomicLong firstTokenNanos = new AtomicLong();
@@ -105,7 +105,7 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
             Duration heartbeatInterval) {
         this.runtimeEventPublisher = runtimeEventPublisher;
         this.agentEventPublisher = agentEventPublisher;
-        this.streamingResponseContext = Objects.requireNonNull( streamingResponseContext, "streamingResponseContext must not be null");
+        this.streamingResponseContext = Objects.requireNonNull(streamingResponseContext, "streamingResponseContext must not be null");
         this.control = control;
 
         Duration effectiveWindow = activeWindow != null ? activeWindow : DEFAULT_ACTIVE_WINDOW;
@@ -129,7 +129,7 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
         if (rejectDelta(streamingHandler)) {
             return;
         }
-        this.invocationStartNanos.compareAndSet(0L, System.nanoTime());
+
         this.lastActivityTime.set(System.nanoTime());
 
         this.watchDog.start();
@@ -137,8 +137,9 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
 
     /**
      * Marks the instant the request was handed to the transport, so TTFT spans from request-send and
-     * not from stream-open. Called by the invoker just before {@code model.chat}; when it is skipped
-     * (e.g. a decider driven directly in a test) {@link #onStreamStart} seeds the same baseline.
+     * not from stream-open. Called by the invoker just before {@code model.chat}; it is the single
+     * source of that baseline, and skipping it means this attempt reports no timing rather than a
+     * flattering one.
      */
     public void markInvocationStart() {
         this.invocationStartNanos.set(System.nanoTime());
@@ -148,7 +149,7 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
     public void onPartialResponse(String partialResponse, StreamingHandler streamingHandler) {
         if (rejectDelta(streamingHandler)) return;
         ping();
-        if (partialResponse != null && !partialResponse.isEmpty()) {
+        if (!partialResponse.isEmpty()) {
             this.firstTokenNanos.compareAndSet(0L, System.nanoTime());
         }
         int offset = responseOffset;
@@ -172,7 +173,8 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
         if (rejectDelta(streamingHandler)) return;
         int offset = thinkingOffset;
         ping();
-        if (partialThinking != null && !partialThinking.isEmpty()) {
+        // Same rule as text: thinking counts as the first token, but only once it carries content.
+        if (!partialThinking.isEmpty()) {
             this.firstTokenNanos.compareAndSet(0L, System.nanoTime());
         }
         thinkingOffset += partialThinking.length();
@@ -202,6 +204,7 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
             return;
         }
         ping();
+
         if (partialArguments != null && !partialArguments.isEmpty()) {
             this.firstTokenNanos.compareAndSet(0L, System.nanoTime());
         }
@@ -338,14 +341,14 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
     }
 
 
-
     private void ping() {
         lastActivityTime.accumulateAndGet(System.nanoTime(), Math::max);
     }
 
     /**
      * Snapshot of this attempt's timing, or {@code null} when no request-start was ever observed
-     * (a decider that never received {@link #markInvocationStart} or {@link #onStreamStart}).
+     * (a decider that never received {@link #markInvocationStart}). No fallback baseline is invented:
+     * a missing marker must surface as "no timing", never as a flattering TTFT measured from stream-open.
      */
     private ResponseMetrics buildMetrics() {
         long startNanos = invocationStartNanos.get();
@@ -357,13 +360,6 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
                 : TimeUnit.NANOSECONDS.toMillis(firstNanos - startNanos);
         return ResponseMetrics.streaming(firstTokenMillis, outputMillis);
     }
-
-
-
-
-
-
-
 
 
     /**

@@ -501,7 +501,13 @@ class StreamingModelResponseBehaveDeciderTest {
         StreamingModelResponseBehaveDecider handler = decider(future, null);
         RecordingTransport transport = new RecordingTransport();
 
+        // The invoker owns this marker in production; a decider driven directly has to set it, or the
+        // attempt reports no timing at all instead of timing that starts at stream-open.
+        handler.markInvocationStart();
         handler.onStreamStart(transport);
+        Thread.sleep(20);
+        // 空增量是真实存在的（provider 先开流再给内容），它不消耗「首字」。
+        handler.onPartialResponse("", transport);
         Thread.sleep(20);
         handler.onPartialResponse("hello", transport);
         Thread.sleep(20);
@@ -511,9 +517,24 @@ class StreamingModelResponseBehaveDeciderTest {
         assertNotNull(metrics);
         assertTrue(metrics.streaming());
         assertNotNull(metrics.firstTokenMillis());
-        assertTrue(metrics.firstTokenMillis() >= 20, "TTFT spans to the first delta");
+        assertTrue(metrics.firstTokenMillis() >= 40, "空增量不算首字：TTFT 从请求发出到第一个非空增量");
         assertTrue(metrics.outputMillis() >= metrics.firstTokenMillis());
         assertTrue(metrics.generationMillis() > 0);
+    }
+
+    @Test
+    void withoutInvocationMarkerNoTimingIsReported() throws Exception {
+        CompletableFuture<ChatResponseEntity> future = new CompletableFuture<>();
+        StreamingModelResponseBehaveDecider handler = decider(future, null);
+        RecordingTransport transport = new RecordingTransport();
+
+        // 没有请求起点（生产上只可能因为漏了 markInvocationStart）：宁可不报时序，
+        // 也不要一个「从建流开始算」的好看 TTFT，否则缺陷会以指标变好的形式藏起来。
+        handler.onStreamStart(transport);
+        handler.onPartialResponse("hello", transport);
+        handler.onFinalResponse(response("hello"));
+
+        assertNull(future.get(1, TimeUnit.SECONDS).getMetrics());
     }
 
     private static ChatResponseEntity response(String text) {
