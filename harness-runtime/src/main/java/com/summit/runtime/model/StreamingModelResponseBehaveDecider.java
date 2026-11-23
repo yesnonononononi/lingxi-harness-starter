@@ -1,6 +1,7 @@
 package com.summit.runtime.model;
 
 import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.conversation.api.ResponseMetrics;
 import com.summit.core.conversation.event.*;
 import com.summit.core.exception.ResponseTimeoutException;
 import com.summit.core.model.ModelInvocationUsage;
@@ -43,6 +44,15 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
     private final ResponseWatchDog watchDog;
     private final long activeWindow;
     private final AtomicLong lastActivityTime = new AtomicLong();
+
+    /**
+     * Request-send instant, and the first emitted token's instant, both in {@link System#nanoTime()}
+     * terms. Zero means "not observed yet": the first delta or {@link #onStreamStart} seeds the start,
+     * and a delta that arrives before {@link #markInvocationStart} still yields a finite span. They
+     * exist so the per-round audit can report TTFT and total output span without the terminal snapshot.
+     */
+    private final AtomicLong invocationStartNanos = new AtomicLong();
+    private final AtomicLong firstTokenNanos = new AtomicLong();
 
 
     @Builder
@@ -119,15 +129,28 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
         if (rejectDelta(streamingHandler)) {
             return;
         }
+        this.invocationStartNanos.compareAndSet(0L, System.nanoTime());
         this.lastActivityTime.set(System.nanoTime());
 
         this.watchDog.start();
+    }
+
+    /**
+     * Marks the instant the request was handed to the transport, so TTFT spans from request-send and
+     * not from stream-open. Called by the invoker just before {@code model.chat}; when it is skipped
+     * (e.g. a decider driven directly in a test) {@link #onStreamStart} seeds the same baseline.
+     */
+    public void markInvocationStart() {
+        this.invocationStartNanos.set(System.nanoTime());
     }
 
     @Override
     public void onPartialResponse(String partialResponse, StreamingHandler streamingHandler) {
         if (rejectDelta(streamingHandler)) return;
         ping();
+        if (partialResponse != null && !partialResponse.isEmpty()) {
+            this.firstTokenNanos.compareAndSet(0L, System.nanoTime());
+        }
         int offset = responseOffset;
         responseOffset += partialResponse.length();
 
@@ -149,6 +172,9 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
         if (rejectDelta(streamingHandler)) return;
         int offset = thinkingOffset;
         ping();
+        if (partialThinking != null && !partialThinking.isEmpty()) {
+            this.firstTokenNanos.compareAndSet(0L, System.nanoTime());
+        }
         thinkingOffset += partialThinking.length();
 
         this.agentEventPublisher.onPartialThinking(
@@ -176,6 +202,9 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
             return;
         }
         ping();
+        if (partialArguments != null && !partialArguments.isEmpty()) {
+            this.firstTokenNanos.compareAndSet(0L, System.nanoTime());
+        }
         if (id != null && !id.isEmpty() && name != null && !this.hasSentPartialToolCall.contains(id)) {
             this.runtimeEventPublisher.onToolCallPreparing(ToolCallPrepareEvent.builder()
                     .executionId(streamingResponseContext.executionId())
@@ -230,6 +259,7 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
                 completeInterruption(kind);
                 return;
             }
+            completeResponse.setMetrics(buildMetrics());
             completeResponse.setResponseId(streamingResponseContext.responseId());
             this.agentEventPublisher.onCompleteText(
                     AgentCompleteTextEvent.builder()
@@ -311,6 +341,21 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
 
     private void ping() {
         lastActivityTime.accumulateAndGet(System.nanoTime(), Math::max);
+    }
+
+    /**
+     * Snapshot of this attempt's timing, or {@code null} when no request-start was ever observed
+     * (a decider that never received {@link #markInvocationStart} or {@link #onStreamStart}).
+     */
+    private ResponseMetrics buildMetrics() {
+        long startNanos = invocationStartNanos.get();
+        if (startNanos == 0L) return null;
+        long outputMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        long firstNanos = firstTokenNanos.get();
+        long firstTokenMillis = firstNanos == 0L
+                ? outputMillis
+                : TimeUnit.NANOSECONDS.toMillis(firstNanos - startNanos);
+        return ResponseMetrics.streaming(firstTokenMillis, outputMillis);
     }
 
 

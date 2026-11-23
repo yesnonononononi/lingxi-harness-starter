@@ -51,7 +51,9 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -102,6 +104,26 @@ class ModelInvocationAttemptTest {
         assertEquals("1", result.getResponseId());
         assertEquals(result.getResponseId(), fixture.execution.getLastResponseId());
         assertFalse(commands.getFirst().requireRetry());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void responseCarriesRoundTimingMetrics(boolean streaming) throws Exception {
+        Fixture fixture = new Fixture(streaming, null);
+        AbstractInvoker invoker = fixture.invoker(request -> response());
+
+        ChatResponseEntity result = invoker.invoke(fixture.attempts(new ArrayList<>()));
+
+        var metrics = result.getMetrics();
+        assertNotNull(metrics);
+        assertEquals(streaming, metrics.streaming());
+        assertTrue(metrics.outputMillis() >= 0);
+        if (streaming) {
+            assertNotNull(metrics.firstTokenMillis());
+            assertTrue(metrics.firstTokenMillis() <= metrics.outputMillis());
+        } else {
+            assertNull(metrics.firstTokenMillis());
+        }
     }
 
     @ParameterizedTest

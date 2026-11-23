@@ -53,4 +53,6 @@ public class ChatResponseEntity {
     private AiMessageEntity aiMessageEntity;
     private Meta meta;
     private TokenUsageEntity tokenUsage;
+    /** Per-round timing facts; {@code null} until the invoker that produced this response fills it. */
+    private ResponseMetrics metrics;
 }

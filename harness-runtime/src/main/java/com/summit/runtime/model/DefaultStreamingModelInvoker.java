@@ -31,6 +31,7 @@ public class DefaultStreamingModelInvoker extends AbstractInvoker {
             throw new IllegalStateException("streamingChatResponseHandler must not be null for a streaming invocation");
         }
         try {
+            handler.markInvocationStart();
             this.model.chat(chatCommand.chatRequest(), handler);
         } catch (RuntimeException | Error error) {
             handler.onError(error);

@@ -3,6 +3,7 @@ package com.summit.runtime.model;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.conversation.api.ResponseMetrics;
 import com.summit.core.conversation.event.AgentPartialTextEvent;
 import com.summit.core.conversation.event.AgentPartialThinkingEvent;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
@@ -467,7 +468,7 @@ class StreamingModelResponseBehaveDeciderTest {
 
     @Test
     void streamingActivityKeepsStreamAlivePastActiveWindow() throws Exception {
-        assertEquals(Duration.ofSeconds(65), StreamingModelResponseBehaveDecider.DEFAULT_ACTIVE_WINDOW);
+        assertEquals(Duration.ofSeconds(180), StreamingModelResponseBehaveDecider.DEFAULT_ACTIVE_WINDOW);
         CompletableFuture<ChatResponseEntity> future = new CompletableFuture<>();
         StreamingModelResponseBehaveDecider handler = new StreamingModelResponseBehaveDecider(
                 new RuntimeEventPublisher(List.of()),
@@ -492,6 +493,27 @@ class StreamingModelResponseBehaveDeciderTest {
 
         assertEquals("completed", future.get(1, TimeUnit.SECONDS).getAiMessageEntity().text());
         assertEquals(0, transport.cancelCount());
+    }
+
+    @Test
+    void finalResponseCarriesTtftAndOutputSpan() throws Exception {
+        CompletableFuture<ChatResponseEntity> future = new CompletableFuture<>();
+        StreamingModelResponseBehaveDecider handler = decider(future, null);
+        RecordingTransport transport = new RecordingTransport();
+
+        handler.onStreamStart(transport);
+        Thread.sleep(20);
+        handler.onPartialResponse("hello", transport);
+        Thread.sleep(20);
+        handler.onFinalResponse(response("hello"));
+
+        ResponseMetrics metrics = future.get(1, TimeUnit.SECONDS).getMetrics();
+        assertNotNull(metrics);
+        assertTrue(metrics.streaming());
+        assertNotNull(metrics.firstTokenMillis());
+        assertTrue(metrics.firstTokenMillis() >= 20, "TTFT spans to the first delta");
+        assertTrue(metrics.outputMillis() >= metrics.firstTokenMillis());
+        assertTrue(metrics.generationMillis() > 0);
     }
 
     private static ChatResponseEntity response(String text) {
