@@ -7,6 +7,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.summit.core.compact.ContextUsageMetric;
 import com.summit.core.conf.McpConfig;
 import com.summit.core.conversation.api.ResponseIdGenerator;
+import com.summit.core.conversation.api.ResponseMetrics;
+import com.summit.core.conversation.event.ExecutionTiming;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.TokenUsageEntity;
@@ -63,6 +65,13 @@ public class Execution {
     private AiMessageEntity aiMessage;
     /** The token usage for the execution. */
     private TokenUsageEntity tokenUsage;
+
+    /** Accumulated model wall clock across this execution's loop rounds, in milliseconds. */
+    private long modelMillis;
+    /** First loop round's time-to-first-token; {@code null} for a non-streaming execution. */
+    private Long firstTokenMillis;
+    /** Loop rounds that contributed timing; the TTFT divisor stays per execution, never per round. */
+    private int modelRoundCount;
 
     /** Runtime-only context estimate; provider-reported cumulative usage remains in tokenUsage. */
     @JsonIgnore
@@ -189,6 +198,28 @@ public class Execution {
     public void fillContextUsage(ContextUsageMetric metric){
         if(metric == null)return;
         this.contextUsageMetric = metric;
+    }
+
+    /**
+     * Accumulates one loop round's timing into this execution.
+     *
+     * <p>TTFT is captured from the first round only: a turn's "time to first token" is what the user
+     * waits for, so later tool rounds must not dilute it. The model wall clock is summed across every
+     * round, because that is the compute actually spent on this turn. {@code null} metrics are ignored
+     * so a round that produced no response contributes nothing rather than a bogus zero.</p>
+     */
+    public void recordModelMetrics(ResponseMetrics metrics){
+        if(metrics == null)return;
+        if(this.modelRoundCount == 0){
+            this.firstTokenMillis = metrics.firstTokenMillis();
+        }
+        this.modelRoundCount++;
+        this.modelMillis += metrics.outputMillis();
+    }
+
+    /** Snapshot of accumulated timing for the terminal event. */
+    public ExecutionTiming toTiming(){
+        return new ExecutionTiming(modelMillis, firstTokenMillis, modelRoundCount);
     }
     public void start(){
         this.executionState = ExecutionState.RUNNING;

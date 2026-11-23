@@ -231,9 +231,11 @@ public class AgentLoopStepRunner {
 
         private @NonNull ChatResponseEntity invokeModel() throws Exception {
             ModelInvocationUsage invocationUsage = new ModelInvocationUsage();
+            ChatResponseEntity response = null;
             try {
-                return context.getInvoker().invoke(modelRequests.buildAttempts(execution, configuredTools(), control,
+                response = context.getInvoker().invoke(modelRequests.buildAttempts(execution, configuredTools(), control,
                         invocationUsage));
+                return response;
             } catch (Exception e) {
                 // A control request reached the streaming handler while the model was still producing
                 // output. The streaming invoker waits on a CompletableFuture, and CompletableFuture.join()
@@ -245,6 +247,9 @@ public class AgentLoopStepRunner {
             } finally {
                 // Usage is incurred even if invocation fails or the round is never committed.
                 execution.getTokenUsage().add(invocationUsage.finish());
+                // Timing rides the same rule: a completed attempt counts even if the round is later
+                // discarded by suspend/cancel. A failed attempt (no response) contributes nothing.
+                if (response != null) execution.recordModelMetrics(response.getMetrics());
             }
         }
 

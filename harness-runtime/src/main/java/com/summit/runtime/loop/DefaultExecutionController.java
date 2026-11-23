@@ -95,7 +95,7 @@ public class DefaultExecutionController implements ExecutionControl {
                 executionRepository.afterCommit(() -> {
                     // inside a commit callback: one throwing observer must not abort the others or the commit
                     bestEffort(() -> runtimeEvents.onExecutionCancelled(new ExecutionCancelledEvent(executionId,
-                            tokenInfo, execution.eventMetaData()))).run();
+                            tokenInfo, execution.toTiming(), execution.eventMetaData()))).run();
                     bestEffort(() -> runtimeLifeStyleManager.recordTokenAudit(execution)).run();
                 });
             }

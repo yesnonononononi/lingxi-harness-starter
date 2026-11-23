@@ -16,23 +16,31 @@ public class ExecutionErrorEvent extends AbstractEvent implements RuntimeEvent {
     private final String extraDes;
     /** Usage accumulated before the failure; {@code null} = not collected. */
     private final TokenInfo tokenInfo;
+    /** Timing accumulated before the failure; {@code null} = not collected. */
+    private final ExecutionTiming timing;
 
     public ExecutionErrorEvent(String errMsg, String extraDes, String executionId, TokenInfo tokenInfo,
-                               Map<String, Object> metaData) {
+                               ExecutionTiming timing, Map<String, Object> metaData) {
         super(executionId, metaData);
         this.errMsg = errMsg;
         this.extraDes = extraDes;
         this.tokenInfo = tokenInfo;
+        this.timing = timing;
+    }
+
+    public ExecutionErrorEvent(String errMsg, String extraDes, String executionId, TokenInfo tokenInfo,
+                               Map<String, Object> metaData) {
+        this(errMsg, extraDes, executionId, tokenInfo, null, metaData);
     }
 
     /** Compatibility constructor for callers without token usage. */
     public ExecutionErrorEvent(String errMsg, String extraDes, String executionId, Map<String, Object> metaData) {
-        this(errMsg, extraDes, executionId, null, metaData);
+        this(errMsg, extraDes, executionId, null, null, metaData);
     }
 
     /** Compatibility constructor for callers without selected event metadata. */
     public ExecutionErrorEvent(String errMsg, String extraDes, String executionId) {
-        this(errMsg, extraDes, executionId, null, Map.of());
+        this(errMsg, extraDes, executionId, null, null, Map.of());
     }
 
     @Override

@@ -17,20 +17,28 @@ public class ExecutionCancelledEvent extends AbstractEvent implements RuntimeEve
 
     /** Usage accumulated before the cancellation; {@code null} = not collected. */
     private final TokenInfo tokenInfo;
+    /** Timing accumulated before the cancellation; {@code null} = not collected. */
+    private final ExecutionTiming timing;
 
-    public ExecutionCancelledEvent(String executionId, TokenInfo tokenInfo, Map<String, Object> metaData) {
+    public ExecutionCancelledEvent(String executionId, TokenInfo tokenInfo, ExecutionTiming timing,
+                                   Map<String, Object> metaData) {
         super(executionId, metaData);
         this.tokenInfo = tokenInfo;
+        this.timing = timing;
+    }
+
+    public ExecutionCancelledEvent(String executionId, TokenInfo tokenInfo, Map<String, Object> metaData) {
+        this(executionId, tokenInfo, null, metaData);
     }
 
     /** Compatibility constructor for callers without token usage. */
     public ExecutionCancelledEvent(String executionId, Map<String, Object> metaData) {
-        this(executionId, null, metaData);
+        this(executionId, null, null, metaData);
     }
 
     /** Compatibility constructor for callers without selected event metadata. */
     public ExecutionCancelledEvent(String executionId) {
-        this(executionId, null, Map.of());
+        this(executionId, null, null, Map.of());
     }
 
     @Override

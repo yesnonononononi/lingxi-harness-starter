@@ -27,7 +27,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
         log.warn("【agent-loop】process is cancelled: {}", execution.getId());
         this.runtimeEventPublisher.onExecutionCancelled(
                 new ExecutionCancelledEvent(execution.getId(), TokenInfo.from(execution.getTokenUsage()),
-                        execution.eventMetaData()));
+                        execution.toTiming(), execution.eventMetaData()));
         recordTokenAudit(execution);
     }
 
@@ -41,7 +41,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
     public void onComplete(Execution execution) {
         this.runtimeEventPublisher.onExecutionComplete(
                 new ExecutionCompleteEvent(execution.getId(), TokenInfo.from(execution.getTokenUsage()),
-                        execution.eventMetaData()));
+                        execution.toTiming(), execution.eventMetaData()));
         recordTokenAudit(execution);
     }
 
@@ -50,7 +50,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
         log.error("【agent-loop】process error: {}", execution.getId(), e);
         this.runtimeEventPublisher.onExecutionError(
                 new ExecutionErrorEvent(e.getMessage(), null, execution.getId(),
-                        TokenInfo.from(execution.getTokenUsage()), execution.eventMetaData()));
+                        TokenInfo.from(execution.getTokenUsage()), execution.toTiming(), execution.eventMetaData()));
         recordTokenAudit(execution);
     }
 
