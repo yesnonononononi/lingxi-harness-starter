@@ -10,6 +10,18 @@ import com.summit.core.audit.token.tool.ToolElement;
  *
  * <p>Every slice carries two shares: of the model max range (how full the window is) and of
  * {@link #totalTokens()} (where the context budget actually went).</p>
+ *
+ * <p><b>{@link #totalTokens()} is the single denominator behind every {@code ratioByTotal}.</b>
+ * It is the sum of this document's estimated buckets — <b>not</b> the input the model actually
+ * received. The real input also carries request framing / primers that live in no bucket, which
+ * callers express with the session context total instead. So a share times this denominator is the
+ * slice's own token count, while a share times the live session total is meaningless; and the gap
+ * between those two totals must never be papered over with this denominator.</p>
+ *
+ * <p>The denominator is not serialized: callers recompute it through this method, so reading an old
+ * snapshot re-derives it under the <i>current</i> bucket rules. Adding or removing a bucket then
+ * only changes this one place, instead of leaving a stored denominator and stored shares
+ * disagreeing with each other.</p>
  */
 public record TokenAuditDocument(
         DocumentElement<Integer> assistantTokens,
@@ -20,8 +32,20 @@ public record TokenAuditDocument(
 ) {
 
     /**
-     * Whole retained context. Absent slices (no history, failed estimate, missing tool call) count
-     * as nothing: a report that cannot measure one bucket must still describe the others.
+     * Whole retained context, and the one denominator every {@code ratioByTotal} divides by.
+     *
+     * <p>Sum of the estimated buckets. Absent slices (no history, failed estimate, missing tool
+     * call) count as nothing: a report that cannot measure one bucket must still describe the
+     * others, at the cost of a slightly smaller denominator — which is exactly what callers weigh
+     * when they decide how much to trust the report.</p>
+     *
+     * <p>It is neither the model max range (window capacity, see {@code ratioByMaxRange}) nor the
+     * live context total of the session (what was really sent, request framing included). The three
+     * totals are not interchangeable; mixing them produces a report whose shares sum to 100% yet
+     * multiply into token counts of their own.</p>
+     *
+     * @return non-negative denominator; an entirely empty report returns 0, which leaves every
+     *         share unknown rather than zero
      */
     public int totalTokens() {
         return DocumentElement.tokensOf(assistantTokens)
