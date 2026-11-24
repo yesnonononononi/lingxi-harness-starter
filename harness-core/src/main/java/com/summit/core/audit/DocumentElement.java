@@ -20,8 +20,14 @@ public class DocumentElement<T> {
     private T tokenMeta;
     /** Share of the model max range. */
     private double ratioByMaxRange;
-    /** Share of {@link com.summit.core.audit.token.TokenAuditDocument#totalTokens()}. */
-    private double ratioByTotal;
+    /**
+     * Share of {@link com.summit.core.audit.token.TokenAuditDocument#totalTokens()}.
+     *
+     * <p>Boxed and left {@code null} when the slice or the total is unknown: a zero share and an
+     * unmeasured share are different facts, and a stored document from before this field existed
+     * must not read as "0% of the context".</p>
+     */
+    private Double ratioByTotal;
     private String type;
     private AuditStatus status;
     private String auditDes;
@@ -31,7 +37,7 @@ public class DocumentElement<T> {
         return element == null ? 0 : Objects.requireNonNullElse(element.getTokenMeta(), 0);
     }
 
-    /** Fills {@code ratioByTotal}, left at zero while either the slice or the total is unknown. */
+    /** Fills {@code ratioByTotal}, left unknown while either the slice or the total is unknown. */
     public static void applyTotalRatio(DocumentElement<Integer> element, double total) {
         if (element == null || element.getTokenMeta() == null || total <= 0) return;
         element.setRatioByTotal(element.getTokenMeta() / total);

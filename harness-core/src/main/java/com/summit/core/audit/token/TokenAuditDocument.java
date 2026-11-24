@@ -2,6 +2,7 @@ package com.summit.core.audit.token;
 
 import com.summit.core.audit.DocumentElement;
 import com.summit.core.audit.token.tool.ToolAuditDocument;
+import com.summit.core.audit.token.tool.ToolElement;
 
 /**
  * Estimates for the retained context. Tool arguments contribute to toolTokens, and non-text user
@@ -30,20 +31,32 @@ public record TokenAuditDocument(
                 + (otherTokens == null ? 0 : otherTokens.effectiveTokens());
     }
 
-    /** Shares of {@link #totalTokens()}; a zero total leaves them at zero instead of dividing by it. */
+    /** Shares of {@link #totalTokens()}; a zero total leaves them unknown instead of dividing by it. */
     public void calcRatioByTotal() {
         double total = totalTokens();
         if (total <= 0) return;
         DocumentElement.applyTotalRatio(assistantTokens, total);
         DocumentElement.applyTotalRatio(userTokens, total);
         DocumentElement.applyTotalRatio(systemTokens, total);
-        if (toolTokens != null && toolTokens.getTokenMeta() != null) {
-            toolTokens.setRatioByTotal(toolTokenCount() / total);
-        }
+        calcToolRatios(total);
         if (otherTokens != null) otherTokens.calcRatioByTotal(total);
+    }
+
+    private void calcToolRatios(double total) {
+        ToolAuditDocument tools = toolTokens == null ? null : toolTokens.getTokenMeta();
+        if (tools == null) return;
+        toolTokens.setRatioByTotal(tools.toolTokens() / total);
+        applyToolRatio(tools.mcpDetail(), total);
+        applyToolRatio(tools.skillDetail(), total);
     }
 
     private int toolTokenCount() {
         return toolTokens == null || toolTokens.getTokenMeta() == null ? 0 : toolTokens.getTokenMeta().toolTokens();
+    }
+
+    /** Source groups are slices of the tool bucket, so they share the same denominator. */
+    private static void applyToolRatio(DocumentElement<ToolElement> element, double total) {
+        if (element == null || element.getTokenMeta() == null) return;
+        element.setRatioByTotal(element.getTokenMeta().totalTokens() / total);
     }
 }
