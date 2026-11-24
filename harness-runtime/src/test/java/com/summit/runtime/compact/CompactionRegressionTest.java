@@ -82,6 +82,39 @@ class CompactionRegressionTest {
                 "pruning keeps every system message, in order and untouched");
     }
 
+    /**
+     * The compact model reads a transcript, so the payload must declare itself as data and repeat the
+     * task at its very end; agent-facing system notes must not be rendered as instructions either.
+     */
+    @Test
+    void compactPayloadIsFramedAsDataAndEndsWithTheHandoffInstruction() {
+        List<ChatRequestEntity> requests = new ArrayList<>();
+        DefaultConversationManager conversations = DefaultConversationManager.builder()
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
+        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
+            requests.add(request);
+            return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
+                    .text("{\"summary\":\"summary\"}").build()).build();
+        }).conversationManager(conversations).contextAttachmentProvider(id -> Optional.of("goal state"))
+                .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
+
+        Execution execution = executionWith(
+                SystemMessageEntity.builder().text("agent system prompt").build(),
+                SystemMessageEntity.builder().text("Continue the work from there.").build(),
+                UserMessageEntity.from("help me with the bookmark bug"));
+
+        assertTrue(compacter.compact(new ContextCompactRequest(execution, null)));
+
+        String payload = requests.getFirst().getMessages().getLast().text();
+        assertTrue(payload.startsWith(ContextCompactionPrompt.INPUT_HEADER), "the transcript is declared as data");
+        assertTrue(payload.contains("[SystemNote]: Continue the work from there."),
+                "a later system message is not rendered as an instruction");
+        assertFalse(payload.contains("[System]: "), "no bare [System] label survives into the payload");
+        assertFalse(payload.contains("agent system prompt"), "the leading system prompt is not summarized");
+        assertTrue(payload.contains("[PROTECTED APPLICATION STATE]\ngoal state"));
+        assertTrue(payload.endsWith(ContextCompactionPrompt.INPUT_FOOTER), "the task has the last word");
+    }
+
     @Test
     void automaticCompactionUsesTheInjectedSummaryApplier() {
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();

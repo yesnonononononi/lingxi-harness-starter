@@ -72,6 +72,21 @@ class CompactSummaryResolverTest {
         assertEquals("A plain-text summary without structured fields", summary.getSummary());
     }
 
+    /**
+     * A compact model that answers the transcript instead of summarizing it must not become the
+     * summary: the rebuilt session would carry only that sentence and lose the whole history.
+     */
+    @Test
+    void agentActionsAreRejectedInsteadOfUsedAsTheSummary() {
+        String output = """
+                I'll investigate the bookmark blank-page bug. First let me check the current state of the page-preview code.
+                <tool_call>
+                <invoke name="execute_command">{"command":"dir"}</invoke>
+                """;
+
+        assertNull(CompactSummaryResolver.resolve(output));
+    }
+
     @Test
     void blankOutputResolvesToNull() {
         assertNull(CompactSummaryResolver.resolve(null));

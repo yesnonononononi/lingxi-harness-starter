@@ -103,15 +103,19 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
         Optional<String> attachment = contextAttachmentProvider.attachment(executionId);
         String prompt = ContextCompactionPrompt.BASE_COMPACTION_PROMPT
                 + (attachment.isPresent() ? "\nPreserve the attached application state verbatim." : "");
-        String payload = attachment.map(value -> history + "\n\n[PROTECTED APPLICATION STATE]\n" + value)
-                .orElse(history);
+        // Header and footer delimit the data. The footer repeats the task on purpose: it is the last
+        // thing the model reads, and the transcript it just went through is full of instructions that
+        // address an agent (goal state, "continue the work from there", tool invocations).
+        StringBuilder payload = new StringBuilder(ContextCompactionPrompt.INPUT_HEADER).append(history);
+        attachment.ifPresent(value -> payload.append("\n\n[PROTECTED APPLICATION STATE]\n").append(value));
+        payload.append(ContextCompactionPrompt.INPUT_FOOTER);
         ChatResponseEntity response = models.apply(request)
                 .chat(ChatRequestEntity.builder()
                         .messages(List.of(
                                 SystemMessageEntity.builder()
                                         .text(prompt)
                                         .build(),
-                                UserMessageEntity.from(payload))
+                                UserMessageEntity.from(payload.toString()))
                         )
                         .build());
         return response.getAiMessageEntity().text();
@@ -119,6 +123,11 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
 
     /**
      * Renders the session messages into a plain-text history as the compact-model input.
+     *
+     * <p>Only the leading system message is skipped; every later one is emitted under a neutral
+     * {@code [SystemNote]} label. Such messages are agent-facing instructions (the rebuilt session
+     * carries "continue the work from there" plus the protected goal state) and reading them verbatim
+     * as {@code [System]} is what made the compact model continue the task instead of summarizing it.</p>
      */
     private String renderConversation(List<Message> messages) {
         StringBuilder history = new StringBuilder();
@@ -128,7 +137,7 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
                 continue;
             }
             if (message instanceof SystemMessageEntity systemMessage) {
-                appendLine(history, "[System]", systemMessage.getText());
+                appendLine(history, "[SystemNote]", systemMessage.getText());
             } else if (message instanceof UserMessageEntity userMessage) {
                 appendLine(history, "[User]", userMessage.text());
             } else if (message instanceof AiMessageEntity aiMessage) {

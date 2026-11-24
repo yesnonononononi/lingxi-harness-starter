@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Parses the raw text returned by the context-compaction model into a {@link ContextSummary}.
@@ -34,13 +35,15 @@ import java.util.List;
  *       unquoted field names, trailing commas and comments;</li>
  *   <li>normalize known key aliases ({@code completed[]}/{@code pending[]} etc.) and the
  *       {@code state} value;</li>
+ *   <li>reject an agent reply before parsing: tool-call syntax means the model continued the
+ *       conversation instead of writing a handoff, and such output usually embeds a JSON argument
+ *       object that the tolerant read would otherwise accept as the summary;</li>
  *   <li>if the model did not return a JSON object at all (e.g. a plain-text summary), fall back to
- *       using the raw text as the summary so that {@code rebuildContext} still runs and the agent
- *       never gets stuck in a compaction loop;</li>
+ *       using the raw text as the summary so that {@code rebuildContext} still runs;</li>
  *   <li>never let an unexpected failure escape: every read is best-effort, and a failure degrades to
- *       the raw-text summary instead of to {@code null}. A {@code null} summary skips the rebuild,
- *       the oversized context stays as it is and the model asks for another compaction — the loop
- *       this class exists to break.</li>
+ *       the raw-text summary instead of to {@code null}. A {@code null} summary skips the rebuild, so
+ *       the caller keeps its context and closes model summarization for the execution — local pruning
+ *       then handles the next checkpoint instead of paying for the same unusable call again.</li>
  * </ol>
  */
 @Slf4j
@@ -65,6 +68,16 @@ public final class CompactSummaryResolver {
             return null;
         }
         String trimmed = stripBom(rawOutput.trim());
+
+        // An agent reply, not a handoff: the model answered the transcript and called tools. Checked
+        // before parsing because such output usually embeds a JSON argument object, which the tolerant
+        // read would happily pick up as the summary. Returning null keeps the history and lets the
+        // caller prune instead of replacing the session with one sentence.
+        if (looksLikeAgentAction(trimmed)) {
+            log.warn("【context-summary】compact model returned agent actions instead of a handoff, "
+                    + "skip context rebuild: {}", preview(trimmed));
+            return null;
+        }
 
         // Tolerant read: the first balanced JSON object (tolerating ```json fences and prose),
         // with the whole text as a fallback.
@@ -124,6 +137,23 @@ public final class CompactSummaryResolver {
 
     /** Maximum length of the raw output preview written to the log. */
     private static final int PREVIEW_LENGTH = 200;
+
+    /**
+     * Markers of an agent-style reply. Cheap and deliberately coarse: a summary of tool usage never
+     * carries the call syntax itself, while a model that continued the conversation emits it.
+     */
+    private static final List<String> AGENT_ACTION_MARKERS = List.of("<tool_call", "<invoke", "<function_calls");
+
+    /** Whether the output is the model acting on the conversation rather than summarizing it. */
+    private static boolean looksLikeAgentAction(String text) {
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String marker : AGENT_ACTION_MARKERS) {
+            if (lower.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /** Parses the first JSON object of the given text; {@code null} when the text holds none. */
     private static ContextSummary object(String text) {
