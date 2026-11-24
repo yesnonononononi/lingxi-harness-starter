@@ -126,9 +126,9 @@ class ExecutionRuntimeConfigTest {
             var event = assertInstanceOf(AgentTokenAuditRecordedEvent.class, events.getFirst());
             assertEquals(1, events.size());
             assertEquals(17, event.contextAudit().userTokens().getTokenMeta());
-            assertEquals(0.17, event.contextAudit().userTokens().getRatio());
+            assertEquals(0.17, event.contextAudit().userTokens().getRatioByMaxRange());
             assertEquals(11, event.contextAudit().otherTokens().toolDefinitionTokens().getTokenMeta());
-            assertEquals(0.11, event.contextAudit().otherTokens().toolDefinitionTokens().getRatio());
+            assertEquals(0.11, event.contextAudit().otherTokens().toolDefinitionTokens().getRatioByMaxRange());
             // No remote tool is declared on its own, so the remote bucket is empty by construction.
             assertEquals(0, event.contextAudit().otherTokens().mcpToolDefinitionTokens().getTokenMeta());
         }

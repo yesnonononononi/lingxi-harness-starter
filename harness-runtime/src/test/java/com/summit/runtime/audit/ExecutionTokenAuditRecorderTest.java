@@ -108,8 +108,26 @@ class ExecutionTokenAuditRecorderTest {
         assertEquals(event.errorMessage(), json.path("errorMessage").asText());
     }
 
+    /** Suspended is audited on purpose: it is the approval wait, when the panel is looked at. */
+    @Test
+    void auditsASuspendedExecutionWithoutWaitingForTheTerminalState() {
+        var auditor = new DefaultTokenAuditor(new DefaultTokenizer(),
+                AgentConfig.builder().maxTokens(1000).build(), new ToolRegistry(List.of()));
+        Execution execution = execution(ExecutionState.SUSPENDED);
+        ExecutionTokenAuditRecorder recorder = new ExecutionTokenAuditRecorder(
+                auditor, new RuntimeEventPublisher(List.of(listener)));
+
+        recorder.record(execution);
+
+        assertTrue(failed.isEmpty());
+        assertEquals(1, recorded.size());
+        var event = assertInstanceOf(AgentTokenAuditRecordedEvent.class, recorded.getFirst());
+        assertEquals(ExecutionState.SUSPENDED, event.executionState());
+        assertEquals(AuditStatus.SUCCESS, event.contextAudit().userTokens().getStatus());
+    }
+
     @ParameterizedTest
-    @EnumSource(value = ExecutionState.class, names = {"CREATED", "RUNNING", "SUSPENDED"})
+    @EnumSource(value = ExecutionState.class, names = {"CREATED", "RUNNING"})
     void skipsAuditingNonterminalExecutions(ExecutionState state) {
         AtomicInteger attempts = new AtomicInteger();
         TokenAuditor auditor = messages -> {
@@ -186,12 +204,12 @@ class ExecutionTokenAuditRecorderTest {
                 .path("mcpToolDefinitionTokens").path("tokenMeta").asInt());
         TokenAuditDocument restored = mapper.treeToValue(json.path("contextAudit"), TokenAuditDocument.class);
         assertEquals(AuditStatus.SUCCESS, restored.otherTokens().toolDefinitionTokens().getStatus());
-        assertEquals(expected / 1000.0, restored.otherTokens().toolDefinitionTokens().getRatio());
+        assertEquals(expected / 1000.0, restored.otherTokens().toolDefinitionTokens().getRatioByMaxRange());
         assertEquals(expected, restored.otherTokens().toolDefinitionTokens().getTokenMeta());
         assertEquals(tokenizer.countText("project memory"), restored.otherTokens().memoryTokens().getTokenMeta());
         assertEquals(AuditStatus.SUCCESS, restored.otherTokens().memoryTokens().getStatus());
         assertEquals(85, restored.otherTokens().attachmentTokens().getTokenMeta());
-        assertEquals(0.085, restored.otherTokens().attachmentTokens().getRatio());
+        assertEquals(0.085, restored.otherTokens().attachmentTokens().getRatioByMaxRange());
         assertEquals(AuditStatus.SUCCESS, restored.otherTokens().attachmentTokens().getStatus());
     }
 

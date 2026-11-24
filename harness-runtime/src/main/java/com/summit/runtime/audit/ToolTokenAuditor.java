@@ -37,7 +37,7 @@ final class ToolTokenAuditor {
 
         return DocumentElement.<ToolAuditDocument>builder()
                 .tokenMeta(new ToolAuditDocument(total, mcp, skill, details))
-                .ratio(total / (double) agentConfig.maxTokens())
+                .ratioByMaxRange(total / (double) agentConfig.maxTokens())
                 .status(AuditStatus.SUCCESS)
                 .build();
     }
@@ -97,7 +97,7 @@ final class ToolTokenAuditor {
 
         ToolElement detail = buildDetail(results, arguments, usage.tokenCount());
         return element.tokenMeta(detail)
-                .ratio(detail.totalTokens() / (double) agentConfig.maxTokens())
+                .ratioByMaxRange(detail.totalTokens() / (double) agentConfig.maxTokens())
                 .status(AuditStatus.SUCCESS)
                 .build();
     }

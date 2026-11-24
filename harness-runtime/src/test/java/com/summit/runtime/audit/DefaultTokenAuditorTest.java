@@ -69,6 +69,32 @@ class DefaultTokenAuditorTest {
         assertCount(audit.otherTokens().attachmentTokens(), 0);
     }
 
+    @Test
+    void theDisjointBucketsShareOneContextTotal() {
+        var tokenizer = new DefaultTokenizer(new OpenAiTokenizer());
+        var request = AgentRequest.builder().contextSpec(ContextSpec.builder()
+                .context(List.of(UserMessageEntity.from("task")))
+                .memory(java.util.Arrays.asList("project conventions", "user preferences"))
+                .build()).build();
+        var execution = Execution.create(request, "agent");
+        var conversations = DefaultConversationManager.builder()
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE).tokenizer(tokenizer).build();
+        conversations.startConversation(execution, null, McpToolScope.EMPTY, CheckpointSaver.NONE);
+
+        var audit = auditor(tokenizer).analysis(execution);
+        double sum = audit.assistantTokens().getRatioByTotal() + audit.userTokens().getRatioByTotal()
+                + audit.systemTokens().getRatioByTotal() + audit.toolTokens().getRatioByTotal()
+                + audit.otherTokens().toolDefinitionTokens().getRatioByTotal()
+                + audit.otherTokens().mcpToolDefinitionTokens().getRatioByTotal()
+                + audit.otherTokens().dynamicContextTokens().getRatioByTotal()
+                + audit.otherTokens().attachmentTokens().getRatioByTotal();
+
+        assertEquals(1.0, sum, 1e-9, "memory is a slice of the dynamic context, not a bucket beside it");
+        assertTrue(audit.otherTokens().memoryTokens().getRatioByTotal() > 0);
+        assertTrue(audit.otherTokens().memoryTokens().getRatioByTotal()
+                < audit.otherTokens().dynamicContextTokens().getRatioByTotal());
+    }
+
     /** The per-round context message, or an empty string when the request carries none. */
     private static String dynamicContext(Execution execution) {
         return dynamicMessage(execution).text();
@@ -195,7 +221,7 @@ class DefaultTokenAuditorTest {
     private void assertCount(DocumentElement<Integer> element, int expected) {
         assertEquals(AuditStatus.SUCCESS, element.getStatus());
         assertEquals(expected, element.getTokenMeta());
-        assertEquals(expected / 1000.0, element.getRatio());
+        assertEquals(expected / 1000.0, element.getRatioByMaxRange());
     }
 
     @Test
@@ -223,7 +249,7 @@ class DefaultTokenAuditorTest {
 
         assertEquals(AuditStatus.SUCCESS, toolAudit.getStatus());
         assertEquals(total, toolAudit.getTokenMeta().toolTokens());
-        assertEquals(total / 1000.0, toolAudit.getRatio());
+        assertEquals(total / 1000.0, toolAudit.getRatioByMaxRange());
         assertEquals(Map.of("MCP", new ToolElement(localArgumentTokens,
                 tokenizer.countText(local.getToolOutput()), tokenizer.count(local) + localArgumentTokens)),
                 toolAudit.getTokenMeta().tokenDetails());
@@ -231,9 +257,9 @@ class DefaultTokenAuditorTest {
                 toolAudit.getTokenMeta().mcpDetail().getTokenMeta());
         assertEquals(new ToolElement(skillArgumentTokens, tokenizer.countText(skill.getToolOutput()),
                 tokenizer.count(skill) + skillArgumentTokens), toolAudit.getTokenMeta().skillDetail().getTokenMeta());
-        assertEquals(tokenizer.count(remote) / 1000.0, toolAudit.getTokenMeta().mcpDetail().getRatio());
+        assertEquals(tokenizer.count(remote) / 1000.0, toolAudit.getTokenMeta().mcpDetail().getRatioByMaxRange());
         assertEquals((tokenizer.count(skill) + skillArgumentTokens) / 1000.0,
-                toolAudit.getTokenMeta().skillDetail().getRatio());
+                toolAudit.getTokenMeta().skillDetail().getRatioByMaxRange());
     }
 
     @Test
@@ -329,7 +355,7 @@ class DefaultTokenAuditorTest {
         assertTrue(expected > 0);
         assertEquals(AuditStatus.SUCCESS, definitions.getStatus());
         assertEquals(expected, definitions.getTokenMeta());
-        assertEquals(expected / 1000.0, definitions.getRatio());
+        assertEquals(expected / 1000.0, definitions.getRatioByMaxRange());
         assertEquals(0, audit.otherTokens().mcpToolDefinitionTokens().getTokenMeta());
         execution.setMessages(List.of(UserMessageEntity.from("short")));
         assertEquals(expected, auditor.analysis(execution).otherTokens().toolDefinitionTokens().getTokenMeta());
@@ -339,7 +365,7 @@ class DefaultTokenAuditorTest {
 
     /**
      * The gateway is an ordinary static definition: exposed by the lookup entry's whitelist, billed
-     * exactly like any other tool, while the remote bucket stays empty — a remote tool's schema is
+     * exactly like any other tool, while the remote bucket stays empty 鈥?a remote tool's schema is
      * paid for inside a lookup result, i.e. in the tool messages.
      */
     @Test

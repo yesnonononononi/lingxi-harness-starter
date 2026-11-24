@@ -31,5 +31,28 @@ public record OtherTokens(
         /** Non-text user content retained in the current execution, excluding message framing. */
         DocumentElement<Integer> attachmentTokens
 ) {
-}
 
+    /**
+     * What these buckets add to the context total. Only the disjoint ones count: memory and the
+     * section slices are already paid for inside {@code dynamicContextTokens}, so adding them again
+     * would inflate the denominator and shrink every {@code ratioByTotal} in the report.
+     */
+    public int effectiveTokens() {
+        return DocumentElement.tokensOf(toolDefinitionTokens)
+                + DocumentElement.tokensOf(mcpToolDefinitionTokens)
+                + DocumentElement.tokensOf(dynamicContextTokens)
+                + DocumentElement.tokensOf(attachmentTokens);
+    }
+
+    /** Shares of the whole context, including the slices that do not feed {@link #effectiveTokens()}. */
+    public void calcRatioByTotal(double total) {
+        DocumentElement.applyTotalRatio(toolDefinitionTokens, total);
+        DocumentElement.applyTotalRatio(mcpToolDefinitionTokens, total);
+        DocumentElement.applyTotalRatio(dynamicContextTokens, total);
+        DocumentElement.applyTotalRatio(memoryTokens, total);
+        DocumentElement.applyTotalRatio(attachmentTokens, total);
+        if (dynamicContextSections != null) {
+            dynamicContextSections.forEach(section -> DocumentElement.applyTotalRatio(section, total));
+        }
+    }
+}

@@ -26,8 +26,6 @@ import java.util.concurrent.Callable;
 
 @Slf4j
 public class DefaultTokenAuditor implements TokenAuditor {
-    public static final String MCP_LABEL = ToolTokenAuditor.MCP_LABEL;
-    public static final String SKILL_LABEL = ToolTokenAuditor.SKILL_LABEL;
     public static final String MEMORY_LABEL = "MEMORY";
     public static final String DYNAMIC_CONTEXT_LABEL = "DYNAMIC_CONTEXT";
     public static final String ATTACHMENT_LABEL = "ATTACHMENT";
@@ -52,15 +50,26 @@ public class DefaultTokenAuditor implements TokenAuditor {
     public TokenAuditDocument analysis(Execution execution) {
         AuditContext context = AuditContext.fromHistory(Objects.requireNonNull(execution).getMessages());
         boolean hasHistory = context.hasHistory();
+
         DocumentElement<Integer> assistant = runAudit(MessageType.AI.name(), hasHistory,
                 () -> estimateMessages(context.assistantMessages()));
+
         DocumentElement<Integer> user = runAudit(MessageType.USER.name(), hasHistory,
                 () -> estimateMessages(context.userMessages()));
+
         DocumentElement<Integer> system = runAudit(MessageType.SYSTEM.name(), hasHistory,
                 () -> estimateMessages(context.systemMessages()));
+
         DocumentElement<ToolAuditDocument> tools = runAudit(MessageType.TOOL.name(), hasHistory,
                 () -> toolAuditor.audit(context));
-        return new TokenAuditDocument(assistant, user, tools, system, resolveOtherTokens(execution, context));
+
+        OtherTokens otherTokens = resolveOtherTokens(execution, context);
+
+        TokenAuditDocument result = new TokenAuditDocument(assistant, user, tools, system, otherTokens);
+
+        result.calcRatioByTotal();
+
+        return result;
     }
 
     private DocumentElement<Integer> estimateMessages(List<Message> messages) {
@@ -70,7 +79,7 @@ public class DefaultTokenAuditor implements TokenAuditor {
         }
         return DocumentElement.<Integer>builder()
                 .tokenMeta(usage.tokenCount())
-                .ratio(usage.ratio())
+                .ratioByMaxRange(usage.ratio())
                 .status(AuditStatus.SUCCESS)
                 .build();
     }
@@ -81,10 +90,14 @@ public class DefaultTokenAuditor implements TokenAuditor {
         // something the user typed, and folding it into either one is what made the numbers lie.
         DocumentElement<Integer> dynamicContext = runAudit(DYNAMIC_CONTEXT_LABEL, context.hasHistory(),
                 () -> estimateMessages(context.dynamicContextMessages()));
+
         List<DocumentElement<Integer>> sections = resolveDynamicSections(context);
+
         DocumentElement<Integer> memory = runAudit(MEMORY_LABEL, true, () -> auditMemory(sections));
+
         DocumentElement<Integer> attachments = runAudit(ATTACHMENT_LABEL, context.hasHistory(),
                 () -> auditAttachments(context.attachments()));
+
         return new OtherTokens(definitions.registered(), definitions.mcp(), dynamicContext, memory, sections, attachments);
     }
 
@@ -140,7 +153,7 @@ public class DefaultTokenAuditor implements TokenAuditor {
 
     private DocumentElement<Integer> countOf(int count) {
         return DocumentElement.<Integer>builder()
-                .ratio(count / (double) agentConfig.maxTokens())
+                .ratioByMaxRange(count / (double) agentConfig.maxTokens())
                 .status(AuditStatus.SUCCESS)
                 .tokenMeta(count)
                 .build();

@@ -35,6 +35,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
     public void onSuspend(Execution execution) {
         log.warn("【agent-loop】process is suspended: {}", execution.getId());
         this.runtimeEventPublisher.onExecutionSuspended(new ExecutionSuspendedEvent(execution.getId(), execution.eventMetaData()));
+        recordTokenAudit(execution);
     }
 
     @Override

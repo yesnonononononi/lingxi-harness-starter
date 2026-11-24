@@ -16,11 +16,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Partitions retained history without modifying the execution's messages. */
-record AuditContext(boolean hasHistory, List<AiMessageEntity> assistantHistory, List<Message> userMessages,
-                    List<Message> dynamicContextMessages, List<DynamicSectionSpan> dynamicContextSections,
-                    List<Message> systemMessages, List<Content> attachments,
-                    List<ToolCallRequest> toolCalls, List<ToolResult> toolResults) {
+/**
+ * Partitions retained history without modifying the execution's messages.
+ */
+record AuditContext(
+        boolean hasHistory,
+        List<AiMessageEntity> assistantHistory,
+        List<Message> userMessages,
+        List<Message> dynamicContextMessages,
+        List<DynamicSectionSpan> dynamicContextSections,
+        List<Message> systemMessages,
+        List<Content> attachments,
+        List<ToolCallRequest> toolCalls,
+        List<ToolResult> toolResults
+) {
 
     static AuditContext fromHistory(List<Message> history) {
         if (history == null) {
@@ -64,7 +73,8 @@ record AuditContext(boolean hasHistory, List<AiMessageEntity> assistantHistory, 
                     }
                 }
                 case SystemMessageEntity system -> systemMessages.add(system);
-                case null, default -> { }
+                case null, default -> {
+                }
             }
         }
 
@@ -72,7 +82,9 @@ record AuditContext(boolean hasHistory, List<AiMessageEntity> assistantHistory, 
                 dynamicContextSections, systemMessages, attachments, toolCalls, toolResults);
     }
 
-    /** Slices one context message into the spans it declared, dropping spans the text no longer covers. */
+    /**
+     * Slices one context message into the spans it declared, dropping spans the text no longer covers.
+     */
     private static List<DynamicSectionSpan> sectionsOf(UserMessageEntity user) {
         String text = user.text();
         List<DynamicSectionSpan> spans = new ArrayList<>();
@@ -112,7 +124,9 @@ record AuditContext(boolean hasHistory, List<AiMessageEntity> assistantHistory, 
                 .build();
     }
 
-    /** One section body, already cut out of the context message it was rendered into. */
+    /**
+     * One section body, already cut out of the context message it was rendered into.
+     */
     record DynamicSectionSpan(ContextSectionKind kind, String body) {
     }
 
