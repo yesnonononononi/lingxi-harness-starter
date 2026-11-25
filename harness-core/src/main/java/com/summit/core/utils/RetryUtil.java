@@ -99,10 +99,14 @@ public class RetryUtil {
                     throw error;
                 }
                 long limit = Math.clamp(config.timeUnit().toMillis(config.maxDelay()), 0, ABSOLUTE_MAX_DELAY_MILLIS);
+
                 long exponential = (long) (config.timeUnit().toMillis(Math.max(config.basicTimeout(), 0))
                         * Math.pow(Math.max(config.multiple(), 1), retryCount));
+
                 long delay = ThreadLocalRandom.current().nextLong(Math.min(exponential, limit) + 1);
+
                 context = new RetryContext(++retryCount, delay, TimeUnit.MILLISECONDS);
+
                 checkSignal(config.signal(), context);
                 if (config.ifRetry() != null) config.ifRetry().accept(context);
                 awaitRetry(config.signal(), context);
