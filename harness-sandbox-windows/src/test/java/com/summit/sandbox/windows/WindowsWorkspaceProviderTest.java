@@ -1,5 +1,6 @@
 package com.summit.sandbox.windows;
 
+import com.summit.core.runtime.workspace.CommandRequest;
 import com.summit.core.runtime.workspace.ShellType;
 import com.summit.core.runtime.workspace.WorkspaceFiles;
 import com.summit.core.workspace.WorkspaceSpec;
@@ -12,9 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,12 +65,22 @@ class WindowsWorkspaceProviderTest {
         Path outside = Files.createDirectory(tempRoot.resolve("outside"));
         WindowsWorkspaceCommands commands = new WindowsWorkspaceCommands(workspace, SandboxMode.READ_ONLY, Map.of());
 
-        assertThrows(IllegalArgumentException.class, () ->
-                commands.execute("echo hi", ShellType.CMD, null, StandardCharsets.UTF_8, 0, TimeUnit.SECONDS, 1024));
-        assertThrows(IllegalArgumentException.class, () ->
-                commands.execute("echo hi", ShellType.CMD, null, StandardCharsets.UTF_8, 5, TimeUnit.SECONDS, -1));
-        assertThrows(IllegalArgumentException.class, () ->
-                commands.execute("echo hi", ShellType.CMD, outside.toString(), StandardCharsets.UTF_8, 5, TimeUnit.SECONDS, 1024));
+        assertThrows(IllegalArgumentException.class, () -> commands.execute(CommandRequest.builder("echo hi")
+                .shell(ShellType.CMD)
+                .timeout(Duration.ZERO)
+                .maxOutputChars(1024)
+                .build()));
+        assertThrows(IllegalArgumentException.class, () -> commands.execute(CommandRequest.builder("echo hi")
+                .shell(ShellType.CMD)
+                .timeout(Duration.ofSeconds(5))
+                .maxOutputChars(-1)
+                .build()));
+        assertThrows(IllegalArgumentException.class, () -> commands.execute(CommandRequest.builder("echo hi")
+                .shell(ShellType.CMD)
+                .workDir(outside.toString())
+                .timeout(Duration.ofSeconds(5))
+                .maxOutputChars(1024)
+                .build()));
     }
 
     @Test

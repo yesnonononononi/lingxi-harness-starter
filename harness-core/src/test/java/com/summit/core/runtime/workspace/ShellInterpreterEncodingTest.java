@@ -1,5 +1,6 @@
 package com.summit.core.runtime.workspace;
 
+import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.ProcessRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.condition.OS;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -91,7 +93,7 @@ class ShellInterpreterEncodingTest {
         // 用 node 直接写 UTF-8 字节，绕开 cmd 控制台按块转码（那会把 emoji 自己拆坏），
         // 这样截断点是否切断代理对只取决于框架的截断逻辑。
         List<String> argv = List.of("node", "-e", "process.stdout.write('中文😀'.repeat(400))");
-        WorkspaceCommands.CommandResult result = ProcessRunner.run(argv, null, StandardCharsets.UTF_8, 60, 39);
+        WorkspaceCommands.CommandResult result = ProcessRunner.run(ProcessCommand.builder(argv).timeout(Duration.ofSeconds(60)).maxOutputChars(39).build());
         assertTrue(result.truncated(), "输出应当被截断");
         // 预算 39 落在 emoji 的代理对中间：丢掉半个代理对后是 38 个 char。
         assertEquals(38, result.output().length(), "截断必须封顶在 char 预算内且不留半个代理对");
@@ -114,13 +116,21 @@ class ShellInterpreterEncodingTest {
     }
 
     private static WorkspaceCommands.CommandResult run(ShellType shell, String script) throws Exception {
-        return ProcessRunner.run(shell.buildCommand(script), null, StandardCharsets.UTF_8, 60, 8192);
+        return ProcessRunner.run(shellCommand(shell, script, 60, 8192));
+    }
+
+    /** One shell invocation with the shared UTF-8 decoding contract and an explicit deadline. */
+    private static ProcessCommand shellCommand(ShellType shell, String script, long timeoutSeconds, long maxOutputChars) {
+        return ProcessCommand.builder(shell.buildCommand(script))
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                .maxOutputChars(maxOutputChars)
+                .build();
     }
 
     /** Availability is decided by a real launch; the sandbox launcher does the same and refuses to substitute. */
     private static boolean available(ShellType shell) {
         try {
-            return ProcessRunner.run(shell.buildCommand("exit 0"), null, StandardCharsets.UTF_8, 30, 1024)
+            return ProcessRunner.run(shellCommand(shell, "exit 0", 30, 1024))
                     .exitCode() == 0;
         } catch (Exception missing) {
             return false;

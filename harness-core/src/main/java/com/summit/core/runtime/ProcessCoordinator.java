@@ -19,15 +19,27 @@ public final class ProcessCoordinator {
     private ProcessCoordinator() {
     }
 
-    static CommandResult postProcess(ProcessResult result, TimeUnit unit, long timeout, long started)
+    /**
+     * Waits for the child, enforces the deadline and settles the I/O threads into one result.
+     *
+     * @param result  the running command whose output and I/O threads are settled
+     * @param timeout deadline counted from {@code started}, or {@code null} when the command has none
+     * @param started {@link System#nanoTime()} taken right before the process was launched
+     * @return the final result; exit code {@code -1} and {@code timedOut} when the deadline won
+     * @throws IOException          when the output could not be read or the stdin could not be written
+     * @throws InterruptedException when the waiting thread is interrupted
+     */
+    static CommandResult postProcess(ProcessResult result, Duration timeout, long started)
             throws IOException, InterruptedException {
         Process child = result.child;
         boolean completed;
-        if (unit == null) {
+        if (timeout == null) {
             child.waitFor();
             completed = true;
-        } else
-            completed = child.waitFor(Math.max(0, unit.toNanos(timeout) - (System.nanoTime() - started)), TimeUnit.NANOSECONDS);
+        } else {
+            long remaining = Math.max(0, timeout.toNanos() - (System.nanoTime() - started));
+            completed = child.waitFor(remaining, TimeUnit.NANOSECONDS);
+        }
         if (!completed) terminateTree(child);
         joinIoThreads(result.inputThread, result.outputThread);
         if (completed && !result.stopping.get()) {

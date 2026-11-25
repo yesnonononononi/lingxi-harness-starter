@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -58,8 +60,12 @@ class ProcessOutputInputStreamTest {
         pipe.emit(REJECTED_INPUT.getBytes(StandardCharsets.UTF_8));
         ScriptedProcess child = new ScriptedProcess(pipe);
         ProcessResult result = new ProcessResult(child);
-        result.begin(StandardCharsets.UTF_8, new byte[8 * 1024 * 1024], 4096, 10, TimeUnit.SECONDS,
-                System.nanoTime(), null, () -> { });
+        result.begin(ProcessCommand.builder(List.of("scripted-child"))
+                .charset(StandardCharsets.UTF_8)
+                .stdin(new byte[8 * 1024 * 1024])
+                .timeout(Duration.ofSeconds(10))
+                .maxOutputChars(4096)
+                .build(), System.nanoTime(), () -> { });
         CommandResult completed = result.await();
         assertTrue(child.destroyed.get(), "a rejected stdin must terminate the child");
         assertFalse(completed.timedOut(), "an input failure must not wait for the execution timeout");

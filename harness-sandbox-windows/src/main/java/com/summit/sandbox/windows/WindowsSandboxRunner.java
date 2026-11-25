@@ -9,15 +9,13 @@ import com.sun.jna.platform.win32.WinNT;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.ptr.PointerByReference;
 import com.summit.core.runtime.CommandHandler;
+import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.workspace.WorkspaceCommands.CommandResult;
 
 import java.io.IOException;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -26,13 +24,49 @@ import java.util.Objects;
 import java.util.TreeMap;
 
 /**
- * Executes commands inside a Windows Restricted Token sandbox ({@code CreateRestrictedToken}
- * + {@code CreateProcessAsUserW}) with Job Object process-tree cleanup.
- * <p>
- * By keeping the primary {@code TokenUser} SID identical to the host user while restricting
- * access via capability restricting SIDs ({@code SidsToRestrict}), tools that verify file
- * ownership against the current process user SID (such as {@code git}, {@code ssh}, {@code gpg})
- * work natively without SID mismatch errors or reverse ownership pollution.
+ * Runs one command inside a Windows restricted-token sandbox.
+ *
+ * <h2>What it does</h2>
+ * <p>An existing, safe {@code CreateProcessW} equivalent cannot be narrowed after launch, so a
+ * command is started narrow: {@code CreateRestrictedToken} builds a token that keeps the host user's
+ * primary {@code TokenUser} SID but advertises only capability restricting SIDs
+ * ({@code SidsToRestrict}), and {@code CreateProcessAsUserW} launches the child with that token. The
+ * child is created suspended, placed in a job object configured with
+ * {@code JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}, and only then resumed, so the whole process tree dies
+ * with the job even when a grandchild tries to outlive it.</p>
+ *
+ * <h2>Why the primary SID is kept</h2>
+ * <p>Tools that compare file ownership against the current process user SID — {@code git},
+ * {@code ssh}, {@code gpg}, anything that writes a config or a lock file — only work when that SID
+ * is unchanged. Restricting through capability SIDs instead of impersonation keeps those tools
+ * native: there is no SID mismatch error and no reverse ownership pollution on the workspace files
+ * they touch.</p>
+ *
+ * <h2>Where it fits</h2>
+ * <p>This is the low-level primitive of the {@code windows-sandbox} workspace: production callers
+ * reach it through {@link WindowsWorkspaceBridge#commands()} and its {@code WorkspaceCommands}
+ * contract, never directly. Ordinary host commands must not use it — {@code LocalWorkspaceCommands}
+ * starts them without token and job overhead. Call this class directly only for isolation
+ * diagnostics, which is what the permission tests do.</p>
+ *
+ * <h2>Contract</h2>
+ * <ul>
+ *   <li>{@link #run(SandboxCommand)} waits for the command; {@link #start(SandboxCommand)} returns a
+ *       handle that owns the job, process and pipe handles and reads the output on its own daemon
+ *       threads.</li>
+ *   <li>The workspace root must exist and the working directory must stay inside it; the read-only /
+ *       read-write ACLs for both the workspace and the sandbox profile are (re)asserted on every
+ *       start, so downgrading a workspace takes effect immediately.</li>
+ *   <li>A {@code null} timeout means no deadline; a positive one is a hard deadline counted from
+ *       launch, and expiry terminates the whole job.</li>
+ *   <li>{@code maxOutputChars} retains at most that many characters and reports truncation, with
+ *       {@link Long#MAX_VALUE} keeping everything — the same rule the host runner uses.</li>
+ *   <li>stdin is not delivered: the child receives an empty, immediately closed input pipe because
+ *       the sandbox is used for non-interactive commands.</li>
+ * </ul>
+ *
+ * @see SandboxCommand
+ * @see WindowsWorkspaceCommands
  */
 public final class WindowsSandboxRunner {
     private static final String WORLD_SID = "S-1-1-0";
@@ -44,91 +78,78 @@ public final class WindowsSandboxRunner {
     private WindowsSandboxRunner() {
     }
 
-    public static SandboxResult run(
-            Path workspaceRoot,
-            SandboxMode mode,
-            List<String> command,
-            Duration timeout
-    ) throws IOException, InterruptedException {
-        return run(workspaceRoot, mode, command, Map.of(), timeout, StandardCharsets.UTF_8);
+    /**
+     * Runs one command inside the sandbox and waits for it to finish.
+     *
+     * @param command the process to run, with the workspace and access mode that constrain it
+     * @return the final result, including the child's exit code and combined output
+     * @throws IOException          when the sandbox cannot be entered or the command cannot be started
+     * @throws InterruptedException when the waiting thread is interrupted; the job is terminated first
+     */
+    public static CommandResult run(SandboxCommand command) throws IOException, InterruptedException {
+        return start(command).await();
     }
 
-    public static SandboxResult run(
-            Path workspaceRoot,
-            SandboxMode mode,
-            List<String> command,
-            Map<String, String> extraEnv,
-            Duration timeout,
-            Charset outputCharset
-    ) throws IOException, InterruptedException {
-        CommandHandler handle = start(
-                workspaceRoot,
-                workspaceRoot,
-                mode,
-                command,
-                extraEnv,
-                timeout,
-                outputCharset,
-                0L
-        );
-        CommandResult result = handle.await();
-        return new SandboxResult(result.exitCode(), result.output(), result.timedOut());
+    /**
+     * Starts one command inside the sandbox without waiting for it.
+     *
+     * <p>Validation and policy preparation happen here, synchronously, so a returned handle always
+     * refers to a command that is already running.</p>
+     *
+     * @param command the process to run, with the workspace and access mode that constrain it
+     * @return a handle that owns the job object, process, thread and read pipe of the command
+     * @throws IOException              when the sandbox cannot be entered or the command cannot be started
+     * @throws IllegalArgumentException when the workspace is missing, or the working directory is
+     *                                  empty or outside the workspace
+     */
+    static CommandHandler start(SandboxCommand command) throws IOException {
+        Objects.requireNonNull(command, "command must not be null");
+
+        Path workspaceRoot = command.workspaceRoot().toAbsolutePath().normalize();
+        if (!Files.isDirectory(workspaceRoot)) {
+            throw new IllegalArgumentException("Workspace directory does not exist: " + workspaceRoot);
+        }
+        Path workingDirectory = resolveWorkDir(command.command(), workspaceRoot);
+
+        String profileKey = WindowsSandboxAccount.profileFor(command.mode());
+        ensureSandboxProfileDir(profileKey, command.mode());
+        WindowsWorkspaceAcl.ensureWorkspacePermission(workspaceRoot, command.mode());
+        return launch(command, workspaceRoot, workingDirectory, profileKey);
     }
 
-    static CommandHandler start(
+    /**
+     * Resolves the child's working directory and requires it to stay inside the workspace.
+     *
+     * @param processCommand argv and the optional working directory requested by the caller
+     * @param workspaceRoot normalized workspace root
+     * @return the normalized working directory, the workspace root when none was requested
+     */
+    private static Path resolveWorkDir(ProcessCommand processCommand, Path workspaceRoot) {
+        String requested = processCommand.workDir();
+        Path workingDirectory = (requested == null || requested.isBlank())
+                ? workspaceRoot
+                : Path.of(requested).toAbsolutePath().normalize();
+        if (!workingDirectory.startsWith(workspaceRoot) || !Files.isDirectory(workingDirectory)) {
+            throw new IllegalArgumentException("Working directory must reside inside workspace: " + workingDirectory);
+        }
+        return workingDirectory;
+    }
+
+    /**
+     * Creates the pipes, the restricted token and the child process, then hands every handle over to
+     * the returned command handle.
+     *
+     * @param command          the sandboxed command being started
+     * @param workspaceRoot    normalized workspace root
+     * @param workingDirectory normalized working directory inside the workspace
+     * @param profileKey       sandbox profile name derived from the access mode
+     * @return the running command handle that now owns all native handles
+     */
+    private static CommandHandler launch(
+            SandboxCommand command,
             Path workspaceRoot,
             Path workingDirectory,
-            SandboxMode mode,
-            List<String> command,
-            Map<String, String> extraEnv,
-            Duration timeout,
-            Charset outputCharset,
-            long maxChars
-    ) throws IOException {
-        Objects.requireNonNull(workspaceRoot, "workspaceRoot");
-        Objects.requireNonNull(workingDirectory, "workingDirectory");
-        Objects.requireNonNull(mode, "mode");
-        Objects.requireNonNull(command, "command");
-        Objects.requireNonNull(timeout, "timeout");
-        Objects.requireNonNull(outputCharset, "outputCharset");
-        if (command.isEmpty()) {
-            throw new IllegalArgumentException("command must not be empty");
-        }
-        Path normalizedRoot = workspaceRoot.toAbsolutePath().normalize();
-        Path normalizedWorkDir = workingDirectory.toAbsolutePath().normalize();
-        if (!Files.isDirectory(normalizedRoot)) {
-            throw new IllegalArgumentException("Workspace directory does not exist: " + normalizedRoot);
-        }
-        if (!normalizedWorkDir.startsWith(normalizedRoot) || !Files.isDirectory(normalizedWorkDir)) {
-            throw new IllegalArgumentException("Working directory must reside inside workspace: " + normalizedWorkDir);
-        }
-
-        String profileKey = WindowsSandboxAccount.profileFor(mode);
-        ensureSandboxProfileDir(profileKey, mode);
-        WindowsWorkspaceAcl.ensureWorkspacePermission(normalizedRoot, mode);
-        return launchWithRestrictedToken(
-                normalizedRoot,
-                normalizedWorkDir,
-                mode,
-                profileKey,
-                command,
-                extraEnv,
-                timeout,
-                outputCharset,
-                maxChars
-        );
-    }
-
-    private static CommandHandler launchWithRestrictedToken(
-            Path workspaceRoot,
-            Path workingDirectory,
-            SandboxMode mode,
-            String profileKey,
-            List<String> command,
-            Map<String, String> extraEnv,
-            Duration timeout,
-            Charset outputCharset,
-            long maxChars
+            String profileKey
     ) {
         WinNT.HANDLE jobHandle = null;
         WinNT.HANDLE outRead = null;
@@ -176,10 +197,10 @@ public final class WindowsSandboxRunner {
             si.hStdOutput = outWrite;
             si.hStdError = outWrite;
 
-            restrictedToken = createRestrictedSandboxToken(workspaceRoot, mode);
-            String commandLine = buildCommandLine(command);
+            restrictedToken = createRestrictedSandboxToken(workspaceRoot, command.mode());
+            String commandLine = buildCommandLine(command.command().argv());
             char[] cmdChars = Arrays.copyOf(commandLine.toCharArray(), commandLine.length() + 1);
-            Memory envBlock = buildEnvironmentBlock(workspaceRoot, workingDirectory, profileKey, extraEnv);
+            Memory envBlock = buildEnvironmentBlock(workspaceRoot, workingDirectory, profileKey, command.extraEnv());
 
             int creationFlags = Win32SandboxApi.CREATE_SUSPENDED
                     | Win32SandboxApi.CREATE_UNICODE_ENVIRONMENT
@@ -209,7 +230,7 @@ public final class WindowsSandboxRunner {
             closeQuietly(inWrite);
             inWrite = null;
 
-            Memory workspaceSid = WindowsSandboxAccount.workspaceSid(workspaceRoot, mode);
+            Memory workspaceSid = WindowsSandboxAccount.workspaceSid(workspaceRoot, command.mode());
             grantSidOnKernelObject(pi.hProcess, workspaceSid);
             grantSidOnKernelObject(pi.hThread, workspaceSid);
 
@@ -228,9 +249,7 @@ public final class WindowsSandboxRunner {
                     pi.hProcess,
                     pi.hThread,
                     outRead,
-                    outputCharset,
-                    maxChars,
-                    timeout
+                    command.command()
             );
         } finally {
             closeQuietly(restrictedToken);
@@ -246,6 +265,11 @@ public final class WindowsSandboxRunner {
         }
     }
 
+    /**
+     * Creates the job object every sandboxed process is assigned to.
+     *
+     * @return a job handle that kills its members when the last handle is closed
+     */
     private static WinNT.HANDLE createKillOnCloseJob() {
         WinNT.HANDLE jobHandle = Win32SandboxApi.Kernel32Ext.INSTANCE.CreateJobObjectW(null, null);
         if (jobHandle == null) {
@@ -266,6 +290,18 @@ public final class WindowsSandboxRunner {
         return jobHandle;
     }
 
+    /**
+     * Builds the token the sandboxed process runs with.
+     *
+     * <p>The host user's SID is kept as the primary {@code TokenUser}; access is narrowed by
+     * restricting SIDs that only cover the workspace, the sandbox profile and the SIDs every process
+     * needs. Administrator groups are disabled, and the workspace SID is granted on the token and on
+     * its default DACL so grandchildren the child creates inherit usable permissions.</p>
+     *
+     * @param workspaceRoot normalized workspace root the sandbox must be able to reach
+     * @param mode          access mode whose virtual capability SID is added
+     * @return the restricted token, owned by the caller
+     */
     private static WinNT.HANDLE createRestrictedSandboxToken(Path workspaceRoot, SandboxMode mode) {
         WinNT.HANDLEByReference processTokenRef = new WinNT.HANDLEByReference();
         int desiredAccess = Win32SandboxApi.TOKEN_DUPLICATE
@@ -343,6 +379,17 @@ public final class WindowsSandboxRunner {
         }
     }
 
+    /**
+     * Splits the host token's groups into the ones to disable and the ones to keep reachable.
+     *
+     * <p>Logon-session groups are added back as restricting SIDs so the sandboxed process can still
+     * use its own logon session, and the built-in administrators group is collected for disabling.</p>
+     *
+     * @param token             host process token to inspect
+     * @param adminsSid         SID of the built-in administrators group
+     * @param disableSids       receives groups to disable in the restricted token
+     * @param restrictingSids   receives logon-session groups to keep as restricting SIDs
+     */
     private static void inspectTokenGroups(
             WinNT.HANDLE token,
             Pointer adminsSid,
@@ -378,6 +425,12 @@ public final class WindowsSandboxRunner {
         }
     }
 
+    /**
+     * Grants {@code sandboxSid} full access on one kernel object by rewriting its DACL.
+     *
+     * @param kernelObject process, thread or token handle whose DACL is extended
+     * @param sandboxSid   SID that must be able to use the object from inside the sandbox
+     */
     private static void grantSidOnKernelObject(WinNT.HANDLE kernelObject, Pointer sandboxSid) {
         Win32SandboxApi.ExplicitAccess entry = new Win32SandboxApi.ExplicitAccess();
         entry.grfAccessPermissions = Win32SandboxApi.GENERIC_ALL;
@@ -431,6 +484,16 @@ public final class WindowsSandboxRunner {
         }
     }
 
+    /**
+     * Grants {@code sandboxSid} on the restricted token itself and on its default DACL.
+     *
+     * <p>The default DACL is what the child uses for the processes, threads and pipes it creates on
+     * its own. Without the grant, a grandchild created inside the sandbox fails the access check
+     * on those objects.</p>
+     *
+     * @param restrictedToken token the sandboxed process runs with
+     * @param sandboxSid      SID that must be able to use objects the child creates
+     */
     private static void grantSidOnTokenAndDefaultDacl(WinNT.HANDLE restrictedToken, Pointer sandboxSid) {
         grantSidOnKernelObject(restrictedToken, sandboxSid);
 
@@ -445,7 +508,6 @@ public final class WindowsSandboxRunner {
         entry.Trustee.ptstrName = sandboxSid;
         Win32SandboxApi.ExplicitAccess[] entries = new Win32SandboxApi.ExplicitAccess[]{entry};
 
-        // Grant sandboxSid GENERIC_ALL in TokenDefaultDacl so grandchild processes/threads/pipes created inside the sandbox pass Pass 2 checks.
         IntByReference needed = new IntByReference(0);
         Win32SandboxApi.Advapi32Ext.INSTANCE.GetTokenInformation(
                 restrictedToken, Win32SandboxApi.TOKEN_DEFAULT_DACL_CLASS, null, 0, needed);
@@ -476,6 +538,12 @@ public final class WindowsSandboxRunner {
         }
     }
 
+    /**
+     * Resolves the directory that holds the sandbox profile for one access mode.
+     *
+     * @param profileKey profile name from {@link WindowsSandboxAccount#profileFor(SandboxMode)}
+     * @return the profile directory under the host's local application data
+     */
     static Path sandboxProfileDir(String profileKey) {
         String localAppData = System.getenv("LOCALAPPDATA");
         Path base = (localAppData != null && !localAppData.isBlank())
@@ -484,6 +552,14 @@ public final class WindowsSandboxRunner {
         return base.resolve("LingXi").resolve("sandbox-profiles").resolve(profileKey);
     }
 
+    /**
+     * Creates the profile directories the sandboxed child needs and restricts them to the profile
+     * SID, so a later downgrade to read-only applies to the existing files as well.
+     *
+     * @param profileKey profile name from {@link WindowsSandboxAccount#profileFor(SandboxMode)}
+     * @param mode       access mode the profile is being prepared for
+     * @throws IOException when a profile directory cannot be created or copied
+     */
     private static void ensureSandboxProfileDir(String profileKey, SandboxMode mode) throws IOException {
         Path profileDir = sandboxProfileDir(profileKey);
         Files.createDirectories(profileDir.resolve("AppData").resolve("Roaming"));
@@ -496,6 +572,19 @@ public final class WindowsSandboxRunner {
         WindowsWorkspaceAcl.ensureProfilePermission(profileDir, mode);
     }
 
+    /**
+     * Builds the UTF-16 environment block handed to {@code CreateProcessAsUserW}.
+     *
+     * <p>The host environment is the base, and the variables that point at a user profile are
+     * redirected into the sandbox profile, so tools writing caches, temp files or user config cannot
+     * reach the real profile. Caller-supplied variables are applied last and win.</p>
+     *
+     * @param workspaceRoot    absolute workspace root exposed to the child as {@code HARNESS_WORKSPACE}
+     * @param workingDirectory working directory exposed as {@code WORKDIR}
+     * @param profileKey       sandbox profile that becomes {@code HOME} and {@code USERPROFILE}
+     * @param extraEnv         caller-supplied variables applied over everything else
+     * @return a native memory block with the double-null-terminated environment block
+     */
     private static Memory buildEnvironmentBlock(
             Path workspaceRoot,
             Path workingDirectory,
@@ -553,6 +642,16 @@ public final class WindowsSandboxRunner {
         return memory;
     }
 
+    /**
+     * Renders argv as one Windows command line.
+     *
+     * <p>Quoting follows the C runtime rules the JDK also applies, except for the last argument of a
+     * {@code cmd.exe} invocation: {@code cmd /c "..."} expects the outer-quoted script verbatim and
+     * must not receive C-runtime escapes.</p>
+     *
+     * @param command executable and its arguments
+     * @return the command line handed to {@code CreateProcessAsUserW}
+     */
     static String buildCommandLine(List<String> command) {
         boolean isCmd = !command.isEmpty() && isCmdExecutable(command.get(0));
         StringBuilder sb = new StringBuilder();
@@ -571,11 +670,21 @@ public final class WindowsSandboxRunner {
         return sb.toString();
     }
 
+    /**
+     * @param executable first argv element
+     * @return whether it names {@code cmd.exe}
+     */
     private static boolean isCmdExecutable(String executable) {
         String name = Path.of(executable).getFileName().toString();
         return "cmd.exe".equalsIgnoreCase(name) || "cmd".equalsIgnoreCase(name);
     }
 
+    /**
+     * Quotes one argument the way the C runtime parses it back.
+     *
+     * @param arg argument to quote
+     * @return the argument verbatim when it needs no quoting, its quoted form otherwise
+     */
     private static String quoteWindowsArg(String arg) {
         if (!arg.isEmpty() && arg.indexOf(' ') < 0 && arg.indexOf('\t') < 0 && arg.indexOf('"') < 0) {
             return arg;
@@ -598,11 +707,18 @@ public final class WindowsSandboxRunner {
         return sb.toString();
     }
 
+    /**
+     * @param api Win32 call that just failed
+     * @return an exception carrying the last Win32 error code
+     */
     private static IllegalStateException lastError(String api) {
         int err = Win32SandboxApi.Kernel32Ext.INSTANCE.GetLastError();
         return new IllegalStateException(api + " failed: win32=" + err);
     }
 
+    /**
+     * @param handle native handle to close, may be {@code null} or an invalid value
+     */
     private static void closeQuietly(WinNT.HANDLE handle) {
         if (handle != null && !WinBase.INVALID_HANDLE_VALUE.equals(handle)) {
             Win32SandboxApi.Kernel32Ext.INSTANCE.CloseHandle(handle);

@@ -8,7 +8,6 @@ import java.io.Reader;
 import java.nio.charset.Charset;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -27,8 +26,19 @@ public final class ProcessResult implements CommandHandler {
 
     ProcessResult(Process child) { this.child = child; }
 
-    void begin(Charset charset, byte[] stdin, long maxChars, long timeout, TimeUnit unit,
-               long started, ProcessOutputListener listener, Runnable release) {
+    /**
+     * Starts the three I/O companions of one command: output drain, stdin writer and completion.
+     *
+     * @param command  the command whose charset, stdin, output budget, deadline and listener drive them
+     * @param started  {@link System#nanoTime()} taken right before the process was launched
+     * @param release  callback that frees the owning runner once the result has been published
+     */
+    void begin(ProcessCommand command, long started, Runnable release) {
+        Charset charset = command.charset();
+        byte[] stdin = command.stdin();
+        long maxChars = command.maxOutputChars();
+        ProcessOutputListener listener = command.outputListener();
+
         outputThread = Thread.ofVirtual().start(() -> {
             // A detached descendant may keep stdout open after the owned process exits. Never
             // enter a native pipe read with no available bytes: closing it can block on Windows too.
@@ -44,6 +54,7 @@ public final class ProcessResult implements CommandHandler {
                     if (keep > 0) output.append(chars, 0, keep);
                     if (keep < count) truncated.set(true);
                 }
+
             } catch (IOException failure) {
                 readFailure.set(failure);
                 ProcessCoordinator.requestTermination(child);
@@ -63,7 +74,7 @@ public final class ProcessResult implements CommandHandler {
         Thread.ofVirtual().start(() -> {
             CommandResult result = null;
             Throwable failure = null;
-            try { result = ProcessCoordinator.postProcess(this, unit, timeout, started); }
+            try { result = ProcessCoordinator.postProcess(this, command.timeout(), started); }
             catch (Throwable error) { failure = error; }
             try { ProcessCoordinator.cleanup(this); }
             catch (Throwable error) {
