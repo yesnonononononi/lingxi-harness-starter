@@ -15,12 +15,20 @@ import java.io.IOException;
  * <p>Shell selection and wrapping are separate from authorization: selecting a shell must not weaken
  * the isolation policy the workspace enforces.</p>
  *
+ * <p>Output reaches the caller on two channels and every implementation must serve both: the settled
+ * result ({@code CommandResult}, {@code CommandHandler#outputSnapshot()}) is what a tool reports, and
+ * {@link CommandRequest#outputListener()} is the live stream a user interface renders from. Skipping
+ * the listener because a sandboxed pipe is drained natively is a defect, not an optimisation.</p>
+ *
  * @see CommandRequest
  */
 public interface WorkspaceCommands {
 
     /**
      * Executes one command and waits for it to finish.
+     *
+     * <p>The request's output listener, when present, is called while the command runs; the returned
+     * result is the settled view published afterwards.</p>
      *
      * @param request command text plus the policy to execute it with
      * @return the final result, never {@code null}
@@ -34,7 +42,9 @@ public interface WorkspaceCommands {
      * Starts one command without waiting for it.
      *
      * <p>The returned handle owns the process: callers decide whether to wait with
-     * {@link CommandHandler#await()} or to stop it with {@link CommandHandler#stop()}.</p>
+     * {@link CommandHandler#await()} or to stop it with {@link CommandHandler#stop()}. Output is
+     * streamed to {@link CommandRequest#outputListener()} from the moment the command starts, so a
+     * caller that never waits still sees the output as it arrives.</p>
      *
      * @param request command text plus the policy to execute it with
      * @return a handle for the running command

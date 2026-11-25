@@ -1,6 +1,7 @@
 package com.summit.core.runtime.workspace;
 
 import com.summit.core.runtime.ProcessCommand;
+import com.summit.core.runtime.ProcessOutputListener;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -23,16 +24,24 @@ import java.util.Objects;
  * {@link #timeout()} means no deadline, and {@link #maxOutputChars()} counts retained characters
  * with {@link Long#MAX_VALUE} meaning unlimited.</p>
  *
+ * <p>{@link #outputListener()} is how a caller watches the command <em>while</em> it runs, which is
+ * what a user interface needs; the returned {@code CommandResult} and
+ * {@code CommandHandler#outputSnapshot()} stay the settled view for callers that only report the
+ * outcome. Both are fed from the same pipe, so a listener never changes what the snapshot contains —
+ * it only sees the chunks earlier, and also sees the chunks the budget has already discarded.</p>
+ *
  * @param command        raw command text, without a framework-added shell wrapper
  * @param shell          interpreter to use, or {@code null} for the workspace default
  * @param workDir        working directory for the process, or {@code null} for the workspace root
  * @param charset        charset used to decode the combined stdout/stderr stream
  * @param timeout        execution deadline, or {@code null} when the command may run until it exits
  * @param maxOutputChars characters retained from the output, {@link Long#MAX_VALUE} for all of them
+ * @param outputListener observer called with decoded chunks while the command runs, or {@code null}
  * @see WorkspaceCommands
+ * @see ProcessOutputListener
  */
 public record CommandRequest(String command, ShellType shell, String workDir, Charset charset,
-                             Duration timeout, long maxOutputChars) {
+                             Duration timeout, long maxOutputChars, ProcessOutputListener outputListener) {
 
     /** Validates the request so that a constructed request can always be executed. */
     public CommandRequest {
@@ -53,7 +62,8 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      *
      * @param command raw command text, already in the syntax of the selected shell
      * @return a builder whose defaults are the workspace shell, the workspace root as working
-     *         directory, UTF-8 output decoding, no deadline and unlimited retained output
+     *         directory, UTF-8 output decoding, no deadline, unlimited retained output and no
+     *         output listener
      */
     public static Builder builder(String command) {
         return new Builder(command);
@@ -66,7 +76,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withWorkDir(String workDir) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars);
+        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
     }
 
     /**
@@ -76,14 +86,29 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withMaxOutputChars(long maxOutputChars) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars);
+        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
+    }
+
+    /**
+     * Returns a copy of this request that streams its output to {@code outputListener}.
+     *
+     * <p>Used by callers that own the consumer of the output - a background task rendering into a
+     * user interface, for example - instead of the tool call that simply reports the result.</p>
+     *
+     * @param outputListener observer of decoded chunks while the command runs, or {@code null} to stop
+     *                       streaming
+     * @return the copy, with every other option preserved
+     */
+    public CommandRequest withOutputListener(ProcessOutputListener outputListener) {
+        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
     }
 
     /**
      * Converts this request into a process command for the argv a shell built from it.
      *
-     * <p>All execution policy (working directory, charset, deadline, output budget) is transferred
-     * here, in one place, so no implementation can quietly apply a different default.</p>
+     * <p>All execution policy (working directory, charset, deadline, output budget, output listener)
+     * is transferred here, in one place, so no implementation can quietly drop an option or apply a
+     * different default.</p>
      *
      * @param argv executable and arguments built from {@link #command()} by the selected shell
      * @return the process command carrying this request's policy
@@ -94,6 +119,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
                 .charset(charset)
                 .timeout(timeout)
                 .maxOutputChars(maxOutputChars)
+                .outputListener(outputListener)
                 .build();
     }
 
@@ -106,6 +132,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
         private Charset charset = StandardCharsets.UTF_8;
         private Duration timeout;
         private long maxOutputChars = Long.MAX_VALUE;
+        private ProcessOutputListener outputListener;
 
         private Builder(String command) {
             this.command = command;
@@ -156,9 +183,19 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
             return this;
         }
 
+        /**
+         * @param outputListener observer of decoded chunks while the command runs, or {@code null}
+         *                       to only report the settled result
+         * @return this builder
+         */
+        public Builder outputListener(ProcessOutputListener outputListener) {
+            this.outputListener = outputListener;
+            return this;
+        }
+
         /** @return the immutable, validated request */
         public CommandRequest build() {
-            return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars);
+            return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
         }
     }
 }

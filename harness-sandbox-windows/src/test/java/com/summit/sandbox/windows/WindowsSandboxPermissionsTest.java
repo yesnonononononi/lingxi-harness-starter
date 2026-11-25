@@ -1,6 +1,8 @@
 package com.summit.sandbox.windows;
 
+import com.summit.core.runtime.CommandHandler;
 import com.summit.core.runtime.ProcessCommand;
+import com.summit.core.runtime.ProcessOutputListener;
 import com.summit.core.runtime.workspace.CommandRequest;
 import com.summit.core.runtime.workspace.ShellType;
 import com.summit.core.runtime.workspace.WorkspaceCommands.CommandResult;
@@ -14,8 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -124,6 +130,36 @@ class WindowsSandboxPermissionsTest {
         // Downgrading the same workspace back to READ_ONLY must immediately block deletes and writes.
         CommandResult deleteAfterDowngrade = runCmd(workspace, SandboxMode.READ_ONLY, "del /q " + createdInWorkspace, Duration.ofSeconds(10));
         assertTrue(Files.exists(createdInWorkspace), "Delete must fail after downgrading to READ_ONLY: " + deleteAfterDowngrade.output());
+    }
+
+    @Test
+    void outputStreamsToTheListenerWhileTheSandboxedCommandRuns(@TempDir Path tempRoot) throws Exception {
+        Path workspace = Files.createDirectory(tempRoot.resolve("workspace"));
+        List<String> streamed = Collections.synchronizedList(new ArrayList<>());
+        AtomicBoolean seenBeforeCompletion = new AtomicBoolean();
+        AtomicReference<CommandHandler> handle = new AtomicReference<>();
+        ProcessOutputListener listener = text -> {
+            CommandHandler running = handle.get();
+            if (running == null || !running.isDone()) seenBeforeCompletion.set(true);
+            streamed.add(text);
+        };
+
+        handle.set(WindowsSandboxRunner.start(new SandboxCommand(
+                workspace,
+                SandboxMode.READ_ONLY,
+                Map.of(),
+                ProcessCommand.builder(List.of("cmd.exe", "/c", "echo first & ping -n 3 127.0.0.1 >nul & echo second"))
+                        .timeout(Duration.ofSeconds(30))
+                        .charset(CMD_CHARSET)
+                        .outputListener(listener)
+                        .build()
+        )));
+        CommandResult result = handle.get().await();
+
+        String everything = String.join("", streamed);
+        assertEquals(0, result.exitCode(), result.output());
+        assertTrue(everything.contains("first") && everything.contains("second"), "streamed=" + everything);
+        assertTrue(seenBeforeCompletion.get(), "a chunk must arrive before the sandboxed command is done");
     }
 
     @Test

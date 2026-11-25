@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,6 +45,39 @@ class ProcessRunnerTest {
         assertFalse(handle.stop().stopped());
     }
 
+    @Test
+    void outputListenerSeesChunksWhileTheCommandStillRuns() throws Exception {
+        List<String> streamed = Collections.synchronizedList(new ArrayList<>());
+        AtomicBoolean seenBeforeCompletion = new AtomicBoolean();
+        AtomicReference<CommandHandler> handle = new AtomicReference<>();
+        ProcessOutputListener listener = text -> {
+            CommandHandler running = handle.get();
+            if (running == null || !running.isDone()) seenBeforeCompletion.set(true);
+            streamed.add(text);
+        };
+
+        handle.set(ProcessRunner.start(command(15, "trickle").outputListener(listener).build()));
+        CommandResult result = handle.get().await();
+
+        assertEquals("firstsecond", result.output());
+        assertEquals("firstsecond", String.join("", streamed));
+        assertTrue(seenBeforeCompletion.get(), "a chunk must arrive before the command is done");
+    }
+
+    @Test
+    void outputListenerAlsoReceivesOutputTheRetainedBudgetDrops() throws Exception {
+        AtomicReference<Integer> counted = new AtomicReference<>(0);
+        CommandHandler handle = ProcessRunner.start(command(15, "large")
+                .maxOutputChars(16)
+                .outputListener(text -> counted.updateAndGet(sum -> sum + text.length()))
+                .build());
+
+        CommandResult result = handle.await();
+
+        assertEquals(16, result.output().length());
+        assertTrue(result.truncated());
+        assertEquals(256 * 1024, counted.get(), "streaming must not inherit the snapshot budget");
+    }
     @Test
     void detachedDescendantCannotHoldForegroundOutputCleanup() throws Exception {
         assertDetachedOutputCompletes(false);
@@ -615,6 +649,13 @@ class ProcessRunnerTest {
         public static void main(String[] arguments) throws Exception {
             switch (arguments[0]) {
                 case "echo" -> System.out.print(arguments[1]);
+                case "trickle" -> {
+                    // Two chunks with a gap: a listener must see the first one before the exit.
+                    System.out.print("first");
+                    System.out.flush();
+                    Thread.sleep(400);
+                    System.out.print("second");
+                }
                 case "fail" -> { System.err.print("failure diagnostic"); System.exit(7); }
                 case "large" -> System.out.print("x".repeat(256 * 1024));
                 case "stdin" -> System.out.print(Base64.getEncoder().encodeToString(System.in.readAllBytes()));
