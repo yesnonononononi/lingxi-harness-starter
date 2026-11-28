@@ -128,7 +128,9 @@ class LoopCheckpointPolicyTest {
         assertEquals(expected, repository.states.getLast());
         if (expected == ExecutionState.SUSPENDED) {
             assertEquals(expected, repository.findById(result.getId()).orElseThrow().getExecutionState());
-            assertTrue(audits.isEmpty());
+            assertEquals(1, audits.size(),
+                    "a suspension is audited too: the panel must show what the waiting context costs");
+            assertEquals(ExecutionState.SUSPENDED, audits.getFirst().executionState());
         } else {
             assertEquals(1, audits.size());
             assertEquals(expected, audits.getFirst().executionState());
