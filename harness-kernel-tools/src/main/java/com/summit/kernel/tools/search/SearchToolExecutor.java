@@ -81,21 +81,22 @@ public class SearchToolExecutor implements ToolExecutor {
      * a name collision the static tool wins, matching the model request's visibility rule.
      *
      * <p>The callable set is further narrowed by this round's {@link ToolSpec} (whitelist plus
-     * blacklist) and by a read-only workspace, so a restricted run is never shown a tool it cannot
-     * execute.
+     * blacklist) and by {@link ToolDefinition#executableUnderWorkspace(WorkspaceAccessMode)}, the same rule
+     * the execution-time policy enforces — a restricted run is never shown a tool it cannot run,
+     * and is never hidden a tool it could.
      */
     private Map<String, ToolDefinition<?>> callableTools(ToolExecution toolExecution) {
         Map<String, ToolDefinition<?>> tools = new LinkedHashMap<>();
         ToolAccessScope access = toolExecution.requireAccessScope();
         ToolSpec toolSpec = access.toolSpec();
-        boolean readOnlyWorkspace = isReadOnlyWorkspace(access);
+        WorkspaceAccessMode accessMode = workspaceAccessMode(access);
 
         // The registry is optional: a run without one falls back to its own MCP scope instead of
         // failing, which is also how the visibility test exercises the MCP layer alone.
         ToolRegistry registry = toolRegistry.get();
         if (registry != null && registry.getTools() != null) {
             registry.getTools().forEach((name, tool) -> {
-                if (isStaticToolCallable(tool, toolSpec, readOnlyWorkspace)) {
+                if (isStaticToolCallable(tool, toolSpec, accessMode)) {
                     tools.put(name, tool);
                 }
             });
@@ -108,7 +109,7 @@ public class SearchToolExecutor implements ToolExecutor {
             if (registry != null && registry.getTool(tool.name()) != null) {
                 return;
             }
-            if (isRemoteToolCallable(tool, toolSpec, readOnlyWorkspace)) {
+            if (isRemoteToolCallable(tool, toolSpec, accessMode)) {
                 tools.putIfAbsent(tool.name(), tool);
             }
         });
@@ -116,23 +117,27 @@ public class SearchToolExecutor implements ToolExecutor {
         return tools;
     }
 
-    private static boolean isStaticToolCallable(ToolDefinition<?> tool, ToolSpec toolSpec, boolean readOnlyWorkspace) {
+    /** A static tool must be executable this round (whitelist, not blacklisted) and under the workspace tier. */
+    private static boolean isStaticToolCallable(ToolDefinition<?> tool, ToolSpec toolSpec,
+                                                WorkspaceAccessMode accessMode) {
         if (toolSpec != null && !tool.executableUnder(toolSpec)) {
             return false;
         }
-        return !readOnlyWorkspace || KernelTools.isKernel(tool.name()) || tool.readOnly();
+        return tool.executableUnderWorkspace(accessMode);
     }
 
-    private static boolean isRemoteToolCallable(ToolDefinition<?> tool, ToolSpec toolSpec, boolean readOnlyWorkspace) {
+    /** A remote tool has no whitelist entry to check — the blacklist and the workspace tier decide. */
+    private static boolean isRemoteToolCallable(ToolDefinition<?> tool, ToolSpec toolSpec,
+                                                WorkspaceAccessMode accessMode) {
         if (toolSpec != null && tool.forbiddenBy(toolSpec)) {
             return false;
         }
-        return !readOnlyWorkspace || tool.readOnly();
+        return tool.executableUnderWorkspace(accessMode);
     }
 
-    private static boolean isReadOnlyWorkspace(ToolAccessScope access) {
+    private static WorkspaceAccessMode workspaceAccessMode(ToolAccessScope access) {
         WorkspaceOptions options = access.workspaceOptions();
-        return options != null && options.getAccessMode() == WorkspaceAccessMode.READ_ONLY;
+        return options == null ? null : options.getAccessMode();
     }
 
     /** Names of the scope tools that won no collision with a static tool: only these go through the gateway. */

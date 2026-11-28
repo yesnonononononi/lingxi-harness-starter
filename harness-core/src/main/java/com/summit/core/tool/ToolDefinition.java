@@ -2,6 +2,7 @@ package com.summit.core.tool;
 
 
 import com.summit.core.agent.ToolSpec;
+import com.summit.core.workspace.WorkspaceAccessMode;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -57,6 +58,21 @@ public record ToolDefinition<T extends ToolExecutor>(
     /** Whether the request's per-round blacklist names this tool. */
     public boolean forbiddenBy(ToolSpec toolSpec) {
         return toolSpec != null && toolSpec.forbids(name);
+    }
+
+    /**
+     * Whether this tool may run under that workspace access tier. Only
+     * {@link WorkspaceAccessMode#READ_ONLY} narrows anything, and it narrows writing tools only:
+     * framework kernel tools run anywhere, and a tool that declares itself read-only has nothing to
+     * withhold. Every other tier admits everything.
+     *
+     * <p>The single place this question is answered: the execution-time policy
+     * ({@code WorkspaceAccessToolPolicy}) and the lookup ({@code search_tool}) both ask here, so a
+     * tool the lookup shows is a tool the run will let it call. Two copies of this rule drifted
+     * apart once already — the lookup hid tools the policy would have allowed.</p>
+     */
+    public boolean executableUnderWorkspace(WorkspaceAccessMode accessMode) {
+        return accessMode != WorkspaceAccessMode.READ_ONLY || KernelTools.isKernel(name) || readOnly();
     }
 
 }
