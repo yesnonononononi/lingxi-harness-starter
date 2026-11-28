@@ -24,10 +24,11 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
 
     @Override
     public void onCancel(Execution execution) {
-        log.warn("【agent-loop】process is cancelled: {}", execution.getId());
+        log.warn("【agent-loop】process is cancelled: {} reason={}", execution.getId(),
+                execution.getCancellationReason());
         this.runtimeEventPublisher.onExecutionCancelled(
                 new ExecutionCancelledEvent(execution.getId(), TokenInfo.from(execution.getTokenUsage()),
-                        execution.toTiming(), execution.eventMetaData()));
+                        execution.toTiming(), execution.getCancellationReason(), execution.eventMetaData()));
         recordTokenAudit(execution);
     }
 

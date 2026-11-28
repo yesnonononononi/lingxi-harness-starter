@@ -95,6 +95,16 @@ public class Execution {
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private McpConfig mcpConfig;
 
+    /**
+     * Why this execution was cancelled, or {@code null} when nothing recorded a reason.
+     *
+     * <p>Separate from {@link #errorMessage} on purpose: a cancellation is not a failure, and the two
+     * outcomes are consumed differently. A stop the loop decided on its own — an exhausted compaction
+     * streak, a tool that kept failing — names its reason here, so "why did this stop" stays
+     * answerable from the snapshot instead of only from the transcript.</p>
+     */
+    private String cancellationReason;
+
     private String errorMessage;
     /** require thinking text or not */
     private boolean thinking;
@@ -174,8 +184,14 @@ public class Execution {
     }
 
     public void cancel(){
+        cancel(null);
+    }
+
+    /** Cancels and records why, so a self-decided stop stays explicable. */
+    public void cancel(String reason){
         this.executionState = ExecutionState.CANCELLED;
         this.completedAt = Instant.now();
+        this.cancellationReason = reason;
     }
     public static Execution create(AgentRequest request, String agentId) {
         Objects.requireNonNull(request, "agentRequest");
@@ -304,8 +320,16 @@ public class Execution {
 
     /** Cancels an execution that has not finished yet, whether or not it ever started. */
     public void cancelChecked() {
+        cancelChecked(null);
+    }
+
+    /**
+     * Cancels with the reason the loop reported. Every cancellation path has one — an external stop,
+     * an exhausted compaction streak, a tool that kept failing — so the outcome is never anonymous.
+     */
+    public void cancelChecked(String reason) {
         requireNotTerminal();
-        cancel();
+        cancel(reason);
     }
 
     /**

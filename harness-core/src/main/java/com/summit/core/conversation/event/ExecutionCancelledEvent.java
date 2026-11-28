@@ -19,12 +19,23 @@ public class ExecutionCancelledEvent extends AbstractEvent implements RuntimeEve
     private final TokenInfo tokenInfo;
     /** Timing accumulated before the cancellation; {@code null} = not collected. */
     private final ExecutionTiming timing;
+    /**
+     * Why the run was cancelled — an external stop, an exhausted compaction streak, a tool that kept
+     * failing — or {@code null} when the canceller recorded none.
+     */
+    private final String reason;
 
     public ExecutionCancelledEvent(String executionId, TokenInfo tokenInfo, ExecutionTiming timing,
-                                   Map<String, Object> metaData) {
+                                   String reason, Map<String, Object> metaData) {
         super(executionId, metaData);
         this.tokenInfo = tokenInfo;
         this.timing = timing;
+        this.reason = reason;
+    }
+
+    public ExecutionCancelledEvent(String executionId, TokenInfo tokenInfo, ExecutionTiming timing,
+                                   Map<String, Object> metaData) {
+        this(executionId, tokenInfo, timing, null, metaData);
     }
 
     public ExecutionCancelledEvent(String executionId, TokenInfo tokenInfo, Map<String, Object> metaData) {

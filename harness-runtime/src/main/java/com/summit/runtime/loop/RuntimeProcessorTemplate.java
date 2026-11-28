@@ -81,7 +81,7 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
                     pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onComplete(execution);
                 }
                 case CANCELLED -> {
-                    execution.cancelChecked();
+                    execution.cancelChecked(result.message());
                     pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onCancel(execution);
                 }
                 default -> throw new IllegalStateException("loop returned a non-terminal result: " + result.status());

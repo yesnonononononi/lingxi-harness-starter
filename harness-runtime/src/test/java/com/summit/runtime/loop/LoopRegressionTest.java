@@ -1490,6 +1490,7 @@ class LoopRegressionTest {
     void repeatedToolFailureStopsTheRunAsCancelledAfterCommittingTheOffendingRound() {
         Execution execution = execution();
         List<String> cancelled = new ArrayList<>();
+        List<String> reasons = new ArrayList<>();
         ToolExecutionManager tools = new ToolExecutionManager() {
             public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
                 ToolExecuteResult failed = ToolExecuteResult.err("boom");
@@ -1500,7 +1501,11 @@ class LoopRegressionTest {
             public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
         };
         RuntimeListener listener = new AllListeners() {
-            public void onExecutionCancelled(ExecutionCancelledEvent event) { cancelled.add("cancelled"); }
+            public void onExecutionCancelled(ExecutionCancelledEvent event) {
+                cancelled.add("cancelled");
+                reasons.add(event.getReason());
+            }
+
             public void onExecutionError(ExecutionErrorEvent event) { cancelled.add("failed"); }
         };
         RuntimeProcessorTemplate template = runtimeWithTools(new DefaultChatModelInvoker(request -> response(true)),
@@ -1513,7 +1518,12 @@ class LoopRegressionTest {
         assertEquals(ExecutionState.CANCELLED, returned.getExecutionState(),
                 "the stop is a cancellation, the same outcome an exhausted compaction streak produces");
         assertNull(returned.getErrorMessage(), "a cancellation carries no failure message");
+        assertTrue(returned.getCancellationReason().contains("consecutive times"),
+                "the snapshot says why it stopped: " + returned.getCancellationReason());
         assertEquals(List.of("cancelled"), cancelled, "cancelled is announced, failure is not");
+        assertEquals(1, reasons.size());
+        assertTrue(reasons.getFirst().contains("consecutive times"),
+                "the terminal event carries the same reason as the snapshot");
         assertEquals(2, transcripts.get(), "both the warning round and the terminating round are committed");
 
         ToolMessageEntity lastToolResult = (ToolMessageEntity) returned.getMessages().stream()
