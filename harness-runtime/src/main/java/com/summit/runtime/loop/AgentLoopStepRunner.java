@@ -39,6 +39,7 @@ public class AgentLoopStepRunner {
     private final RuntimeContext context;
     private final ModelRequestFactory modelRequests;
     private final LoopBoundaryGuard boundaryGuard;
+    private final ToolFailureGuard failureGuard;
     private final ContextUsageReporter usage;
 
     public AgentLoopStepRunner(RuntimeContext context) {
@@ -49,6 +50,7 @@ public class AgentLoopStepRunner {
                         () -> context.getToolExecutionManager() == null ? null
                                 : context.getToolExecutionManager().toolRegistry()) : context.getUsage();
         this.boundaryGuard = new LoopBoundaryGuard(context.getRuntimeBoundaryChecker(), usage);
+        this.failureGuard = new ToolFailureGuard(context.getToolFailurePolicy());
     }
 
     public LoopResult run(Execution execution, ExecutionControlSignal control) throws Exception {
@@ -154,6 +156,12 @@ public class AgentLoopStepRunner {
             if (!halt.shouldContinue()) return RoundOutcome.resolveResult(halt);
 
             List<ToolExecuteResult> toolResults = executeTools(aiMessage, response.getResponseId(), control);
+
+            // Counting and output rewriting run before the round is converted, so the model and the
+            // transcript see the same text. The stop decision is acted on after the commit below:
+            // the round the events already announced must keep its messages.
+            LoopResult stop = failureGuard.afterTools(toolResults, loopContext);
+
             messages.toolResults(toolResults);
 
             halt = interceptor.onAfterToolCall(loopContext, toolResults).loopResult();
@@ -174,7 +182,7 @@ public class AgentLoopStepRunner {
             if (!halt.shouldContinue()) return RoundOutcome.resolveResult(halt);
 
             reportCompletedRound();
-            return RoundOutcome.NEXT;
+            return RoundOutcome.resolveResult(stop);
         }
 
         /**

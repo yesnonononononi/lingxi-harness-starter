@@ -12,6 +12,10 @@ import java.util.Objects;
 @Builder
 @Data
 public class ToolExecuteResult {
+
+    /** Fallback name when no tool definition is available, so bookkeeping always has a bucket. */
+    public static final String UNKNOWN_TOOL_NAME = "unknown tool";
+
     /** Framework-level outcome: {@code 1} = the framework ran the tool, {@code 0} = it failed. */
     private Integer code;
 
@@ -38,8 +42,18 @@ public class ToolExecuteResult {
 
     private String toolOutput;
 
-    /** 本次工具调用的最终状态；由显式工厂（如 rejected）声明或由执行器框架回填。 */
     private ToolCallStatus status;
+
+    /**
+     * The tool that actually ran, used to group results per tool.
+     *
+     * <p>Deliberately not {@link #id}: {@code id} identifies <b>one call</b>, so the same tool called
+     * twice has two ids and grouping by it would open a new bucket every time. A call that went
+     * through a gateway records the resolved target tool name, so switching the target lands in a
+     * different bucket. A call naming a tool that does not exist keeps the name the model wrote, so
+     * inventing different tool names is not counted as one tool failing repeatedly.</p>
+     */
+    private String toolName;
 
     /**
      * the field allows the user to carry some extra information to the {@link AgentEvent}
@@ -124,6 +138,18 @@ public class ToolExecuteResult {
             return ToolCallStatus.PROMISED;
         }
         return isSuccess() ? ToolCallStatus.COMPLETED : defaultFailureStatus;
+    }
+
+    /**
+     * The name to group and display this result by: the recorded tool name when there is one, the
+     * definition's name otherwise, and {@link #UNKNOWN_TOOL_NAME} as the last resort.
+     *
+     * <p>The single place this question is answered: failure bookkeeping and the tool message
+     * conversion both ask here, so a result is grouped by the same key everywhere.</p>
+     */
+    public String effectiveToolName() {
+        if (this.toolName != null && !this.toolName.isBlank()) return this.toolName;
+        return this.toolSpecification == null ? UNKNOWN_TOOL_NAME : this.toolSpecification.name();
     }
 
     public boolean isSuccess() {

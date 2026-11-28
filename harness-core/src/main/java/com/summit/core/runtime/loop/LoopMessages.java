@@ -76,7 +76,7 @@ public class LoopMessages {
 
             toolMessages.add(ToolMessageEntity.builder()
                     .id(result.getId())
-                    .name(definition == null ? "unknown tool" : definition.name())
+                    .name(result.effectiveToolName())
                     .toolOutput(result.getToolOutput())
                     .isError(!result.isSuccess())
                     .isMcpTool(executor instanceof McpToolExecutor)

@@ -17,6 +17,7 @@ import com.summit.core.tool.ToolExecutionManager;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
+import com.summit.runtime.agent.AgentConfig;
 import lombok.Getter;
 import lombok.experimental.SuperBuilder;
 
@@ -68,6 +69,14 @@ public class RuntimeContext {
      */
     private final Integer maxConsecutiveCompactions;
 
+    /**
+     * Tool failure budgets of this run.
+     *
+     * <p>Same rule as {@link #maxConsecutiveCompactions}: a configuration decision carried on the
+     * context instead of a constant inside the loop, nullable for contexts built outside Spring.</p>
+     */
+    private final AgentConfig.ToolFailurePolicy toolFailurePolicy;
+
 
 
 
@@ -89,6 +98,11 @@ public class RuntimeContext {
 
     public List<ExecutionFailureObserver> getFailureObservers() {
         return failureObservers == null ? List.of() : failureObservers;
+    }
+
+    /** Tool failure budgets, never {@code null}: an unconfigured context uses the runtime defaults. */
+    public AgentConfig.ToolFailurePolicy getToolFailurePolicy() {
+        return toolFailurePolicy == null ? AgentConfig.ToolFailurePolicy.DEFAULT : toolFailurePolicy;
     }
 
     /** Direct builder users share one generator so separate runtimes do not reuse worker sequences. */

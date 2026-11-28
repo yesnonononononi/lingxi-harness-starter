@@ -1477,6 +1477,44 @@ class LoopRegressionTest {
     }
 
     private record DeferredRuntime(RuntimeProcessorTemplate template, DeferredCommitRepository repository) { }
+    @Test
+    void repeatedToolFailureStopsTheRunAfterCommittingTheOffendingRound() throws Exception {
+        Execution execution = execution();
+        RuntimeContext context = RuntimeContext.builder()
+                .conversationManager(conversations)
+                .toolExecutionManager(new ToolExecutionManager() {
+                    public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
+                        ToolExecuteResult failed = ToolExecuteResult.err("boom");
+                        failed.setToolName("test");
+                        return List.of(failed);
+                    }
+
+                    public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
+                })
+                .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
+                .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
+                .runtimeBoundaryChecker(boundaryChecker(20))
+                .toolFailurePolicy(new AgentConfig.ToolFailurePolicy(
+                        new AgentConfig.ToolFailureTuning(1, 2), new AgentConfig.ToolFailureTuning(2, 3)))
+                .usage(new ContextUsageReporter(tokenizer, 1_024_000, new ContextEventPublisher(List.of()), 1))
+                .invoker(new DefaultChatModelInvoker(request -> response(true)))
+                .build();
+        ExecutionControlSignal control = repository.register(execution.getId());
+        try {
+            LoopResult result = new AgentLoopStepRunner(context).run(execution, control);
+
+            assertEquals(LoopResult.Status.CANCELLED, result.status());
+            assertEquals(2, transcripts.get(),
+                    "both the warning round and the terminating round are committed");
+            ToolMessageEntity lastToolResult = (ToolMessageEntity) execution.getMessages().stream()
+                    .filter(ToolMessageEntity.class::isInstance).reduce((first, second) -> second).orElseThrow();
+            assertEquals("test", lastToolResult.getName());
+            assertTrue(lastToolResult.getToolOutput().contains("terminated"),
+                    "the model sees why its last attempt ended the run");
+        } finally {
+            repository.unregister(control);
+        }
+    }
 
     /**
      * Same fixture as the other tests, except the repository keeps after-commit notifications until

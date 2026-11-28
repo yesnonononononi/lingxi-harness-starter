@@ -81,6 +81,7 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
                         .executionControl(executionControl)
                         .mcpToolScope(mcpToolScope)
                         .maxConsecutiveCompactions(agentConfig.maxConsecutiveCompactions())
+                        .toolFailurePolicy(agentConfig.toolFailurePolicy())
                         .runtimeBoundaryChecker(boundaryCheckerOrDefault())
                         .build()
         );

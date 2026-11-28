@@ -238,6 +238,11 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                                               ToolExecuteResult result
     ) {
         String toolName = tool == null ? request.name() : tool.name();
+        // Every exit of process() publishes through here, so this is the single place a result gets
+        // the name its failures are grouped by: normally the resolved target tool, and for a call
+        // naming a tool that does not exist, the name the model wrote — inventing names must not all
+        // land in one bucket.
+        result.setToolName(toolName);
         toolExecutionContext.runtimeEventPublisher().onToolCallOutput(new ToolCallEndEvent(
                         request.id(),
                         command.executionId(),

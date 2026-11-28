@@ -29,6 +29,27 @@ public class LoopContext {
     private final Consumer<List<? extends Message>> appendMessage;
     private final CompactSummaryApplier compactSummaryApplier;
 
+    /**
+     * Tool failure counts of this run.
+     *
+     * <p>Per-run bookkeeping, exactly like the compaction streak above: created with the context,
+     * discarded when the run ends, never persisted. Kept here rather than inside the loop so every
+     * per-run counter has one owner and the guard that judges it reads live values instead of a
+     * copy. Exposed read-only: writing is the loop's job.</p>
+     */
+    @Builder.Default
+    private final ToolFailureLedger toolFailureLedger = new ToolFailureLedger();
+
+    /** Consecutive failures of one tool in this run, or {@code 0} when it has none. */
+    public int toolFailureStreak(String toolName) {
+        return toolFailureLedger.errorStreak(toolName);
+    }
+
+    /** Refused tool calls accumulated in this run. */
+    public int rejectedToolCalls() {
+        return toolFailureLedger.rejectedCalls();
+    }
+
 
 
 
