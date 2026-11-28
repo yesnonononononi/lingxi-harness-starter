@@ -107,6 +107,49 @@ class ToolFailureGuardTest {
                 "the call that ended the run explains why in its own output");
     }
 
+    @Test
+    void bandsAreCountedIndependentlyForTheSameTool() {
+        guard.afterTools(List.of(failed("execute_command")), context);
+        guard.afterTools(List.of(rejected("execute_command")), context);
+
+        assertEquals(1, context.toolFailureStreak("execute_command"));
+        assertEquals(1, context.rejectedToolCalls());
+
+        guard.afterTools(List.of(rejected("execute_command")), context);
+        LoopResult result = guard.afterTools(List.of(rejected("execute_command")), context);
+
+        assertEquals(LoopResult.Status.CANCELLED, result.status());
+        assertTrue(result.message().contains("refused"), "the refusal band ended the run");
+        assertEquals(1, context.toolFailureStreak("execute_command"),
+                "the error streak of the same tool is untouched by refusals");
+    }
+
+    @Test
+    void successDoesNotClearTheRefusedCallBudget() {
+        guard.afterTools(List.of(rejected("execute_command")), context);
+        guard.afterTools(List.of(ok("execute_command")), context);
+        guard.afterTools(List.of(rejected("execute_command")), context);
+
+        assertEquals(2, context.rejectedToolCalls(),
+                "a refusal is an execution-level verdict, so a later success does not buy it back");
+        assertEquals(0, context.toolFailureStreak("execute_command"));
+    }
+
+    @Test
+    void warningStatesTheConsequenceOfContinuing() {
+        List<ToolExecuteResult> batch = List.of(failed("execute_command"), failed("execute_command"));
+        guard.afterTools(batch, context);
+
+        String output = batch.getLast().getToolOutput();
+        assertTrue(output.contains("2 consecutive times"), output);
+        assertTrue(output.contains("after 4 consecutive failures the run is terminated"), output);
+
+        List<ToolExecuteResult> refused = List.of(rejected("write_wiki"), rejected("write_wiki"));
+        guard.afterTools(refused, context);
+        assertTrue(refused.getLast().getToolOutput().contains("After 3 refusals the run is terminated"),
+                refused.getLast().getToolOutput());
+    }
+
     private static void assertContinue(LoopResult result) {
         assertEquals(LoopResult.Status.CONTINUE, result.status());
     }

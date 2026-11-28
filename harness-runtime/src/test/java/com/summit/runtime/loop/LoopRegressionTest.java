@@ -208,6 +208,14 @@ class LoopRegressionTest {
                                              LoopInterceptorProcessor interceptorProcessor,
                                              RuntimeListener listener, RuntimeLifeStyleManager lifecycle,
                                              RuntimeBoundaryChecker checker) {
+        return runtimeWithTools(invoker, tools, interceptorProcessor, listener, lifecycle, checker, null);
+    }
+
+    private RuntimeProcessorTemplate runtimeWithTools(ModelInvoker invoker, ToolExecutionManager tools,
+                                             LoopInterceptorProcessor interceptorProcessor,
+                                             RuntimeListener listener, RuntimeLifeStyleManager lifecycle,
+                                             RuntimeBoundaryChecker checker,
+                                             AgentConfig.ToolFailurePolicy toolFailurePolicy) {
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(listener));
         AgentEventPublisher agentEvents = agentEvents(listener);
         ContextEventPublisher contextEvents = contextEvents(listener);
@@ -218,6 +226,7 @@ class LoopRegressionTest {
                 .loopInterceptorProcessor(interceptorProcessor)
                 .runtimeLifeStyleManager(notifications)
                 .runtimeBoundaryChecker(checker)
+                .toolFailurePolicy(toolFailurePolicy)
                 .usage(new ContextUsageReporter(tokenizer, 1_024_000, contextEvents, 1))
                 .runtimeEventPublisher(events).agentEventPublisher(agentEvents)
                 .toolExecutionManager(tools).invoker(invoker).build());
@@ -1478,42 +1487,40 @@ class LoopRegressionTest {
 
     private record DeferredRuntime(RuntimeProcessorTemplate template, DeferredCommitRepository repository) { }
     @Test
-    void repeatedToolFailureStopsTheRunAfterCommittingTheOffendingRound() throws Exception {
+    void repeatedToolFailureStopsTheRunAsCancelledAfterCommittingTheOffendingRound() {
         Execution execution = execution();
-        RuntimeContext context = RuntimeContext.builder()
-                .conversationManager(conversations)
-                .toolExecutionManager(new ToolExecutionManager() {
-                    public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
-                        ToolExecuteResult failed = ToolExecuteResult.err("boom");
-                        failed.setToolName("test");
-                        return List.of(failed);
-                    }
+        List<String> cancelled = new ArrayList<>();
+        ToolExecutionManager tools = new ToolExecutionManager() {
+            public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
+                ToolExecuteResult failed = ToolExecuteResult.err("boom");
+                failed.setToolName("test");
+                return List.of(failed);
+            }
 
-                    public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
-                })
-                .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
-                .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
-                .runtimeBoundaryChecker(boundaryChecker(20))
-                .toolFailurePolicy(new AgentConfig.ToolFailurePolicy(
-                        new AgentConfig.ToolFailureTuning(1, 2), new AgentConfig.ToolFailureTuning(2, 3)))
-                .usage(new ContextUsageReporter(tokenizer, 1_024_000, new ContextEventPublisher(List.of()), 1))
-                .invoker(new DefaultChatModelInvoker(request -> response(true)))
-                .build();
-        ExecutionControlSignal control = repository.register(execution.getId());
-        try {
-            LoopResult result = new AgentLoopStepRunner(context).run(execution, control);
+            public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
+        };
+        RuntimeListener listener = new AllListeners() {
+            public void onExecutionCancelled(ExecutionCancelledEvent event) { cancelled.add("cancelled"); }
+            public void onExecutionError(ExecutionErrorEvent event) { cancelled.add("failed"); }
+        };
+        RuntimeProcessorTemplate template = runtimeWithTools(new DefaultChatModelInvoker(request -> response(true)),
+                tools, new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())), listener,
+                null, boundaryChecker(20), new AgentConfig.ToolFailurePolicy(
+                        new AgentConfig.ToolFailureTuning(1, 2), new AgentConfig.ToolFailureTuning(2, 3)));
 
-            assertEquals(LoopResult.Status.CANCELLED, result.status());
-            assertEquals(2, transcripts.get(),
-                    "both the warning round and the terminating round are committed");
-            ToolMessageEntity lastToolResult = (ToolMessageEntity) execution.getMessages().stream()
-                    .filter(ToolMessageEntity.class::isInstance).reduce((first, second) -> second).orElseThrow();
-            assertEquals("test", lastToolResult.getName());
-            assertTrue(lastToolResult.getToolOutput().contains("terminated"),
-                    "the model sees why its last attempt ended the run");
-        } finally {
-            repository.unregister(control);
-        }
+        Execution returned = template.execute(execution);
+
+        assertEquals(ExecutionState.CANCELLED, returned.getExecutionState(),
+                "the stop is a cancellation, the same outcome an exhausted compaction streak produces");
+        assertNull(returned.getErrorMessage(), "a cancellation carries no failure message");
+        assertEquals(List.of("cancelled"), cancelled, "cancelled is announced, failure is not");
+        assertEquals(2, transcripts.get(), "both the warning round and the terminating round are committed");
+
+        ToolMessageEntity lastToolResult = (ToolMessageEntity) returned.getMessages().stream()
+                .filter(ToolMessageEntity.class::isInstance).reduce((first, second) -> second).orElseThrow();
+        assertEquals("test", lastToolResult.getName());
+        assertTrue(lastToolResult.getToolOutput().contains("terminated"),
+                "the model sees why its last attempt ended the run");
     }
 
     /**
