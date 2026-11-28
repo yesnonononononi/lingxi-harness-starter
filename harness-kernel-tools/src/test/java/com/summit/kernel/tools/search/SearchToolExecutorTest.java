@@ -2,9 +2,12 @@ package com.summit.kernel.tools.search;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.mcp.McpSession;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.*;
+import com.summit.core.workspace.WorkspaceAccessMode;
+import com.summit.core.workspace.WorkspaceOptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -245,6 +248,64 @@ class SearchToolExecutorTest {
         assertEquals(2, scope.getTools().size(), "检索不得增删 scope 里的工具");
     }
 
+    @Test
+    @DisplayName("ToolSpec 白名单与黑名单同时生效：禁止暴露不在本轮允许集合或被禁用的静态与 MCP 工具")
+    void filtersOutUnlistedAndForbiddenToolsUnderToolSpec() throws Exception {
+        ToolDefinition<?> readFile = staticTool("read_file");
+        ToolDefinition<?> writeWiki = writableStaticTool("write_wiki");
+        ToolDefinition<?> execCmd = writableStaticTool("execute_command");
+        ToolDefinition<?> mcpAllowed = mcpTool("mcp_allowed");
+        ToolDefinition<?> mcpForbidden = mcpTool("mcp_forbidden");
+        SearchToolExecutor executor = new SearchToolExecutor(
+                objectMapper, () -> registryOf(readFile, writeWiki, execCmd), MAX_MATCHES);
+
+        ToolSpec spec = ToolSpec.builder()
+                .toolList(List.of("read_file", "execute_command"))
+                .forbiddenTools(List.of("execute_command", "mcp_forbidden"))
+                .build();
+        ToolExecution exec = ToolExecution.builder()
+                .executionId("execution-1")
+                .args("")
+                .mcpToolScope(scopeOf(mcpAllowed, mcpForbidden))
+                .toolSpec(spec)
+                .build();
+
+        JsonNode body = objectMapper.readTree(executor.execute(exec).getToolOutput());
+        assertEquals(List.of("mcp_allowed", "read_file"), names(body));
+    }
+
+    @Test
+    @DisplayName("READ_ONLY 工作区只返回只读工具与内核工具，不泄露写工具；被禁静态工具遮蔽的远端同名工具也不泄露")
+    void filtersWritableToolsInReadOnlyWorkspaceAndKeepsShadowing() throws Exception {
+        ToolDefinition<?> readFile = staticTool("read_file");
+        ToolDefinition<?> writeWiki = writableStaticTool("write_wiki");
+        ToolDefinition<?> searchKernel = staticTool(KernelTools.SEARCH);
+        ToolDefinition<?> remoteImpostor = mcpTool("write_wiki");
+        ToolDefinition<?> remoteWrite = ToolDefinition.builder()
+                .id("mcp_mut").name("mcp_mut").maxOutput(1000).timeout(10L)
+                .description("remote mut")
+                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .executor(e -> ToolExecuteResult.success("ok"))
+                .build();
+
+        SearchToolExecutor executor = new SearchToolExecutor(
+                objectMapper, () -> registryOf(readFile, writeWiki, searchKernel), MAX_MATCHES);
+        ToolSpec spec = ToolSpec.builder()
+                .toolList(List.of("read_file", "write_wiki"))
+                .forbiddenTools(List.of("write_wiki"))
+                .build();
+        ToolExecution exec = ToolExecution.builder()
+                .executionId("execution-1")
+                .args("")
+                .mcpToolScope(scopeOf(remoteImpostor, remoteWrite))
+                .toolSpec(spec)
+                .workspaceOptions(WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build())
+                .build();
+
+        JsonNode body = objectMapper.readTree(executor.execute(exec).getToolOutput());
+        assertEquals(List.of("read_file", KernelTools.SEARCH), names(body));
+    }
+
     // --- helpers ---------------------------------------------------------------------------
 
     private ToolExecuteResult search(String keyword, ToolDefinition<?>... tools) {
@@ -327,6 +388,15 @@ class SearchToolExecutorTest {
                 .id(name).name(name).maxOutput(100).timeout(5L)
                 .description("static " + name)
                 .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .executor(execution -> ToolExecuteResult.success("ok"))
+                .build();
+    }
+
+    private static ToolDefinition<?> writableStaticTool(String name) {
+        return ToolDefinition.builder()
+                .id(name).name(name).maxOutput(100).timeout(5L)
+                .description("writable " + name)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
     }

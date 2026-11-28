@@ -1,5 +1,6 @@
 package com.summit.core.tool;
 
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.conf.SkillConfig;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
@@ -34,10 +35,6 @@ public class ToolExecution {
     @Builder.Default
     private Map<String, Object> eventMetaData = Map.of();
 
-    public Map<String, Object> getEventMetaData() {
-        return eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
-    }
-
     /** Per-request switch copied from {@code AgentRuntimeParameters#isAllowOutsideWorkspace()}. */
     @Builder.Default
     private boolean allowOutsideWorkspace = false;
@@ -50,6 +47,20 @@ public class ToolExecution {
      * surface of its own run. The process-wide registry holds only the static layer.
      */
     private McpToolScope mcpToolScope;
+
+    /**
+     * The tool admission spec in force for this call's request: the static whitelist plus this
+     * round's blacklist. Kernel tools ({@code search_tool}, {@code call_mcp_tool}, ...) read it to
+     * filter what they report and to refuse what this run may not execute — checking
+     * {@link ToolSpec#getToolList()} alone is wrong, since a read-only run keeps its write tools
+     * there and only names them in the blacklist. {@code null} means the caller carried no spec,
+     * which every consumer must read as "no per-round restriction known".
+     */
+    private ToolSpec toolSpec;
+
+    public Map<String, Object> getEventMetaData() {
+        return eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
+    }
 
     /**
      * The MCP tools of this call's request, never {@code null}.

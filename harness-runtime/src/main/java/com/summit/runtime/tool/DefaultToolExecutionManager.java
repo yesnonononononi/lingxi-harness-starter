@@ -204,8 +204,9 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         if (gateway == null || !toolExecutionContext.allowToolExecution(gateway, command.effectiveToolSpec())) {
             return command;
         }
+        ToolSpec spec = command.effectiveToolSpec();
         return command.withRequests(requests.stream()
-                .map(request -> McpToolGateway.unwrap(request, command.mcpToolScope(), registry))
+                .map(request -> McpToolGateway.unwrap(request, command.mcpToolScope(), registry, spec))
                 .toList());
     }
 
@@ -287,6 +288,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 .allowOutsideWorkspace(command.allowOutsideWorkspace())
                 .workspaceOptions(command.workspaceOptions())
                 .mcpToolScope(command.mcpToolScope())
+                .toolSpec(command.effectiveToolSpec())
                 .build();
     }
 

@@ -3,9 +3,12 @@ package com.summit.kernel.tools.search;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.*;
+import com.summit.core.workspace.WorkspaceAccessMode;
+import com.summit.core.workspace.WorkspaceOptions;
 import lombok.NonNull;
 
 import java.util.*;
@@ -76,21 +79,59 @@ public class SearchToolExecutor implements ToolExecutor {
     /**
      * The tools callable in this run: the static registry unioned with this request's MCP scope. On
      * a name collision the static tool wins, matching the model request's visibility rule.
+     *
+     * <p>The callable set is further narrowed by this round's {@link ToolSpec} (whitelist plus
+     * blacklist) and by a read-only workspace, so a restricted run is never shown a tool it cannot
+     * execute.
      */
     private Map<String, ToolDefinition<?>> callableTools(ToolExecution toolExecution) {
         Map<String, ToolDefinition<?>> tools = new LinkedHashMap<>();
+        ToolSpec toolSpec = toolExecution.getToolSpec();
+        boolean readOnlyWorkspace = isReadOnlyWorkspace(toolExecution);
 
         // The registry is optional: a run without one falls back to its own MCP scope instead of
         // failing, which is also how the visibility test exercises the MCP layer alone.
         ToolRegistry registry = toolRegistry.get();
         if (registry != null && registry.getTools() != null) {
-            tools.putAll(registry.getTools());
+            registry.getTools().forEach((name, tool) -> {
+                if (isStaticToolCallable(tool, toolSpec, readOnlyWorkspace)) {
+                    tools.put(name, tool);
+                }
+            });
         }
 
         McpToolScope scope = toolExecution.requireMcpToolScope();
-        scope.getTools().forEach(tool -> tools.putIfAbsent(tool.name(), tool));
+        scope.getTools().forEach(tool -> {
+            // The static registry wins a name collision: even when the static one is blocked this
+            // round, a same-named remote tool must not slip in as its replacement.
+            if (registry != null && registry.getTool(tool.name()) != null) {
+                return;
+            }
+            if (isRemoteToolCallable(tool, toolSpec, readOnlyWorkspace)) {
+                tools.putIfAbsent(tool.name(), tool);
+            }
+        });
 
         return tools;
+    }
+
+    private static boolean isStaticToolCallable(ToolDefinition<?> tool, ToolSpec toolSpec, boolean readOnlyWorkspace) {
+        if (toolSpec != null && !tool.executableUnder(toolSpec)) {
+            return false;
+        }
+        return !readOnlyWorkspace || KernelTools.isKernel(tool.name()) || tool.readOnly();
+    }
+
+    private static boolean isRemoteToolCallable(ToolDefinition<?> tool, ToolSpec toolSpec, boolean readOnlyWorkspace) {
+        if (toolSpec != null && tool.forbiddenBy(toolSpec)) {
+            return false;
+        }
+        return !readOnlyWorkspace || tool.readOnly();
+    }
+
+    private static boolean isReadOnlyWorkspace(ToolExecution toolExecution) {
+        WorkspaceOptions options = toolExecution.getWorkspaceOptions();
+        return options != null && options.getAccessMode() == WorkspaceAccessMode.READ_ONLY;
     }
 
     /** Names of the scope tools that won no collision with a static tool: only these go through the gateway. */

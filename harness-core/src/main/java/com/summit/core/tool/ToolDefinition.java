@@ -41,9 +41,7 @@ public record ToolDefinition<T extends ToolExecutor>(
      * {@link KernelTools}, which explains why they are not the application's to grant or withhold.</p>
      */
     public boolean visibleToModel(List<String> whitelist) {
-        return KernelTools.isKernel(name)
-                || (whitelist != null
-                && whitelist.stream().anyMatch(candidate -> candidate != null && name.equals(candidate.trim())));
+        return KernelTools.isKernel(name) || ToolSpec.named(whitelist, name);
     }
 
     /**
@@ -58,12 +56,7 @@ public record ToolDefinition<T extends ToolExecutor>(
 
     /** Whether the request's per-round blacklist names this tool. */
     public boolean forbiddenBy(ToolSpec toolSpec) {
-        return toolSpec != null && names(toolSpec.getForbiddenTools());
-    }
-
-    private boolean names(List<String> candidates) {
-        return candidates != null
-                && candidates.stream().anyMatch(candidate -> candidate != null && name.equals(candidate.trim()));
+        return toolSpec != null && toolSpec.forbids(name);
     }
 
 }

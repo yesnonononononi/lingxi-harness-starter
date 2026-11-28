@@ -1,5 +1,6 @@
 package com.summit.core.mcp;
 
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.ToolDefinition;
@@ -121,6 +122,41 @@ class McpToolGatewayTest {
         // server with a tool of that name would collide with the gateway.
         assertFalse(McpToolGateway.NAME.startsWith("mcp_"), McpToolGateway.NAME);
         assertTrue(McpToolGateway.DISCOVERY_TOOL.startsWith("search"));
+    }
+
+    @Test
+    void forbiddenToolsAreRejectedFastWithoutSuggestingDirectCall() {
+        ToolSpec spec = ToolSpec.builder()
+                .toolList(List.of("read_file", "write_wiki"))
+                .forbiddenTools(List.of("write_wiki", REMOTE))
+                .build();
+        ToolRegistry reg = new ToolRegistry(List.of(definition("read_file"), definition("write_wiki")));
+
+        McpToolGateway.Rejected forbiddenBuiltIn = assertInstanceOf(McpToolGateway.Rejected.class,
+                McpToolGateway.resolve("{\"name\":\"write_wiki\",\"arguments\":{}}",
+                        scopeOf(remote(REMOTE)), reg, spec));
+        assertTrue(forbiddenBuiltIn.reason().contains("Do not retry"), forbiddenBuiltIn.reason());
+        assertFalse(forbiddenBuiltIn.reason().contains("call it directly"), forbiddenBuiltIn.reason());
+
+        McpToolGateway.Rejected forbiddenRemote = assertInstanceOf(McpToolGateway.Rejected.class,
+                McpToolGateway.resolve("{\"name\":\"" + REMOTE + "\",\"arguments\":{}}",
+                        scopeOf(remote(REMOTE)), reg, spec));
+        assertTrue(forbiddenRemote.reason().contains("Do not retry"), forbiddenRemote.reason());
+
+        ToolCallRequest remoteCall = call("{\"name\":\"" + REMOTE + "\",\"arguments\":{}}");
+        assertSame(remoteCall, McpToolGateway.unwrap(remoteCall, scopeOf(remote(REMOTE)), reg, spec));
+    }
+
+    @Test
+    void builtInOutsideWhitelistIsRejectedFastWithoutSuggestingDirectCall() {
+        ToolSpec spec = ToolSpec.builder().toolList(List.of("read_file")).build();
+        ToolRegistry reg = new ToolRegistry(List.of(definition("read_file"), definition("write_wiki")));
+
+        McpToolGateway.Rejected outsideWhitelist = assertInstanceOf(McpToolGateway.Rejected.class,
+                McpToolGateway.resolve("{\"name\":\"write_wiki\",\"arguments\":{}}",
+                        McpToolScope.EMPTY, reg, spec));
+        assertTrue(outsideWhitelist.reason().contains("Do not retry"), outsideWhitelist.reason());
+        assertFalse(outsideWhitelist.reason().contains("call it directly"), outsideWhitelist.reason());
     }
 
     // --- fixtures --------------------------------------------------------------------------

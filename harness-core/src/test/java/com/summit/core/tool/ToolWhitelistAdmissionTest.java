@@ -116,6 +116,27 @@ class ToolWhitelistAdmissionTest {
         assertFalse(KernelTools.isKernel("search_tool "));
     }
 
+    /**
+     * {@code grants} is the "may this run use it" question the prompt gates ask: the two lists are
+     * not one list, and a read-only run shows why — the write tool keeps its place in the static
+     * whitelist and is only named by the blacklist.
+     */
+    @Test
+    void grantsAsksTheWhitelistAndTheBlacklistTogether() {
+        ToolSpec planBlocked = ToolSpec.builder()
+                .toolList(List.of("write_file"))
+                .forbiddenTools(List.of(" write_file "))
+                .build();
+
+        assertFalse(planBlocked.grants("write_file"), "listed but forbidden is not granted");
+        assertTrue(planBlocked.forbids("write_file"));
+        assertTrue(ToolSpec.builder().toolList(List.of(" write_file ")).build().grants("write_file"));
+        assertFalse(ToolSpec.builder().build().grants("write_file"), "an absent whitelist grants nothing");
+        assertFalse(ToolSpec.builder().toolList(List.of("read_file")).build().grants("write_file"));
+        assertFalse(ToolSpec.builder().toolList(List.of("write_file")).build().grants(null));
+        assertFalse(ToolSpec.named(null, "write_file"));
+    }
+
     private ToolDefinition<ToolExecutor> definition(String name) {
         return ToolDefinition.<ToolExecutor>builder()
                 .id("id").name(name).description("tool")

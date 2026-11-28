@@ -1,5 +1,6 @@
 package com.summit.runtime.tool;
 
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.event.ToolCallEndEvent;
@@ -142,6 +143,29 @@ class McpToolGatewayDispatchTest {
             assertEquals(1, fixture.gatewayCalls.get());
             assertEquals(envelope, fixture.gatewayArgs.get(),
                     "the envelope is handed over untouched, so the reason can name the missing tool");
+        }
+    }
+
+    @Test
+    void forbiddenRemoteToolIsNotUnwrappedAndFastFailsAtGateway() {
+        AtomicReference<ToolExecution> seen = new AtomicReference<>();
+        try (Fixture fixture = new Fixture(scopeOf(remoteTool(REMOTE, "remote", seen)))) {
+            ToolSpec spec = ToolSpec.builder()
+                    .toolList(List.of())
+                    .forbiddenTools(List.of(REMOTE))
+                    .build();
+            ToolExecuteResult result = fixture.manager.execute(ToolExecuteCommand.builder()
+                    .requests(List.of(gatewayCall("call-1", 0, "{\"name\":\"" + REMOTE + "\",\"arguments\":{}}")))
+                    .executionId("execution-1")
+                    .responseId(RESPONSE_ID)
+                    .workspace(workspace())
+                    .mcpToolScope(fixture.scope)
+                    .toolSpec(spec)
+                    .build()).getFirst();
+
+            assertNull(seen.get(), "被禁用的远端工具不得执行");
+            assertEquals("gateway saw the raw envelope", result.getToolOutput());
+            assertEquals(1, fixture.gatewayCalls.get());
         }
     }
 

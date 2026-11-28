@@ -34,7 +34,11 @@ public class CallMcpToolExecutor implements ToolExecutor {
     @Override
     public @NonNull ToolExecuteResult execute(ToolExecution toolExecution) {
         ToolRegistry registry = toolRegistry == null ? null : toolRegistry.get();
-        return switch (McpToolGateway.resolve(toolExecution.getArgs(), toolExecution.requireMcpToolScope(), registry)) {
+        return switch (McpToolGateway.resolve(
+                toolExecution.getArgs(),
+                toolExecution.requireMcpToolScope(),
+                registry,
+                toolExecution.getToolSpec())) {
             case McpToolGateway.Rejected rejected -> ToolExecuteResult.err(rejected.reason());
             // A caller outside the runtime hands the envelope here unforwarded; calling the named
             // remote tool is the runtime's job, not this executor's.

@@ -2,6 +2,7 @@ package com.summit.kernel.tools.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.mcp.McpSession;
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.mcp.McpToolScope;
@@ -45,6 +46,27 @@ class CallMcpToolExecutorTest {
 
         assertFalse(result.isSuccess());
         assertTrue(result.getToolOutput().contains("is a built-in tool"), result.getToolOutput());
+    }
+
+    @Test
+    void aForbiddenOrUnlistedBuiltInToolFailsFastWithDoNotRetry() {
+        ToolSpec readOnlySpec = ToolSpec.builder()
+                .toolList(List.of("read_file"))
+                .forbiddenTools(List.of("read_file"))
+                .build();
+        ToolExecution execution = ToolExecution.builder()
+                .id("call-2")
+                .executionId("execution-1")
+                .args("{\"name\":\"read_file\",\"arguments\":{}}")
+                .mcpToolScope(McpToolScope.EMPTY)
+                .toolSpec(readOnlySpec)
+                .build();
+
+        ToolExecuteResult result = executor.execute(execution);
+
+        assertFalse(result.isSuccess());
+        assertTrue(result.getToolOutput().contains("Do not retry"), result.getToolOutput());
+        assertFalse(result.getToolOutput().contains("call it directly"), result.getToolOutput());
     }
 
     @Test

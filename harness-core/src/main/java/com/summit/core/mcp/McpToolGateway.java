@@ -3,7 +3,9 @@ package com.summit.core.mcp;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
+import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolRegistry;
 
@@ -75,10 +77,19 @@ public final class McpToolGateway {
      * the reason.
      */
     public static ToolCallRequest unwrap(ToolCallRequest call, McpToolScope scope, ToolRegistry registry) {
+        return unwrap(call, scope, registry, null);
+    }
+
+    /**
+     * Unwraps a gateway call under this round's {@link ToolSpec}: a forbidden, unlisted built-in or
+     * kernel tool is left wrapped so the gateway definition itself reports why, instead of being
+     * forwarded to a tool this run may not execute.
+     */
+    public static ToolCallRequest unwrap(ToolCallRequest call, McpToolScope scope, ToolRegistry registry, ToolSpec toolSpec) {
         if (call == null || !isGateway(call.name())) {
             return call;
         }
-        return resolve(call.arguments(), scope, registry) instanceof Target target
+        return resolve(call.arguments(), scope, registry, toolSpec) instanceof Target target
                 ? call.toBuilder().name(target.name()).arguments(target.arguments()).build()
                 : call;
     }
@@ -93,6 +104,16 @@ public final class McpToolGateway {
      * @param registry      the static tools of the process, may be null
      */
     public static Resolution resolve(String argumentsJson, McpToolScope scope, ToolRegistry registry) {
+        return resolve(argumentsJson, scope, registry, null);
+    }
+
+    /**
+     * Resolves the arguments of a gateway call under this round's {@link ToolSpec}: a forbidden name,
+     * a built-in outside the allowed set and a framework kernel tool are all refused here, with a
+     * reason that tells the model not to retry — a "call it directly" hint on a tool this run cannot
+     * run is what made it retry in the first place.
+     */
+    public static Resolution resolve(String argumentsJson, McpToolScope scope, ToolRegistry registry, ToolSpec toolSpec) {
         McpToolScope tools = scope == null ? McpToolScope.EMPTY : scope;
 
         JsonNode envelope = readObject(argumentsJson);
@@ -107,11 +128,26 @@ public final class McpToolGateway {
                     + "\": the exact remote tool name returned by " + DISCOVERY_TOOL);
         }
         if (isGateway(name)) {
-            return new Rejected(NAME + " cannot call itself");
+            return new Rejected(NAME + " cannot call itself. Do not retry calling it.");
         }
-        if (registry != null && registry.getTool(name) != null) {
+        if (toolSpec != null && toolSpec.forbids(name)) {
+            return new Rejected("Tool '" + name + "' is forbidden in this run and cannot be called directly or through "
+                    + NAME + ". Do not retry calling it.");
+        }
+        ToolDefinition<?> builtIn = registry == null ? null : registry.getTool(name);
+        if (builtIn != null) {
+            if (toolSpec != null && !builtIn.executableUnder(toolSpec)) {
+                return new Rejected("Tool '" + name + "' is not available in this run "
+                        + "(forbidden or outside the allowed tool set) and cannot be called directly or through "
+                        + NAME + ". Do not retry calling it.");
+            }
             return new Rejected("'" + name + "' is a built-in tool: call it directly, not through " + NAME);
         }
+        if (KernelTools.isKernel(name)) {
+            return new Rejected("'" + name + "' is a framework kernel tool and cannot be called through "
+                    + NAME + ". Do not retry.");
+        }
+
         ToolDefinition<?> target = tools.getTool(name);
         if (target == null) {
             return new Rejected("unknown MCP tool '" + name + "': use " + DISCOVERY_TOOL
