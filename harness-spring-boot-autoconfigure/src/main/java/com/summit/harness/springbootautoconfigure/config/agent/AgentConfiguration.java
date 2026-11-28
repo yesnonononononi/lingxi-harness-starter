@@ -14,6 +14,7 @@ import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentImageWindowProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentToolFailureProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.agent.ChatAgent;
 import com.summit.runtime.agent.DefaultChatAgent;
@@ -26,7 +27,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 
 @AutoConfiguration
-@EnableConfigurationProperties({AgentChatProperties.class, AgentImageWindowProperties.class})
+@EnableConfigurationProperties({AgentChatProperties.class, AgentImageWindowProperties.class,
+        AgentToolFailureProperties.class})
 public class AgentConfiguration {
     @Bean
     @ConditionalOnMissingBean(ChatAgent.class)
@@ -81,6 +83,7 @@ public class AgentConfiguration {
     @ConditionalOnMissingBean(AgentConfig.class)
     public AgentConfig agentConfig(AgentChatProperties agentProperties,
                                    AgentImageWindowProperties imageWindow,
+                                   AgentToolFailureProperties toolFailure,
                                    ObjectProvider<AgentConfig.ProgressiveSqueezePolicy> squeezePolicy,
                                    ObjectProvider<AgentConfig.CompactionTuning> compactionTuning) {
         AgentConfig.CompactionTuning tuning = compactionTuning.getIfAvailable();
@@ -91,6 +94,7 @@ public class AgentConfiguration {
                 .maxConsecutiveCompactions(agentProperties.getMaxConsecutiveCompactions())
                 .maxSummaryAttempts(tuning == null ? null : tuning.maxSummaryAttempts())
                 .imageWindow(new AgentConfig.ImageWindow(imageWindow.maxImages(), imageWindow.retainImages()))
+                .toolFailurePolicy(toolFailure == null ? null : toolFailure.toPolicy())
                 .build();
     }
 }
