@@ -110,6 +110,23 @@ class RuntimeProcessorTemplateFinalizeTest {
     }
 
     @Test
+    void anErrorInsideFinalizePropagatesAsErrorInsteadOfRuntimeException() {
+        NoSuchMethodError error = new NoSuchMethodError("simulated linkage error in finalize");
+        RecordingRepository repository = new RecordingRepository(error);
+
+        NoSuchMethodError thrown = assertThrows(NoSuchMethodError.class,
+                () -> runtime(repository, new RecordingSupport()).execute(execution()));
+
+        assertEquals("simulated linkage error in finalize", thrown.getMessage());
+        assertTrue(trail.contains("tx:rollback"),
+                "A failed finalize must leave the transaction rolled back, actual: " + trail);
+        assertEquals(1, publishes(),
+                "A rolled-back finalize must not broadcast context usage: only the per-round update survives, actual: " + trail);
+        assertFalse(trail.contains("complete"),
+                "A rolled-back finalize must not deliver the completion notification, actual: " + trail);
+    }
+
+    @Test
     void aContextBuiltWithoutTransactionSupportStillClosesTheRun() {
         Execution result = runtime(new RecordingRepository(false), null).execute(execution());
 
@@ -190,10 +207,18 @@ class RuntimeProcessorTemplateFinalizeTest {
     /** Records the calls the closing sequence makes, in the order the runtime makes them. */
     private final class RecordingRepository implements ExecutionRepository {
         private final InMemoryActiveExecutionRegistry delegate = new InMemoryActiveExecutionRegistry();
-        private final boolean failOnUnregister;
+        private final RuntimeException unregisterRuntimeFailure;
+        private final Error unregisterError;
 
         private RecordingRepository(boolean failOnUnregister) {
-            this.failOnUnregister = failOnUnregister;
+            this.unregisterRuntimeFailure = failOnUnregister
+                    ? new IllegalStateException("control slot release failed") : null;
+            this.unregisterError = null;
+        }
+
+        private RecordingRepository(Error unregisterError) {
+            this.unregisterRuntimeFailure = null;
+            this.unregisterError = unregisterError;
         }
 
         public void save(Execution execution) {
@@ -211,7 +236,8 @@ class RuntimeProcessorTemplateFinalizeTest {
 
         public void unregister(ExecutionControlSignal signal) {
             trail.add("unregister");
-            if (failOnUnregister) throw new IllegalStateException("control slot release failed");
+            if (unregisterError != null) throw unregisterError;
+            if (unregisterRuntimeFailure != null) throw unregisterRuntimeFailure;
             delegate.unregister(signal);
         }
 
@@ -233,7 +259,7 @@ class RuntimeProcessorTemplateFinalizeTest {
                 T result = callback.call();
                 trail.add("tx:commit");
                 return result;
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 trail.add("tx:rollback");
                 throw e;
             } catch (Exception e) {

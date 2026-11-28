@@ -130,6 +130,10 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
             if (throwable != null) {
                 if (failure != null) {
                     if (throwable != failure) failure.addSuppressed(throwable);
+                } else if (throwable instanceof Error error) {
+                    // JVM errors (e.g. LinkageError) must not be masked as RuntimeException so callers
+                    // can log and surface them accurately instead of hitting generic runtime fallbacks.
+                    throw error;
                 } else {
                     throw new RuntimeException(throwable);
                 }
