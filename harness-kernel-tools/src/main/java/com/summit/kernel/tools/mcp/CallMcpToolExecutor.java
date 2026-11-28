@@ -2,6 +2,7 @@ package com.summit.kernel.tools.mcp;
 
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.tool.KernelTools;
+import com.summit.core.tool.ToolAccessScope;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolExecutor;
@@ -34,11 +35,12 @@ public class CallMcpToolExecutor implements ToolExecutor {
     @Override
     public @NonNull ToolExecuteResult execute(ToolExecution toolExecution) {
         ToolRegistry registry = toolRegistry == null ? null : toolRegistry.get();
+        ToolAccessScope access = toolExecution.requireAccessScope();
         return switch (McpToolGateway.resolve(
                 toolExecution.getArgs(),
-                toolExecution.requireMcpToolScope(),
+                access.requireMcpToolScope(),
                 registry,
-                toolExecution.getToolSpec())) {
+                access.toolSpec())) {
             case McpToolGateway.Rejected rejected -> ToolExecuteResult.err(rejected.reason());
             // A caller outside the runtime hands the envelope here unforwarded; calling the named
             // remote tool is the runtime's job, not this executor's.

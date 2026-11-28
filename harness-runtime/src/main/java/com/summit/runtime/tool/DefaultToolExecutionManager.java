@@ -285,10 +285,8 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 .signal(command.signal())
                 .attributes(command.attributes())
                 .eventMetaData(command.eventMetaData())
-                .allowOutsideWorkspace(command.allowOutsideWorkspace())
-                .workspaceOptions(command.workspaceOptions())
-                .mcpToolScope(command.mcpToolScope())
-                .toolSpec(command.effectiveToolSpec())
+                .accessScope(new ToolAccessScope(command.effectiveToolSpec(), command.mcpToolScope(),
+                        command.workspaceOptions(), command.allowOutsideWorkspace()))
                 .build();
     }
 

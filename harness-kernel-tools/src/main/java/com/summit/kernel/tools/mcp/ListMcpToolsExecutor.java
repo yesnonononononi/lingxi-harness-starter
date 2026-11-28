@@ -58,7 +58,7 @@ public class ListMcpToolsExecutor implements ToolExecutor {
     private ToolExecuteResult list(ToolExecution toolExecution) throws JsonProcessingException {
         JsonNode argument = argumentOf(toolExecution);
         String requested = textOf(argument, "mcpName", "name", "server");
-        McpToolScope scope = toolExecution.requireMcpToolScope();
+        McpToolScope scope = toolExecution.requireAccessScope().requireMcpToolScope();
 
         // toolsOfServer already orders by name, so a window over it is stable across calls.
         List<ToolDefinition<?>> matched = scope.toolsOfServer(requested);

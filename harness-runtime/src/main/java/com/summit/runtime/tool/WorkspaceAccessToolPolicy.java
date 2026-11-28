@@ -15,7 +15,7 @@ import com.summit.core.workspace.WorkspaceOptions;
 public class WorkspaceAccessToolPolicy implements ToolExecutionPolicy {
     @Override
     public ToolExecuteResult beforeExecution(ToolExecution execution) {
-        WorkspaceOptions options = execution.getWorkspaceOptions();
+        WorkspaceOptions options = execution.requireAccessScope().workspaceOptions();
         if (options == null || options.getAccessMode() != WorkspaceAccessMode.READ_ONLY) {
             return null;
         }

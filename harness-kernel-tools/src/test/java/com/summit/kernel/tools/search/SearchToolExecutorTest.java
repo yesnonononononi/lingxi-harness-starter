@@ -266,8 +266,7 @@ class SearchToolExecutorTest {
         ToolExecution exec = ToolExecution.builder()
                 .executionId("execution-1")
                 .args("")
-                .mcpToolScope(scopeOf(mcpAllowed, mcpForbidden))
-                .toolSpec(spec)
+                .accessScope(new ToolAccessScope(spec, scopeOf(mcpAllowed, mcpForbidden), null, false))
                 .build();
 
         JsonNode body = objectMapper.readTree(executor.execute(exec).getToolOutput());
@@ -297,9 +296,8 @@ class SearchToolExecutorTest {
         ToolExecution exec = ToolExecution.builder()
                 .executionId("execution-1")
                 .args("")
-                .mcpToolScope(scopeOf(remoteImpostor, remoteWrite))
-                .toolSpec(spec)
-                .workspaceOptions(WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build())
+                .accessScope(new ToolAccessScope(spec, scopeOf(remoteImpostor, remoteWrite),
+                        WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build(), false))
                 .build();
 
         JsonNode body = objectMapper.readTree(executor.execute(exec).getToolOutput());
@@ -379,7 +377,7 @@ class SearchToolExecutorTest {
         return ToolExecution.builder()
                 .executionId("execution-1")
                 .args(args)
-                .mcpToolScope(scope)
+                .accessScope(new ToolAccessScope(null, scope, null, false))
                 .build();
     }
 

@@ -1,11 +1,8 @@
 package com.summit.core.tool;
 
-import com.summit.core.agent.ToolSpec;
 import com.summit.core.conf.SkillConfig;
-import com.summit.core.mcp.McpToolScope;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.workspace.Workspace;
-import com.summit.core.workspace.WorkspaceOptions;
 import lombok.Builder;
 import lombok.Data;
 
@@ -35,40 +32,23 @@ public class ToolExecution {
     @Builder.Default
     private Map<String, Object> eventMetaData = Map.of();
 
-    /** Per-request switch copied from {@code AgentRuntimeParameters#isAllowOutsideWorkspace()}. */
-    @Builder.Default
-    private boolean allowOutsideWorkspace = false;
-
-    /** Volatile per-request workspace controls (access tier, environment overrides). */
-    private WorkspaceOptions workspaceOptions;
-
     /**
-     * The MCP tools declared by this call's request, for a tool that must enumerate the callable
-     * surface of its own run. The process-wide registry holds only the static layer.
+     * What this call may do this round — admission spec, remote tools, workspace controls and the
+     * out-of-workspace switch, as one decision. {@code null} means the caller carried none of it;
+     * consumers read it through {@link #requireAccessScope()}.
      */
-    private McpToolScope mcpToolScope;
-
-    /**
-     * The tool admission spec in force for this call's request: the static whitelist plus this
-     * round's blacklist. Kernel tools ({@code search_tool}, {@code call_mcp_tool}, ...) read it to
-     * filter what they report and to refuse what this run may not execute — checking
-     * {@link ToolSpec#getToolList()} alone is wrong, since a read-only run keeps its write tools
-     * there and only names them in the blacklist. {@code null} means the caller carried no spec,
-     * which every consumer must read as "no per-round restriction known".
-     */
-    private ToolSpec toolSpec;
+    private ToolAccessScope accessScope;
 
     public Map<String, Object> getEventMetaData() {
         return eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
     }
 
     /**
-     * The MCP tools of this call's request, never {@code null}.
-     *
-     * <p>Named differently from the field on purpose: {@code @Builder} derives its setter from the
-     * field, and a same-named method becomes a second candidate it can bind to instead.</p>
+     * This call's capabilities, never {@code null}: an absent scope reads as
+     * {@link ToolAccessScope#UNRESTRICTED}, so "no per-round restriction" is stated once here
+     * instead of as a null check in every consumer.
      */
-    public McpToolScope requireMcpToolScope() {
-        return mcpToolScope == null ? McpToolScope.EMPTY : mcpToolScope;
+    public ToolAccessScope requireAccessScope() {
+        return accessScope == null ? ToolAccessScope.UNRESTRICTED : accessScope;
     }
 }

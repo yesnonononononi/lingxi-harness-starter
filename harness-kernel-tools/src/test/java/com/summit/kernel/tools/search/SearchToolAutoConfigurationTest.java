@@ -126,7 +126,7 @@ class SearchToolAutoConfigurationTest {
         return ToolExecution.builder()
                 .executionId("execution-1")
                 .args(args)
-                .mcpToolScope(McpToolScope.EMPTY)
+                .accessScope(ToolAccessScope.UNRESTRICTED)
                 .build();
     }
 }

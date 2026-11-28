@@ -86,8 +86,9 @@ public class SearchToolExecutor implements ToolExecutor {
      */
     private Map<String, ToolDefinition<?>> callableTools(ToolExecution toolExecution) {
         Map<String, ToolDefinition<?>> tools = new LinkedHashMap<>();
-        ToolSpec toolSpec = toolExecution.getToolSpec();
-        boolean readOnlyWorkspace = isReadOnlyWorkspace(toolExecution);
+        ToolAccessScope access = toolExecution.requireAccessScope();
+        ToolSpec toolSpec = access.toolSpec();
+        boolean readOnlyWorkspace = isReadOnlyWorkspace(access);
 
         // The registry is optional: a run without one falls back to its own MCP scope instead of
         // failing, which is also how the visibility test exercises the MCP layer alone.
@@ -100,7 +101,7 @@ public class SearchToolExecutor implements ToolExecutor {
             });
         }
 
-        McpToolScope scope = toolExecution.requireMcpToolScope();
+        McpToolScope scope = access.requireMcpToolScope();
         scope.getTools().forEach(tool -> {
             // The static registry wins a name collision: even when the static one is blocked this
             // round, a same-named remote tool must not slip in as its replacement.
@@ -129,8 +130,8 @@ public class SearchToolExecutor implements ToolExecutor {
         return !readOnlyWorkspace || tool.readOnly();
     }
 
-    private static boolean isReadOnlyWorkspace(ToolExecution toolExecution) {
-        WorkspaceOptions options = toolExecution.getWorkspaceOptions();
+    private static boolean isReadOnlyWorkspace(ToolAccessScope access) {
+        WorkspaceOptions options = access.workspaceOptions();
         return options != null && options.getAccessMode() == WorkspaceAccessMode.READ_ONLY;
     }
 
@@ -138,7 +139,7 @@ public class SearchToolExecutor implements ToolExecutor {
     private Set<String> remoteNames(ToolExecution toolExecution) {
         ToolRegistry registry = toolRegistry.get();
         Set<String> names = new HashSet<>();
-        toolExecution.requireMcpToolScope().getTools().forEach(tool -> {
+        toolExecution.requireAccessScope().requireMcpToolScope().getTools().forEach(tool -> {
             if (registry == null || registry.getTool(tool.name()) == null) {
                 names.add(tool.name());
             }
