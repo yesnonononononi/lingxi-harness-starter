@@ -64,6 +64,7 @@ class CallMcpToolExecutorTest {
         ToolExecuteResult result = executor.execute(execution);
 
         assertFalse(result.isSuccess());
+        assertEquals(ToolCallStatus.REJECTED, result.getStatus());
         assertTrue(result.getToolOutput().contains("Do not retry"), result.getToolOutput());
         assertFalse(result.getToolOutput().contains("call it directly"), result.getToolOutput());
     }

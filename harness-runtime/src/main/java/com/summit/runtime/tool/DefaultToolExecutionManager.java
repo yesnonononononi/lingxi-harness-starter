@@ -20,8 +20,6 @@ import java.util.concurrent.*;
 @Slf4j
 @Getter
 public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCloseable {
-    private record ToolExecutionOutcome(ToolExecuteResult result, ToolCallStatus status) {
-    }
 
     private final ToolExecutionContext toolExecutionContext;
     private final InterceptorProcessor<ToolExecution> interceptorProcessor;
@@ -138,25 +136,24 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         if (signal != null && signal.isCancelRequired()) {
             return publishEndEvent(toolExecuteCommand, request, toolDef,
                     identified(ToolExecuteResult.err("tool execution cancelled"),
-                            request.id(), toolDef, request.requestIndex()),
-                    ToolCallStatus.CANCELLED);
+                            request.id(), toolDef, request.requestIndex(), ToolCallStatus.CANCELLED));
         }
         try {
             if (toolDef == null) {
                 return publishEndEvent(toolExecuteCommand, request, null,
-                        identified(ToolExecuteResult.err("Tool not found"),
+                        identified(ToolExecuteResult.rejected("Tool not found"),
                                 request.id(),
                                 null,
-                                request.requestIndex()
-                        ),
-                        ToolCallStatus.REJECTED);
+                                request.requestIndex(),
+                                ToolCallStatus.REJECTED
+                        ));
             }
 
             if (!admissible(toolDef, toolExecuteCommand)) {
-                return publishEndEvent(toolExecuteCommand, request, toolDef, identified(ToolExecuteResult.err(
+                return publishEndEvent(toolExecuteCommand, request, toolDef, identified(ToolExecuteResult.rejected(
                                 "Tool '" + toolDef.name() + "' is not allowed for this agent request: "
                                         + "it is not part of the tool set this run is confined to"),
-                        request.id(), toolDef, request.requestIndex()), ToolCallStatus.REJECTED);
+                        request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED));
             }
 
             ToolExecution toolExecution = createToolExecution(request, toolDef, toolExecuteCommand);
@@ -164,26 +161,22 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
             ToolExecuteResult result = applyPolicies(toolExecution);
 
             if (result != null) { // tool has not been conducted
-                result = identified(result, request.id(), toolDef, request.requestIndex());
-                ToolCallStatus status = resultStatus(result, ToolCallStatus.REJECTED);
-                return publishEndEvent(toolExecuteCommand, request, toolDef, result, status);
+                result = identified(result, request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED);
+                return publishEndEvent(toolExecuteCommand, request, toolDef, result);
             }
 
-            ToolExecutionOutcome outcome = this.executeTool(toolDef, toolExecution, toolExecuteCommand, request);
+            ToolExecuteResult executed = this.executeTool(toolDef, toolExecution, toolExecuteCommand, request);
 
-            result = identified(outcome.result(), request.id(), toolDef, request.requestIndex());
+            result = identified(executed, request.id(), toolDef, request.requestIndex(), ToolCallStatus.FAILED);
 
-            return publishEndEvent(toolExecuteCommand, request, toolDef, result, outcome.status());
+            return publishEndEvent(toolExecuteCommand, request, toolDef, result);
 
         } catch (Throwable e) {
 
-            ToolExecuteResult err = ToolExecuteResult.err("Tool execution error" + e.getMessage());
+            ToolExecuteResult err = identified(ToolExecuteResult.err("Tool execution error" + e.getMessage()),
+                    request.id(), toolDef, request.requestIndex(), ToolCallStatus.FAILED);
 
-            identified(err, request.id(), toolDef, request.requestIndex());
-
-            publishEndEvent(toolExecuteCommand, request, toolDef, err, ToolCallStatus.FAILED);
-
-            return err;
+            return publishEndEvent(toolExecuteCommand, request, toolDef, err);
         }
     }
 
@@ -242,8 +235,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
     private ToolExecuteResult publishEndEvent(ToolExecuteCommand command,
                                               ToolCallRequest request,
                                               ToolDefinition<?> tool,
-                                              ToolExecuteResult result,
-                                              ToolCallStatus status
+                                              ToolExecuteResult result
     ) {
         String toolName = tool == null ? request.name() : tool.name();
         toolExecutionContext.runtimeEventPublisher().onToolCallOutput(new ToolCallEndEvent(
@@ -254,7 +246,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                         request.arguments(),
                         result.getToolOutput(),
                         mergeMetaData(command.eventMetaData(), result.getToolMetaData()),
-                        status,
+                        result.getStatus(),
                         request.requestIndex()
                 )
         );
@@ -291,10 +283,10 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
     }
 
 
-    private ToolExecutionOutcome executeTool(ToolDefinition<?> toolDefinition,
-                                             ToolExecution toolExecution,
-                                             ToolExecuteCommand command,
-                                             ToolCallRequest request
+    private ToolExecuteResult executeTool(ToolDefinition<?> toolDefinition,
+                                          ToolExecution toolExecution,
+                                          ToolExecuteCommand command,
+                                          ToolCallRequest request
     ) throws Throwable {
         InvocationContext<ToolExecution> execute = InvocationContext.<ToolExecution>builder()
                 .method(ToolExecutor.class.getMethod(
@@ -305,8 +297,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
 
         long timeoutSeconds = toolDefinition.timeout();
         if (timeoutSeconds <= 0) {
-            ToolExecuteResult result = invokeTool(toolDefinition, toolExecution, command, execute, request);
-            return completedOutcome(result);
+            return invokeTool(toolDefinition, toolExecution, command, execute, request);
         }
         Future<ToolExecuteResult> future = toolExecutor.submit(() -> {
             try {
@@ -321,8 +312,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         }  catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            return new ToolExecutionOutcome(
-                    ToolExecuteResult.err("tool execution interrupted"), ToolCallStatus.CANCELLED);
+            return statusError("tool execution interrupted", ToolCallStatus.CANCELLED);
 
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
@@ -354,10 +344,6 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         return (ToolExecuteResult) interceptorProcessor.proceed(invocation);
     }
 
-    private static ToolExecutionOutcome completedOutcome(ToolExecuteResult result) {
-        return new ToolExecutionOutcome(result, resultStatus(result, ToolCallStatus.FAILED));
-    }
-
     /**
      * Waits for the tool in short slices so a cooperative stop request is noticed while it runs.
      *
@@ -369,9 +355,9 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
      * Suspension is deliberately not treated this way: it stays a boundary decision, because
      * killing a command for a pause would destroy work that cannot be resumed.</p>
      */
-    private ToolExecutionOutcome waitForOutcome(Future<ToolExecuteResult> future,
-                                                long timeoutSeconds,
-                                                ExecutionControlSignal signal
+    private ToolExecuteResult waitForOutcome(Future<ToolExecuteResult> future,
+                                             long timeoutSeconds,
+                                             ExecutionControlSignal signal
     ) throws ExecutionException, InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
         while (true) {
@@ -379,39 +365,44 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
             if (remaining <= 0) {
                 future.cancel(true);
                 log.warn("tool execution timed out after {}s", timeoutSeconds);
-                return new ToolExecutionOutcome(ToolExecuteResult.err(
-                        "tool execution timeout after " + timeoutSeconds + "s"), ToolCallStatus.TIMED_OUT);
+                return statusError("tool execution timeout after " + timeoutSeconds + "s", ToolCallStatus.TIMED_OUT);
             }
             try {
-                return completedOutcome(future.get(
-                        Math.min(remaining, CANCEL_POLL_NANOS), TimeUnit.NANOSECONDS));
+                return future.get(Math.min(remaining, CANCEL_POLL_NANOS), TimeUnit.NANOSECONDS);
             } catch (TimeoutException slice) {
                 if (signal != null && signal.isCancelRequired()) {
                     future.cancel(true);
-                    return new ToolExecutionOutcome(ToolExecuteResult.err("tool execution cancelled"),
-                            ToolCallStatus.CANCELLED);
+                    return statusError("tool execution cancelled", ToolCallStatus.CANCELLED);
                 }
             }
         }
     }
 
-
-    private static ToolCallStatus resultStatus(ToolExecuteResult result, ToolCallStatus failureStatus) {
-        if (result != null && result.isPromise()) return ToolCallStatus.PROMISED;
-        return (result != null && result.isSuccess()) ? ToolCallStatus.COMPLETED : failureStatus;
+    private static ToolExecuteResult statusError(String message, ToolCallStatus status) {
+        return ToolExecuteResult.builder()
+                .code(0)
+                .toolResultType(ToolResultType.NORMAL)
+                .status(status)
+                .toolOutput(message)
+                .build();
     }
 
-
     /**
-     * Stamps the call identity onto a result: executors report their output only, while the conversation needs the tool-call id and the definition to build a tool message that answers the right call — the manager is where both are known.
+     * Stamps the call identity and resolved status onto a result: executors report their output only,
+     * while the conversation and interceptors need the call id, definition and final status together.
      */
-    private static @NonNull ToolExecuteResult identified(ToolExecuteResult result, String id, ToolDefinition<?> toolDefinition, int requestIndex) {
+    private static @NonNull ToolExecuteResult identified(ToolExecuteResult result,
+                                                         String id,
+                                                         ToolDefinition<?> toolDefinition,
+                                                         int requestIndex,
+                                                         ToolCallStatus defaultFailureStatus) {
         ToolExecuteResult identified = result != null
                 ? result
                 : ToolExecuteResult.err("tool executor returned no result");
         identified.setId(id);
         identified.setToolSpecification(toolDefinition);
         identified.setRequestIndex(requestIndex);
+        identified.setStatus(identified.resolveStatus(defaultFailureStatus));
         return identified;
     }
 

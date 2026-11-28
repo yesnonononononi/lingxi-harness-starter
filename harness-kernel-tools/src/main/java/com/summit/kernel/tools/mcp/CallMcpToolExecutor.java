@@ -41,10 +41,10 @@ public class CallMcpToolExecutor implements ToolExecutor {
                 access.requireMcpToolScope(),
                 registry,
                 access.toolSpec())) {
-            case McpToolGateway.Rejected rejected -> ToolExecuteResult.err(rejected.reason());
+            case McpToolGateway.Rejected rejected -> ToolExecuteResult.rejected(rejected.reason());
             // A caller outside the runtime hands the envelope here unforwarded; calling the named
             // remote tool is the runtime's job, not this executor's.
-            case McpToolGateway.Target target -> ToolExecuteResult.err(
+            case McpToolGateway.Target target -> ToolExecuteResult.rejected(
                     "call_mcp_tool cannot call '" + target.name() + "' on its own");
         };
     }

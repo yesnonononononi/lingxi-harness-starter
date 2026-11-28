@@ -38,6 +38,9 @@ public class ToolExecuteResult {
 
     private String toolOutput;
 
+    /** 本次工具调用的最终状态；由显式工厂（如 rejected）声明或由执行器框架回填。 */
+    private ToolCallStatus status;
+
     /**
      * the field allows the user to carry some extra information to the {@link AgentEvent}
      */
@@ -101,6 +104,27 @@ public class ToolExecuteResult {
     }
 
 
+
+    /** 构造显式被拒绝的结果（如网关/策略拦截），保留 {@link ToolCallStatus#REJECTED} 语义。 */
+    public static ToolExecuteResult rejected(String toolOutput) {
+        return ToolExecuteResult.builder()
+                .code(0)
+                .toolResultType(ToolResultType.NORMAL)
+                .status(ToolCallStatus.REJECTED)
+                .toolOutput(Objects.requireNonNullElse(toolOutput, ""))
+                .build();
+    }
+
+    /** 解析最终状态：已显式声明的状态优先（如 REJECTED / TIMED_OUT / CANCELLED），其次按 promise / success 推导，最后回落默认失败态。 */
+    public ToolCallStatus resolveStatus(ToolCallStatus defaultFailureStatus) {
+        if (this.status != null) {
+            return this.status;
+        }
+        if (isPromise()) {
+            return ToolCallStatus.PROMISED;
+        }
+        return isSuccess() ? ToolCallStatus.COMPLETED : defaultFailureStatus;
+    }
 
     public boolean isSuccess() {
         return Integer.valueOf(1).equals(this.code);
