@@ -7,6 +7,7 @@ import com.summit.core.agent.ToolSpec;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.ContextSectionKind;
+import com.summit.core.conversation.message.ContextSectionMark;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
@@ -276,6 +277,45 @@ class DynamicContextLayoutTest {
         assertTrue(merged.contains("## Workspace Permission\nAccess mode: READ_WRITE"), merged);
         assertFalse(merged.contains("READ_ONLY"), merged);
         assertTrue(merged.contains("## Task Manifest\nold task"), merged);
+    }
+
+    @Test
+    @DisplayName("A context block closes with </context>: text behind the tag is the user's own turn")
+    void contextBlockIsClosedSoTheUserTurnCannotBeReadAsPartOfIt() {
+        UserMessageEntity block = ContextDynamicAssembler.builder()
+                .contextSpec(ContextSpec.builder().memory(List.of("mem v1")).build())
+                .scope(McpToolScope.EMPTY)
+                .skills(List.of())
+                .workspaceOptions(WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_WRITE).build())
+                .build();
+
+        String text = block.text();
+        assertTrue(text.contains("## Workspace Permission\nAccess mode: READ_WRITE"), text);
+        assertTrue(text.endsWith("\n" + ContextDynamicAssembler.CLOSE_LABEL),
+                "the block must end with </context>: a bare declaration in the tail swallows the user turn");
+
+        ContextSectionMark last = block.contextSections().getLast();
+        assertEquals("Access mode: READ_WRITE", text.substring(last.start(), last.start() + last.length()),
+                "section spans stay inside the block, closing tag excluded");
+
+        // A rebuild runs through the same assembler, so the closing tag has to survive it too.
+        List<Message> history = new ArrayList<>(List.of(
+                SystemMessageEntity.builder().text("SYS").build(),
+                block,
+                UserMessageEntity.from("q1"),
+                AiMessageEntity.builder().text("a1").build(),
+                UserMessageEntity.from("q2")));
+        Execution execution = execution(history, AgentRequest.builder().build());
+        conversations.rebuildContext("summary", execution, CheckpointSaver.NONE);
+
+        String merged = execution.getMessages().stream()
+                .filter(UserMessageEntity.class::isInstance)
+                .map(UserMessageEntity.class::cast)
+                .filter(UserMessageEntity::hasContextContract)
+                .map(UserMessageEntity::text)
+                .findFirst()
+                .orElseThrow();
+        assertTrue(merged.endsWith("\n" + ContextDynamicAssembler.CLOSE_LABEL), merged);
     }
 
     private static long liveContextBlocks(Execution execution) {

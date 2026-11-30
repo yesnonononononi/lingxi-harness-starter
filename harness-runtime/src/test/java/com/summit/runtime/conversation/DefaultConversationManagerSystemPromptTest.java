@@ -57,7 +57,7 @@ class DefaultConversationManagerSystemPromptTest {
         assertTrue(prompt.dynamic().contains("## Memory Prompt\nfirst memory\nsecond memory"),
                 "memory keeps its own line structure: " + prompt.dynamic());
         assertEquals(1, prompt.dynamic().split("## Memory Prompt", -1).length - 1);
-        assertTrue(prompt.dynamic().endsWith("## Task Manifest\nfinal task"),
+        assertTrue(prompt.dynamic().endsWith("## Task Manifest\nfinal task\n" + ContextDynamicAssembler.CLOSE_LABEL),
                 "the task manifest stays the last section of the dynamic block");
         assertFalse(prompt.system().contains("## Memory Prompt"),
                 "memory changes between rounds, so it must not sit in the cached system prompt");
@@ -106,7 +106,8 @@ class DefaultConversationManagerSystemPromptTest {
         assertTrue(prompt.dynamic().startsWith("<context>\n" + ContextDynamicAssembler.LEGEND + "\n\n## MCP Tools\n"),
                 prompt.dynamic());
         assertTrue(prompt.dynamic().contains("`hasMore`."), "the disclosure instructions survive");
-        assertTrue(prompt.dynamic().endsWith("- github - GitHub remote tools - 2 tools"), prompt.dynamic());
+        assertTrue(prompt.dynamic().endsWith("- github - GitHub remote tools - 2 tools\n"
+                + ContextDynamicAssembler.CLOSE_LABEL), prompt.dynamic());
     }
 
     @Test
@@ -126,7 +127,7 @@ class DefaultConversationManagerSystemPromptTest {
 
         print(prompt);
 
-        assertTrue(prompt.dynamic().endsWith("## Task Manifest\n请只回复一个词：ok"),
+        assertTrue(prompt.dynamic().endsWith("## Task Manifest\n请只回复一个词：ok\n" + ContextDynamicAssembler.CLOSE_LABEL),
                 "任务清单必须是动态上下文的最后一段：它离用户回合最近，注意力权重最高");
         assertFalse(prompt.dynamic().contains("## MCP Tools"), "没有远端工具就不该出现空段落");
     }

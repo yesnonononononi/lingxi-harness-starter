@@ -60,7 +60,8 @@ class ContextDynamicAssemblerSectionsTest {
                 + MCP_TITLE + MCP_SECTION_BODY
                 + SKILL_TITLE + SKILL_BODY
                 + MEMORY_TITLE + "mem line"
-                + TASK_TITLE + "do the thing";
+                + TASK_TITLE + "do the thing"
+                + "\n" + ContextDynamicAssembler.CLOSE_LABEL;
 
         assertEquals(expected, message.text(), "the cached prefix must not move");
     }
@@ -105,7 +106,8 @@ class ContextDynamicAssemblerSectionsTest {
         assertNotNull(message);
         assertEquals(1, message.contextSections().size());
         assertEquals(ContextSectionKind.MEMORY, message.contextSections().getFirst().kind());
-        assertEquals("<context>\n" + ContextDynamicAssembler.LEGEND + MEMORY_TITLE + "only memory",
+        assertEquals("<context>\n" + ContextDynamicAssembler.LEGEND + MEMORY_TITLE + "only memory"
+                        + "\n" + ContextDynamicAssembler.CLOSE_LABEL,
                 message.text());
     }
 

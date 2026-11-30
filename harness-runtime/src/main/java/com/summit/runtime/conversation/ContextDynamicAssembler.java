@@ -40,6 +40,15 @@ import java.util.Objects;
  */
 public class ContextDynamicAssembler {
     public static final String LABEL = "<context>";
+    /**
+     * Closes the block, so the snapshot has an end the model can see.
+     *
+     * <p>Without it the last section ran straight into the user's own turn: a provider that merges
+     * two adjacent user messages turns the block and the request into one stretch of text, and a
+     * one-line request sitting behind a declarative tail such as {@code Access mode: X} was read as
+     * the last line of the snapshot and never answered.</p>
+     */
+    public static final String CLOSE_LABEL = "</context>";
     public static final String CLEARED_BODY = "(none)";
 
     /**
@@ -59,7 +68,8 @@ public class ContextDynamicAssembler {
             + "<context> blocks, the newest wins and the earlier ones are superseded — re-read a section "
             + "instead of assuming its earlier value still holds. A tool listed under Forbidden Tools is "
             + "declared but blocked for this round, and calling it is rejected; a section reading (none) "
-            + "has nothing to apply.";
+            + "has nothing to apply. A block ends at `</context>`: everything after that tag belongs to "
+            + "the user's own message, not to the snapshot.";
 
     private static final String MCP_TITLE = "\n\n## MCP Tools\n";
     private static final String SKILL_TITLE = "\n\n## Skill Prompt\n";
@@ -111,7 +121,10 @@ public class ContextDynamicAssembler {
         return sections;
     }
 
-    /** Assembles the given section bodies in canonical {@link ContextSectionKind} order, or {@code null} if empty. */
+    /**
+     * Assembles the given section bodies in canonical {@link ContextSectionKind} order and closes the
+     * block with {@link #CLOSE_LABEL}, or returns {@code null} if empty.
+     */
     public static @Nullable UserMessageEntity assembleSections(Map<ContextSectionKind, String> bodies) {
         if (bodies == null || bodies.isEmpty()) {
             return null;
@@ -132,6 +145,8 @@ public class ContextDynamicAssembler {
         if (marks.isEmpty()) {
             return null;
         }
+        // The closing tag is appended after every mark is taken, so section spans never include it.
+        text.append('\n').append(CLOSE_LABEL);
         return UserMessageEntity.from(text.toString()).markContextContract().withContextSections(marks);
     }
 
