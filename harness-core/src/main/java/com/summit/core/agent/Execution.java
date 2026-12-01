@@ -3,9 +3,7 @@ package com.summit.core.agent;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.summit.core.compact.ContextUsageMetric;
-import com.summit.core.conf.McpConfig;
 import com.summit.core.conversation.api.ResponseIdGenerator;
 import com.summit.core.conversation.api.ResponseMetrics;
 import com.summit.core.conversation.event.ExecutionTiming;
@@ -35,14 +33,14 @@ import java.util.*;
  * a legal transition to make, and snapshots persisted while an execution was already terminal must
  * still decode. Ordinary runtime code should use the checked variants.</p>
  *
- * <p>{@code writeToolExecuted} is retired: snapshots written before its removal still carry the
- * key, so it is ignored by name instead of failing snapshot restore.</p>
+ * <p>{@code writeToolExecuted} and {@code mcpConfig} are retired: snapshots written before their
+ * removal still carry the key, so they are ignored by name instead of failing snapshot restore.</p>
  */
 @Builder
 @Jacksonized
 @ToString
 @Data
-@JsonIgnoreProperties("writeToolExecuted")
+@JsonIgnoreProperties({"writeToolExecuted", "mcpConfig"})
 public class Execution {
     /** The unique identifier for the execution. */
     private String id;
@@ -83,17 +81,6 @@ public class Execution {
     /** The counted append-only prefix and tool snapshot; message lists are referenced, never copied. */
     public record ContextTokenBaseline(TokenUsageEntity usage, List<Message> messages,
                                        int messageCount, int lastMessageTokens, List<?> tools) { }
-
-    /**
-     * Retired copy of {@code agentRequest.mcpConfig}.
-     *
-     * <p>Kept only so snapshots written before the request became the single source still restore.
-     * It is never written back: {@link Execution#create} no longer fills it, and the run resolves
-     * MCP servers from the request reference.</p>
-     */
-    @Deprecated(forRemoval = true)
-    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-    private McpConfig mcpConfig;
 
     /**
      * Why this execution was cancelled, or {@code null} when nothing recorded a reason.
