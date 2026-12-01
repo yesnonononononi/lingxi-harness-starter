@@ -46,6 +46,17 @@ class ProcessRunnerTest {
     }
 
     @Test
+    void escapedOutputIsStrippedForBothSnapshotAndListener() throws Exception {
+        List<String> streamed = Collections.synchronizedList(new ArrayList<>());
+
+        CommandResult result = ProcessRunner.run(command(10, "ansi")
+                .outputListener(text -> streamed.add(text)).build());
+
+        assertEquals("dist/app.js", result.output());
+        assertEquals("dist/app.js", String.join("", streamed));
+    }
+
+    @Test
     void outputListenerSeesChunksWhileTheCommandStillRuns() throws Exception {
         List<String> streamed = Collections.synchronizedList(new ArrayList<>());
         AtomicBoolean seenBeforeCompletion = new AtomicBoolean();
@@ -649,6 +660,7 @@ class ProcessRunnerTest {
         public static void main(String[] arguments) throws Exception {
             switch (arguments[0]) {
                 case "echo" -> System.out.print(arguments[1]);
+                case "ansi" -> System.out.print("\u001b[2mdist/\u001b[22m\u001b[35mapp.js\u001b[39m");
                 case "trickle" -> {
                     // Two chunks with a gap: a listener must see the first one before the exit.
                     System.out.print("first");

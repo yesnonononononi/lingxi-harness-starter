@@ -43,16 +43,22 @@ public final class ProcessResult implements CommandHandler {
             // A detached descendant may keep stdout open after the owned process exits. Never
             // enter a native pipe read with no available bytes: closing it can block on Windows too.
             try (Reader reader = new InputStreamReader(new ProcessOutputInputStream(child), charset)) {
+                // Escape sequences are removed once, right here, before the output forks into the
+                // snapshot, the model result and the streaming listener: stripping any later would let
+                // the snapshot and the listener disagree on character offsets.
+                AnsiEscapeFilter filter = new AnsiEscapeFilter();
                 char[] chars = new char[4096];
                 int count;
                 while ((count = reader.read(chars)) != -1) {
-                    if (listener != null) listener.onOutput(new String(chars, 0, count));
-                    int keep = (int) Math.min(count, maxChars - output.length());
+                    String text = filter.filter(new String(chars, 0, count));
+                    if (text.isEmpty()) continue;
+                    if (listener != null) listener.onOutput(text);
+                    int keep = (int) Math.min(text.length(), maxChars - output.length());
                     // A truncation point must not split a surrogate pair (an emoji is two chars),
                     // or the model is handed a broken character.
-                    if (keep > 0 && Character.isHighSurrogate(chars[keep - 1])) keep--;
-                    if (keep > 0) output.append(chars, 0, keep);
-                    if (keep < count) truncated.set(true);
+                    if (keep > 0 && Character.isHighSurrogate(text.charAt(keep - 1))) keep--;
+                    if (keep > 0) output.append(text, 0, keep);
+                    if (keep < text.length()) truncated.set(true);
                 }
 
             } catch (IOException failure) {
