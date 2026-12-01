@@ -275,9 +275,13 @@ class StreamingModelResponseBehaveDeciderTest {
         assertEquals(0, transport.cancelCount());
     }
 
-    /** First partial tool call chunk emits a single prepare event carrying metadata and response identity. */
+    /**
+     * The first frame of a tool call is published immediately with full identity metadata; chunks
+     * arriving inside the throttle window are coalesced into the next frame instead of the first one
+     * being announced and everything after it dropped.
+     */
     @Test
-    void publishesToolCallPrepareOncePerToolCallWithMetadataAndResponseIdentity() throws Exception {
+    void publishesFirstToolCallFrameWithMetadataAndResponseIdentity() throws Exception {
         RecordingListener listener = new RecordingListener();
         StreamingModelResponseBehaveDecider handler = new StreamingModelResponseBehaveDecider(
                 new RuntimeEventPublisher(List.of(listener)),
@@ -294,9 +298,10 @@ class StreamingModelResponseBehaveDeciderTest {
 
         handler.onPartialToolCall(0, "call-1", "edit_file", "{\"path\":", transport);
         handler.onPartialToolCall(0, "call-1", "edit_file", "\"a.txt\"}", transport);
-        handler.onPartialToolCall(1, "", "read_file", "{}", transport);
-        handler.onPartialToolCall(1, "call-invalid", null, "{}", transport);
-        handler.onPartialToolCall(1, "call-2", "read_file", "{\"path\":\"b.txt\"}", transport);
+        // 身份不全的分片不得单独成帧：先攒着，等 id 或 name 补齐后一起发出。
+        handler.onPartialToolCall(1, "", "read_file", "{\"path\":", transport);
+        handler.onPartialToolCall(1, "call-2", "read_file", "\"b.txt\"}", transport);
+        handler.onPartialToolCall(2, "call-3", null, "{}", transport);
 
         assertEquals(2, listener.prepareEvents.size());
         ToolCallPrepareEvent first = listener.prepareEvents.get(0);
@@ -309,10 +314,15 @@ class StreamingModelResponseBehaveDeciderTest {
         assertEquals("edit_file", first.getToolName());
         assertEquals(0, first.getIndex());
         assertEquals("{\"path\":", first.getPartialArguments());
+        assertEquals(0, first.getPartialArgsOffset());
         assertNotNull(first.timestamp());
 
-        assertEquals("call-2", listener.prepareEvents.get(1).getToolCallId());
-        assertEquals(1, listener.prepareEvents.get(1).getIndex());
+        ToolCallPrepareEvent second = listener.prepareEvents.get(1);
+        assertEquals("call-2", second.getToolCallId());
+        assertEquals(1, second.getIndex());
+        // 攒住的前半段与后半段一起下发，偏移从 0 起连续。
+        assertEquals("{\"path\":\"b.txt\"}", second.getPartialArguments());
+        assertEquals(0, second.getPartialArgsOffset());
 
         ObjectMapper mapper = ExecutionJson.newObjectMapper();
         JsonNode json = mapper.readTree(mapper.writeValueAsString(first));

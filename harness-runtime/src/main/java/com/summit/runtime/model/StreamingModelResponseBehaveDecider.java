@@ -17,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -35,10 +34,11 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
     @Getter(AccessLevel.NONE)
     private final AtomicReference<StreamingHandler> transport = new AtomicReference<>();
     /**
-     * Tool call ids already announced. Deduplication must not lose an entry to a concurrent delta:
-     * a lost entry drops the announcement silently instead of failing loudly.
+     * Pacing and per-call state of the streamed tool-call arguments, kept out of this class on
+     * purpose: this decider already carries interruption, watchdog and timing state, and mixing a
+     * second state machine into it is how a class stops being reviewable.
      */
-    private final Set<String> hasSentPartialToolCall = ConcurrentHashMap.newKeySet();
+    private final PartialToolCallAnnouncer partialToolCalls;
     private int responseOffset;
     private int thinkingOffset;
     private final ResponseWatchDog watchDog;
@@ -122,6 +122,10 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
 
         this.activeWindow = effectiveWindow.toNanos();
         this.watchDog = new ResponseWatchDog(this::heartbeat, effectiveHeartbeat);
+        this.partialToolCalls = PartialToolCallAnnouncer.builder()
+                .publisher(runtimeEventPublisher)
+                .context(this.streamingResponseContext)
+                .build();
     }
 
     @Override
@@ -195,8 +199,10 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
      * A streamed tool call's arguments carry no text, but they are still part of the same stream: a
      * control request arriving while they are being emitted has to cut the stream here too,
      * otherwise the loop would only notice once the whole call had been read — which is exactly the
-     * wait this handler exists to avoid. Nothing is published: the assembled call arrives with the
-     * round's final response.
+     * wait this handler exists to avoid.
+     *
+     * <p>Pacing and per-call buffering belong to {@link PartialToolCallAnnouncer}; this method keeps
+     * only the concerns that are genuinely the decider's: interruption and the first-token clock.</p>
      */
     @Override
     public void onPartialToolCall(int index, String id, String name, String partialArguments, StreamingHandler streamingHandler) {
@@ -206,23 +212,10 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
         ping();
 
         if (partialArguments != null && !partialArguments.isEmpty()) {
+            // Arguments are not text, but they are output: the first one still marks TTFT.
             this.firstTokenNanos.compareAndSet(0L, System.nanoTime());
         }
-        if (id != null && !id.isEmpty() && name != null && !this.hasSentPartialToolCall.contains(id)) {
-            this.runtimeEventPublisher.onToolCallPreparing(ToolCallPrepareEvent.builder()
-                    .executionId(streamingResponseContext.executionId())
-                    .responseId(streamingResponseContext.responseId())
-                    .metaData(streamingResponseContext.eventMetaData())
-                    .index(index)
-                    .agentId(streamingResponseContext.agentId())
-                    .partialArguments(partialArguments)
-                    .toolCallId(id)
-                    .toolName(name)
-                    .build());
-            this.hasSentPartialToolCall.add(id);
-        }
-
-
+        this.partialToolCalls.announce(index, id, name, partialArguments);
     }
 
     @Override
