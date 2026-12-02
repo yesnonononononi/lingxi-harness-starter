@@ -13,7 +13,7 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
         int maxTokens = config.getMaxTokens() == null ? 32768 : config.getMaxTokens();
         if (maxTokens <= 0) throw new IllegalArgumentException("Anthropic maxTokens must be positive");
         String effort = normalize(config.getReasoningEffort());
-        if (effort != null && !Set.of("none", "minimal", "low", "medium", "high", "xhigh", "max").contains(effort)) {
+        if (effort != null && !Set.of("off", "minimal", "low", "medium", "high", "xhigh", "max").contains(effort)) {
             throw new IllegalArgumentException("Unsupported Anthropic reasoning effort: " + effort);
         }
         // Tier semantics (xhigh folding into high, the manual-generation test, the budget table) live
@@ -40,7 +40,7 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
         } else if (budget != null) {
             throw new IllegalArgumentException("Anthropic thinkingBudgetTokens requires enabled thinking");
         }
-        String outputEffort = ReasoningEffortPlan.supportsNativeEffort(model) && effort != null && !"none".equals(effort)
+        String outputEffort = ReasoningEffortPlan.supportsNativeEffort(model) && effort != null && !"off".equals(effort)
                 ? ReasoningEffortPlan.canonical("anthropic", model, effort) : null;
         return new AnthropicModelSettings(type, budget, maxTokens, options != null && options.promptCache(),
                 cacheTtl(options), options != null && options.promptCacheConversation(), outputEffort);
@@ -55,7 +55,7 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
      * a terminal failure after a model is renamed or reached through a relay alias.</p>
      */
     private static String inferredThinkingType(String effort, Integer budget, String model, boolean manualModel) {
-        if ("none".equals(effort)) return "disabled";
+        if ("off".equals(effort)) return "disabled";
         if (budget != null) return "enabled";
         if (effort == null) return null;
         if (manualModel) return "enabled";

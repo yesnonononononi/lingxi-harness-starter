@@ -36,7 +36,7 @@ import com.summit.core.conversation.CheckpointSaver;
 class RequestCompactModelResolverTest {
     /** Summarization profile: its own budget, no thinking — never the chat request's effort. */
     private static final ModelBehavior COMPACT_BEHAVIOR = ModelBehavior.of(ModelConfig.builder()
-            .maxTokens(4096).reasoningEffort("none").returnThinking(false).sendThinking(false)
+            .maxTokens(4096).reasoningEffort("off").returnThinking(false).sendThinking(false)
             .anthropicOptions(new ModelConfig.AnthropicOptions("disabled", null, true, "5m", true)).build());
     private final List<ModelConfig> selected = new ArrayList<>();
     private final ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>();
@@ -90,7 +90,7 @@ class RequestCompactModelResolverTest {
         assertEquals(config.getMaxRetries(), summary.getMaxRetries());
         // 调用语义来自压缩档：对话的 high / returnThinking / 5000 上限一个都不许漏进来
         assertEquals(4096, summary.getMaxTokens());
-        assertEquals("none", summary.getReasoningEffort());
+        assertEquals("off", summary.getReasoningEffort());
         assertFalse(summary.isReturnThinking());
         assertFalse(summary.isSendThinking());
         assertEquals(COMPACT_BEHAVIOR.anthropicOptions(), summary.getAnthropicOptions());
@@ -111,7 +111,7 @@ class RequestCompactModelResolverTest {
         assertEquals(COMPACT_BEHAVIOR.maxTokens(), selected.getFirst().getMaxTokens());
         assertEquals("business", selected.getLast().getProvider());
         assertEquals("business-model", selected.getLast().getModelName());
-        assertEquals("none", selected.getLast().getReasoningEffort());
+        assertEquals("off", selected.getLast().getReasoningEffort());
     }
 
     @Test
@@ -130,7 +130,7 @@ class RequestCompactModelResolverTest {
             assertEquals(config.getTimeout(), compact.getTimeout());
             assertEquals(COMPACT_BEHAVIOR.maxTokens(), compact.getMaxTokens());
             assertFalse(compact.isSendThinking());
-            assertEquals("none", compact.getReasoningEffort());
+            assertEquals("off", compact.getReasoningEffort());
         }
     }
 

@@ -142,7 +142,7 @@ class ProviderWireContractTest {
     void compactProviderUsesNativeAnthropicWithThinkingDisabled() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
             endpoint.anthropic(config(endpoint, "claude-sonnet-4-6")
-                    .reasoningEffort("none").build()).chat(ChatRequestEntity.builder()
+                    .reasoningEffort("off").build()).chat(ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("summarize"))).build());
             JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
             assertNotNull(request);

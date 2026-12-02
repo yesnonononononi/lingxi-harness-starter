@@ -41,7 +41,7 @@ class ReasoningEffortPlanTest {
             assertFalse(levels.contains("minimal"), "minimal makes no separate request on " + model);
             assertTrue(levels.contains("max"), "max is a genuinely distinct level: " + model);
         }
-        assertEquals(List.of("none", "low", "medium", "high", "max"),
+        assertEquals(List.of("off", "low", "medium", "high", "max"),
                 ReasoningEffortPlan.distinct("anthropic", "claude-sonnet-4-6"));
     }
 
@@ -88,12 +88,12 @@ class ReasoningEffortPlanTest {
         assertTrue(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-5", "low", 1024) != null,
                 "a budget of 1024 is not below a cap of 1024 and must be rejected, "
                         + "instead of surfacing as an English exception when the model is built");
-        // "none" switches thinking off, so it spends no budget.
-        assertNull(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-5", "none", 512));
+        // "off" switches thinking off, so it spends no budget.
+        assertNull(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-5", "off", 512));
         // An adaptive model carries no budget, so the cap cannot bind.
         assertNull(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-6", "max", 4096));
         // An unknown level names the offending value.
         assertTrue(ReasoningEffortPlan.invalidReason("openai", "gpt-5", "ultra", 32768).contains("ultra"));
-        assertEquals(List.of("none"), ReasoningEffortPlan.usable("anthropic", "claude-sonnet-4-5", 1024));
+        assertEquals(List.of("off"), ReasoningEffortPlan.usable("anthropic", "claude-sonnet-4-5", 1024));
     }
 }

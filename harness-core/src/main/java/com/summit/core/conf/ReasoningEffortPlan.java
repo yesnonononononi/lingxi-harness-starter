@@ -20,9 +20,9 @@ import java.util.regex.Pattern;
 public final class ReasoningEffortPlan {
 
     /** Every level the request layer accepts, weakest first. */
-    public static final List<String> LEVELS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
+    public static final List<String> LEVELS = List.of("off", "minimal", "low", "medium", "high", "xhigh", "max");
 
-    private static final Set<String> KNOWN = Set.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
+    private static final Set<String> KNOWN = Set.of("off", "minimal", "low", "medium", "high", "xhigh", "max");
 
     private ReasoningEffortPlan() {
     }
@@ -152,8 +152,8 @@ public final class ReasoningEffortPlan {
         if (level == null) return null;
         if (!KNOWN.contains(level)) return "Unsupported reasoning effort: " + effort;
         if (!anthropicFamily(provider, modelName)) return null;
-        // "none" switches thinking off, so it spends no budget.
-        if ("none".equals(level)) return null;
+        // "off" switches thinking off, so it spends no budget.
+        if ("off".equals(level)) return null;
         if (!manualThinking(modelName) || maxTokens == null) return null;
         int budget = thinkingBudget(level);
         return budget >= maxTokens
