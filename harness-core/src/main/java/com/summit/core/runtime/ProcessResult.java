@@ -43,24 +43,21 @@ public final class ProcessResult implements CommandHandler {
             // A detached descendant may keep stdout open after the owned process exits. Never
             // enter a native pipe read with no available bytes: closing it can block on Windows too.
             try (Reader reader = new InputStreamReader(new ProcessOutputInputStream(child), charset)) {
-                // Escape sequences are removed once, right here, before the output forks into the
-                // snapshot, the model result and the streaming listener: stripping any later would let
-                // the snapshot and the listener disagree on character offsets.
+                // Protocol noise is removed once, right here, before the output forks into the
+                // snapshot, the model result and the streaming listener: filtering any later would let
+                // the snapshot and the listener disagree on character offsets. Both filters sit on the
+                // same seam because both repair the same thing - bytes the child emitted for a
+                // terminal, not text meant for a reader.
                 AnsiEscapeFilter filter = new AnsiEscapeFilter();
+                ClixmlFilter clixml = new ClixmlFilter();
                 char[] chars = new char[4096];
                 int count;
                 while ((count = reader.read(chars)) != -1) {
-                    String text = filter.filter(new String(chars, 0, count));
-                    if (text.isEmpty()) continue;
-                    if (listener != null) listener.onOutput(text);
-                    int keep = (int) Math.min(text.length(), maxChars - output.length());
-                    // A truncation point must not split a surrogate pair (an emoji is two chars),
-                    // or the model is handed a broken character.
-                    if (keep > 0 && Character.isHighSurrogate(text.charAt(keep - 1))) keep--;
-                    if (keep > 0) output.append(text, 0, keep);
-                    if (keep < text.length()) truncated.set(true);
+                    emit(filter.filter(clixml.filter(new String(chars, 0, count))), listener, maxChars);
                 }
-
+                // A document that never closed is truncated serialisation; drain drops it instead of
+                // leaking half an envelope, and flushes text that turned out not to be one.
+                emit(filter.filter(clixml.drain()), listener, maxChars);
             } catch (IOException failure) {
                 readFailure.set(failure);
                 ProcessCoordinator.requestTermination(child);
@@ -90,6 +87,26 @@ public final class ProcessResult implements CommandHandler {
             if (failure == null) completion.complete(result);
             else completion.completeExceptionally(failure);
         });
+    }
+
+    /**
+     * Hands one filtered batch to the listener and appends it to the snapshot under the output budget.
+     *
+     * <p>Both the read loop and the closing drain go through here so the budget rule and the
+     * surrogate-pair rule exist once: a truncation point must not split an emoji, which is two chars.
+     *
+     * @param text     readable text produced by the filters, possibly empty
+     * @param listener downstream observer of live output, or {@code null} when nobody is streaming
+     * @param maxChars characters the snapshot retains
+     * @throws IOException when the listener fails; the read loop treats that as a failed command
+     */
+    private void emit(String text, ProcessOutputListener listener, long maxChars) throws IOException {
+        if (text.isEmpty()) return;
+        if (listener != null) listener.onOutput(text);
+        int keep = (int) Math.min(text.length(), maxChars - output.length());
+        if (keep > 0 && Character.isHighSurrogate(text.charAt(keep - 1))) keep--;
+        if (keep > 0) output.append(text, 0, keep);
+        if (keep < text.length()) truncated.set(true);
     }
 
     @Override public String outputSnapshot() { return output.toString(); }

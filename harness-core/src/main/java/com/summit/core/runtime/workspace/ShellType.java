@@ -148,7 +148,11 @@ public enum ShellType {
     private static String encodePowerShell(String command) {
         // Native Windows argument parsing must not consume script quotes before PowerShell sees them.
         // Redirected Windows PowerShell falls back to the OEM code page; the host always decodes UTF-8.
-        String script = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"
+        // Progress records are suppressed because a redirected host serialises them as CLIXML on
+        // stderr ("Preparing modules for first use"), which the caller reads as noise; genuine error
+        // records still surface and are unwrapped by ClixmlFilter.
+        String script = "$ProgressPreference='SilentlyContinue';"
+                + "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"
                 + "$OutputEncoding=[Console]::OutputEncoding;" + command;
         return Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
     }
