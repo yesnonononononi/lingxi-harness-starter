@@ -17,7 +17,7 @@ import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.content.ImageContent;
-import com.summit.core.conversation.message.content.PdfFileContent;
+import com.summit.core.conversation.message.content.AudioContent;
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.ConcurrentPolicy;
@@ -175,7 +175,7 @@ class DefaultTokenAuditorTest {
     void reportsUnsupportedAttachmentsAsFailedInsteadOfPartialOrZeroTotals() {
         var tokenizer = new DefaultTokenizer(new OpenAiTokenizer());
         var execution = execution(List.of(UserMessageEntity.builder().content(List.of(
-                ImageContent.from(Image.from("unused")), new PdfFileContent())).build()));
+                ImageContent.from(Image.from("unused")), new AudioContent())).build()));
 
         var audit = assertDoesNotThrow(() -> auditor(tokenizer).analysis(execution));
 

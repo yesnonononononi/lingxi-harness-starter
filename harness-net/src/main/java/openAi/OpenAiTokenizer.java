@@ -14,6 +14,7 @@ import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.content.Content;
 import com.summit.core.conversation.message.content.ImageContent;
+import com.summit.core.conversation.message.content.PdfFileContent;
 import com.summit.core.conversation.message.content.TextContent;
 import com.summit.core.tool.ToolDefinition;
 
@@ -88,6 +89,27 @@ public class OpenAiTokenizer implements TokenEstimator {
      */
     private static final int UNKNOWN_DETAIL_FALLBACK = HIGH_IMAGE_TOKENS;
 
+    // ==================== PDF token constants ====================
+
+    /**
+     * Bytes attributed to one page of a PDF.
+     *
+     * <p>A document is billed by page, not by byte, and the page count cannot be read without
+     * parsing the file — which is exactly the I/O this estimator promises never to perform. This
+     * divisor converts the payload size into an approximate page count, calibrated against
+     * text-heavy documents of roughly 100 KB per page.</p>
+     */
+    private static final long PDF_BYTES_PER_PAGE = 100L * 1024;
+
+    /**
+     * Tokens one PDF page costs the provider.
+     *
+     * <p>Both providers render each page as an image and charge a page-rate far above plain text,
+     * commonly quoted between 1500 and 3000 tokens. The middle of that band is used so the estimate
+     * errs toward a visible budget warning rather than a silent overrun.</p>
+     */
+    private static final int PDF_TOKENS_PER_PAGE = 2000;
+
     private final EncodingRegistry encodings = Encodings.newDefaultEncodingRegistry();
     private final Encoding encoding = encodings.getEncoding(EncodingType.O200K_BASE);
 
@@ -105,7 +127,10 @@ public class OpenAiTokenizer implements TokenEstimator {
             Image image = Objects.requireNonNull(ic.getImage(), "Image content must contain an image");
             return imageTokensOf(image);
         }
-        throw new UnsupportedOperationException("Content token estimation supports only text and images");
+        if (content instanceof PdfFileContent pdf) {
+            return pdfTokensOf(pdf);
+        }
+        throw new UnsupportedOperationException("Content token estimation supports only text, images and PDF documents");
     }
 
     @Override
@@ -164,6 +189,8 @@ public class OpenAiTokenizer implements TokenEstimator {
                 sink.append(text.getText());
             } else if (content instanceof ImageContent imageContent) {
                 imageTokens += imageTokensOf(imageContent.getImage());
+            } else if (content instanceof PdfFileContent pdf) {
+                imageTokens += pdfTokensOf(pdf);
             }
         }
         return imageTokens;
@@ -219,6 +246,23 @@ public class OpenAiTokenizer implements TokenEstimator {
 
         sink.append(ai.getText()).append(ai.getThinking());
         return imageTokens;
+    }
+
+    // ==================== PDF estimation ====================
+
+    /**
+     * Returns an approximate token cost for one inline PDF document.
+     *
+     * <p>Never performs I/O and never decodes the payload: the size alone feeds the page model, and
+     * a document that carries no data still reports one page rather than zero, so a present
+     * attachment is never invisible to the budget.</p>
+     */
+    private int pdfTokensOf(PdfFileContent pdf) {
+        if (pdf == null) {
+            return 0;
+        }
+        long pages = Math.max(1L, (pdf.byteSize() + PDF_BYTES_PER_PAGE - 1) / PDF_BYTES_PER_PAGE);
+        return Math.toIntExact(pages * PDF_TOKENS_PER_PAGE);
     }
 
     // ==================== Image estimation ====================

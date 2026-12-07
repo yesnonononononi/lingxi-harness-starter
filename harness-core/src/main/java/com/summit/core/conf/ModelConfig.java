@@ -94,6 +94,21 @@ public class ModelConfig {
     private AnthropicOptions anthropicOptions;
     private ImageOptions imageOptions;
 
+    /**
+     * Largest PDF document this request may carry inline, in bytes of the decoded file.
+     *
+     * <p>PDF is sent as a document rather than flattened into text, so the provider reads the whole
+     * file and its cost grows with the page count: a single scanned report can dominate a request.
+     * The budget belongs to the request, next to {@code maxTokens} and {@code timeout}, because that
+     * is the scope a caller actually tunes. An oversized document fails the request instead of being
+     * truncated, so nobody mistakes a shortened document for a complete answer.</p>
+     */
+    @Builder.Default
+    private long maxPdfBytes = DEFAULT_MAX_PDF_BYTES;
+
+    /** 10 MiB: a large text PDF, well below the 32 MiB per-request body guard of either provider. */
+    public static final long DEFAULT_MAX_PDF_BYTES = 10L * 1024 * 1024;
+
     /** Reuses this request's connection and model options for synchronous context summarization. */
     private boolean reuseModelForCompaction;
     /** Independent request-level connection; absent settings retain the application's compact model. */

@@ -11,6 +11,7 @@ import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.*;
 import com.summit.core.conversation.message.content.Content;
 import com.summit.core.conversation.message.content.ImageContent;
+import com.summit.core.conversation.message.content.PdfFileContent;
 import com.summit.core.conversation.message.content.TextContent;
 import lombok.RequiredArgsConstructor;
 
@@ -28,7 +29,7 @@ public class MessageSerializer {
     public ArrayNode messagesArrayOf(List<Message> messages, ModelConfig modelConfig) throws JsonProcessingException {
         ArrayNode array = JSON.createArrayNode();
         for (Object m : messages) {
-            if (m instanceof UserMessageEntity userMessageEntity) array.add(JSON.readTree(userMessageOf(userMessageEntity)));
+            if (m instanceof UserMessageEntity userMessageEntity) array.add(JSON.readTree(userMessageOf(userMessageEntity, modelConfig)));
             else if (m instanceof SystemMessageEntity s) array.add(JSON.readTree(systemContentOf(s)));
             else if (m instanceof AiMessageEntity a)
                 array.add(JSON.readTree(aiMessageOf(a, modelConfig.isSendThinking())));
@@ -38,7 +39,7 @@ public class MessageSerializer {
         return array;
     }
 
-    public String userMessageOf(UserMessageEntity userMessageEntity) {
+    public String userMessageOf(UserMessageEntity userMessageEntity, ModelConfig modelConfig) {
         ObjectNode objectNode = JSON.createObjectNode();
         objectNode.put("role", "user");
         if (userMessageEntity.getContent().size() == 1 && userMessageEntity.getContent().getFirst() instanceof TextContent text) {
@@ -55,9 +56,35 @@ public class MessageSerializer {
             if (content instanceof ImageContent imageContent) {
                 jsonNode = this.imageContentOf(imageContent);
             }
+            if (content instanceof PdfFileContent pdfContent) {
+                jsonNode = this.fileContentOf(pdfContent, modelConfig.getMaxPdfBytes());
+            }
             if (jsonNode != null) contentNode.add(jsonNode);
         }
         return objectNode.toString();
+    }
+
+    /**
+     * Serializes an inline PDF document for Chat Completions.
+     *
+     * <p>Chat Completions accepts exactly one document type, PDF, and only as base64 data or an
+     * uploaded file id; every other format has to be read into a {@code text} part by the caller.
+     * The shape is therefore fixed here rather than generalized into a file-content carrier.</p>
+     *
+     * @param pdfContent document to inline
+     * @param maxBytes   inline budget of the request, enforced before the payload is embedded
+     * @return the {@code type=file} content part
+     */
+    public JsonNode fileContentOf(PdfFileContent pdfContent, long maxBytes) {
+        Objects.requireNonNull(pdfContent);
+        pdfContent.ensureWithin(maxBytes);
+
+        ObjectNode objectNode = JSON.createObjectNode();
+        objectNode.put("type", "file");
+        ObjectNode fileNode = objectNode.putObject("file");
+        fileNode.put("filename", pdfContent.name());
+        fileNode.put("file_data", "data:" + PdfFileContent.MEDIA_TYPE + ";base64," + pdfContent.getBase64Data());
+        return objectNode;
     }
 
     public JsonNode imageContentOf(ImageContent imageContent) {
