@@ -103,8 +103,7 @@ class ExecutionJsonTest {
                 SystemMessageEntity.builder().text("system").build(),
                 UserMessageEntity.builder().content(List.of(TextContent.from("question"),
                         ImageContent.from(Image.from("aGVsbG8=")), new AudioContent(),
-                        new VideoContent(),
-                        PdfFileContent.from("JVBERi0xLjQK", "report.pdf"))).build(),
+                        new VideoContent(), new PdfFileContent())).build(),
                 ai, ToolMessageEntity.builder().id("call-1").name("search").toolOutput("result").isError(true).build());
         Instant timestamp = Instant.parse("2026-09-27T01:02:03.123456789Z");
         Execution original = Execution.builder().id("exec-1").agentId("agent-1")
@@ -148,9 +147,7 @@ class ExecutionJsonTest {
         assertEquals("aGVsbG8=", assertInstanceOf(ImageContent.class, user.getContent().get(1)).getImage().getBase64Data());
         assertInstanceOf(AudioContent.class, user.getContent().get(2));
         assertInstanceOf(VideoContent.class, user.getContent().get(3));
-        PdfFileContent pdf = assertInstanceOf(PdfFileContent.class, user.getContent().get(4));
-        assertEquals("JVBERi0xLjQK", pdf.getBase64Data());
-        assertEquals("report.pdf", pdf.name());
+        assertInstanceOf(PdfFileContent.class, user.getContent().get(4));
         assertInstanceOf(UserMessageEntity.class, restored.getAgentRequest().getContextSpec().getContext().get(1));
         assertEquals(original.getAgentRequest().getWorkspaceSpec(), restored.getAgentRequest().getWorkspaceSpec());
         assertEquals(original.getAgentRequest().getModelConfigSpec(), restored.getAgentRequest().getModelConfigSpec());

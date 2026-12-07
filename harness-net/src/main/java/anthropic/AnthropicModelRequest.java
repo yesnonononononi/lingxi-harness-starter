@@ -17,7 +17,6 @@ import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.content.ImageContent;
-import com.summit.core.conversation.message.content.PdfFileContent;
 import com.summit.core.conversation.message.content.TextContent;
 import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.tool.ToolDefinition;
@@ -98,8 +97,6 @@ public class AnthropicModelRequest {
                         addText(blocks, text.getText());
                     } else if (content instanceof ImageContent image) {
                         addImage(blocks, image.getImage());
-                    } else if (content instanceof PdfFileContent pdf) {
-                        addDocument(blocks, pdf, config.getMaxPdfBytes());
                     } else {
                         throw new NonRetriableModelException("Unsupported Anthropic user content", null);
                     }
@@ -171,25 +168,6 @@ public class AnthropicModelRequest {
 
     private static void addText(ArrayNode blocks, String text) {
         if (text != null && !text.isBlank()) blocks.addObject().put("type", "text").put("text", text);
-    }
-
-    /**
-     * Adds an inline PDF document to a user turn.
-     *
-     * <p>Anthropic reads a base64 {@code document} block natively and accepts only
-     * {@code application/pdf} as its media type, so the block is built directly instead of routing
-     * through the image source path.</p>
-     *
-     * @param blocks   user content blocks of the current turn
-     * @param pdf      document to inline
-     * @param maxBytes inline budget of the request, enforced before the payload is embedded
-     */
-    private static void addDocument(ArrayNode blocks, PdfFileContent pdf, long maxBytes) {
-        pdf.ensureWithin(maxBytes);
-        ObjectNode source = blocks.addObject().put("type", "document").putObject("source");
-        source.put("type", "base64")
-                .put("media_type", PdfFileContent.MEDIA_TYPE)
-                .put("data", pdf.getBase64Data());
     }
 
     private static void addImage(ArrayNode blocks, Image image) {
