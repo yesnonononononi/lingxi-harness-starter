@@ -7,6 +7,7 @@ import com.summit.core.mcp.McpToolScope;
 import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -63,7 +64,7 @@ class McpToolAdmissionTest {
                     .requests(List.of(new ToolCallRequest("call-1", STATIC_TOOL, 0, "{}")))
                     .executionId("execution-1")
                     .workspace(workspace())
-                    .allowedTools(List.of("something_else"))
+                    .toolSpec(ToolSpec.builder().toolList(List.of("something_else")).build())
                     .responseId("1234567890123456789")
                     .mcpToolScope(McpToolScope.EMPTY)
                     .build()
@@ -140,7 +141,7 @@ class McpToolAdmissionTest {
                 .requests(List.of(new ToolCallRequest("call-1", MCP_TOOL, 0, "{}")))
                 .executionId("execution-1")
                 .workspace(workspace())
-                .allowedTools(allowedTools)
+                .toolSpec(ToolSpec.builder().toolList(allowedTools).build())
                 .responseId("1234567890123456789")
                 .mcpToolScope(scope)
                 .build());

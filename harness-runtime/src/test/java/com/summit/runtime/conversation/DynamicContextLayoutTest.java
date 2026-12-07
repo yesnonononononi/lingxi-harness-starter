@@ -77,7 +77,6 @@ class DynamicContextLayoutTest {
                 .contextSpec(request.getContextSpec())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(request.getTask())
                 .build();
         List<Message> history = new ArrayList<>(List.of(
                 SystemMessageEntity.builder().text("## Business Prompt\nSYS").build(),
@@ -192,7 +191,6 @@ class DynamicContextLayoutTest {
                         .accessMode(WorkspaceAccessMode.READ_ONLY)
                         .environment(Map.of("ENV_A", "1", "API_TOKEN", "secret"))
                         .build())
-                .task(List.of("step 1"))
                 .build();
 
         List<Message> history = new ArrayList<>(List.of(UserMessageEntity.from("turn 1")));
@@ -207,7 +205,7 @@ class DynamicContextLayoutTest {
         assertSame(beforeUnchanged, execution.getMessages(),
                 "multi-turn with unchanged sections must not re-insert <context>");
 
-        // Now change only accessMode and clear task; memory and environment stay unchanged
+        // Now change only accessMode; memory and environment stay unchanged
         execution.setAgentRequest(AgentRequest.builder()
                 .contextSpec(ContextSpec.builder().memory(List.of("mem v1")).build())
                 .workspaceOptions(WorkspaceOptions.builder()
@@ -220,19 +218,18 @@ class DynamicContextLayoutTest {
         UserMessageEntity delta = assertInstanceOf(UserMessageEntity.class,
                 execution.getMessages().get(execution.getMessages().size() - 2));
         assertTrue(delta.hasContextContract());
-        assertEquals(List.of(ContextSectionKind.PERMISSION, ContextSectionKind.TASK),
+        assertEquals(List.of(ContextSectionKind.PERMISSION),
                 delta.contextSections().stream().map(m -> m.kind()).toList());
         assertTrue(delta.text().contains("Access mode: READ_WRITE"));
-        assertTrue(delta.text().contains("## Task Manifest\n(none)"));
         assertFalse(delta.text().contains("## Memory Prompt"));
         assertFalse(delta.text().contains("## Workspace Environment"));
 
-        // Turn 3 with task still empty must not re-emit (none)
+        // Turn 3 with nothing changed must not re-emit the access mode
         execution.getMessages().add(AiMessageEntity.builder().text("reply 2").build());
         execution.getMessages().add(UserMessageEntity.from("turn 3"));
         List<Message> beforeTurn3 = execution.getMessages();
         conversations.startConversation(execution, null, McpToolScope.EMPTY, CheckpointSaver.NONE);
-        assertSame(beforeTurn3, execution.getMessages(), "already-cleared section is not emitted again");
+        assertSame(beforeTurn3, execution.getMessages(), "already-emitted section is not emitted again");
     }
 
     @Test
@@ -243,7 +240,6 @@ class DynamicContextLayoutTest {
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
                 .workspaceOptions(WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build())
-                .tasks(List.of("old task"))
                 .build();
         UserMessageEntity second = ContextDynamicAssembler.builder()
                 .contextSpec(ContextSpec.builder().build())
@@ -273,7 +269,6 @@ class DynamicContextLayoutTest {
         assertTrue(merged.contains("## Memory Prompt\nmem v1"), merged);
         assertTrue(merged.contains("## Workspace Permission\nAccess mode: READ_WRITE"), merged);
         assertFalse(merged.contains("READ_ONLY"), merged);
-        assertTrue(merged.contains("## Task Manifest\nold task"), merged);
     }
 
     @Test

@@ -66,7 +66,7 @@ class WorkspaceAccessToolPolicyTest {
         List<ToolExecuteResult> roResults = manager.execute(ToolExecuteCommand.builder()
                 .executionId("exec-1")
                 .workspace(workspace)
-                .allowedTools(whitelist)
+                .toolSpec(ToolSpec.builder().toolList(whitelist).build())
                 .workspaceOptions(WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build())
                 .requests(List.of(
                         new ToolCallRequest("c1", "read_file", 0, "{}"),
@@ -83,7 +83,7 @@ class WorkspaceAccessToolPolicyTest {
         List<ToolExecuteResult> rwResults = manager.execute(ToolExecuteCommand.builder()
                 .executionId("exec-2")
                 .workspace(workspace)
-                .allowedTools(whitelist)
+                .toolSpec(ToolSpec.builder().toolList(whitelist).build())
                 .workspaceOptions(WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_WRITE).build())
                 .requests(List.of(new ToolCallRequest("c4", "edit_file", 0, "{}")))
                 .build());

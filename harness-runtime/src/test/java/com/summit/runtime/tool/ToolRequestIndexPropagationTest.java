@@ -8,6 +8,7 @@ import com.summit.core.conversation.event.ToolCallStartEvent;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.tool.*;
+import com.summit.core.agent.ToolSpec;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 
@@ -177,7 +178,7 @@ class ToolRequestIndexPropagationTest {
                 .requests(requests)
                 .executionId("execution-1")
                 .attributes(Map.of())
-                .allowedTools(allowedTools)
+                .toolSpec(ToolSpec.builder().toolList(allowedTools).build())
                 .responseId(RESPONSE_ID)
                 .build();
     }

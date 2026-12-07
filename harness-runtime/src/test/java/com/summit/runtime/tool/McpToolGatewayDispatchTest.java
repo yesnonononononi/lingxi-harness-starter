@@ -201,7 +201,7 @@ class McpToolGatewayDispatchTest {
                     .responseId(RESPONSE_ID)
                     .workspace(workspace())
                     .mcpToolScope(scope)
-                    .allowedTools(allowedTools)
+                    .toolSpec(ToolSpec.builder().toolList(allowedTools).build())
                     .build());
         }
 

@@ -241,8 +241,8 @@ public class AgentLoopStepRunner {
             ModelInvocationUsage invocationUsage = new ModelInvocationUsage();
             ChatResponseEntity response = null;
             try {
-                response = context.getInvoker().invoke(modelRequests.buildAttempts(execution, configuredTools(), control,
-                        invocationUsage));
+                response = context.getInvoker().invoke(modelRequests.buildAttempts(execution,
+                        execution.getAgentRequest().toolSpecOrDefault().getToolList(), control, invocationUsage));
                 return response;
             } catch (Exception e) {
                 // A control request reached the streaming handler while the model was still producing
@@ -286,19 +286,13 @@ public class AgentLoopStepRunner {
                             .eventMetaData(params.getEventMetaData())
                             .responseId(responseId)
                             .requests(aiMessage.getToolCalls())
-                            .allowedTools(configuredTools())
                             .toolSpec(request.toolSpecOrDefault())
-                            .allowOutsideWorkspace(params.isAllowOutsideWorkspace())
                             .mcpToolScope(context.getMcpToolScope())
                             .skillConfig(request.getSkillConfig())
                             .workspaceOptions(request.getWorkspaceOptions())
                             .signal(signal)
                             .build()
             );
-        }
-
-        private @Nullable List<String> configuredTools() {
-            return execution.getAgentRequest().toolSpecOrDefault().getToolList();
         }
 
         // -----------------------------------------------------------------------------------

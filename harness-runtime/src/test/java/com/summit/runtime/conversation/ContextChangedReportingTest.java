@@ -75,7 +75,6 @@ class ContextChangedReportingTest {
                 .contextSpec(request.getContextSpec())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(request.getTask())
                 .build();
         List<Message> history = new ArrayList<>(List.of(
                 SystemMessageEntity.builder().text("## Business Prompt\nSYS").build(),
@@ -364,7 +363,6 @@ class ContextChangedReportingTest {
                 .contextSpec(request.getContextSpec())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(request.getTask())
                 .build();
         List<Message> history = new ArrayList<>(List.of(
                 SystemMessageEntity.builder().text("## Business Prompt\nSYS").build(),
@@ -430,7 +428,6 @@ class ContextChangedReportingTest {
                 .contextSpec(request.getContextSpec())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(request.getTask())
                 .build();
         List<Message> history = new ArrayList<>(List.of(
                 SystemMessageEntity.builder().text("## Business Prompt\nSYS").build(),

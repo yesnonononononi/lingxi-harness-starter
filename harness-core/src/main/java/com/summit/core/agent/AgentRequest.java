@@ -1,5 +1,6 @@
 package com.summit.core.agent;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conf.SkillConfig;
@@ -16,6 +17,7 @@ import java.util.List;
 @Data
 @SuperBuilder
 @Jacksonized
+@JsonIgnoreProperties({"task"})
 public class AgentRequest {
     /** Optional caller-provided identifier for this single execution. */
     private String executionId;
@@ -27,12 +29,6 @@ public class AgentRequest {
      */
     @Builder.Default
     private @NonNull ContextSpec contextSpec = ContextSpec.builder().build();
-    /**
-     * A high-level task definition, useful when a request is delegated by another agent. The
-     * framework only carries it and renders it into the system prompt; it does not drive any
-     * orchestration from it.
-     */
-    private List<String> task;
     /** Tool admission specification (static whitelist and dynamic per-round blacklist). */
     @Builder.Default
     private ToolSpec toolSpec = ToolSpec.builder().build();

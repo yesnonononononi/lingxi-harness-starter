@@ -7,6 +7,7 @@ import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -93,7 +94,7 @@ class DefaultToolExecutionManagerMetaDataTest {
                 .requests(List.of(new ToolCallRequest("call-a", "a", 0, "{}"), new ToolCallRequest("call-b", "b", 1, "{}")))
                 .executionId("exec-1")
                 .workspace(workspace())
-                .allowedTools(List.of("a", "b"))
+                .toolSpec(ToolSpec.builder().toolList(List.of("a", "b")).build())
                 .responseId("1234567890123456789")
                 .build();
 
@@ -143,7 +144,7 @@ class DefaultToolExecutionManagerMetaDataTest {
                 .executionId("exec-1")
                 .workspace(workspace())
                 .eventMetaData(eventMetaData)
-                .allowedTools(List.of("meta"))
+                .toolSpec(ToolSpec.builder().toolList(List.of("meta")).build())
                 .responseId("1234567890123456789")
                 .build();
 

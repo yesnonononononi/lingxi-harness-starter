@@ -259,7 +259,7 @@ class ListMcpToolsExecutorTest {
         return ToolExecution.builder()
                 .executionId("execution-1")
                 .args(args)
-                .accessScope(new ToolAccessScope(null, scope, null, false))
+                .accessScope(new ToolAccessScope(null, scope, null))
                 .build();
     }
 }

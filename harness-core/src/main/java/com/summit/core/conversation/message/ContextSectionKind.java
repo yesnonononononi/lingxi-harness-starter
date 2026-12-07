@@ -7,6 +7,5 @@ public enum ContextSectionKind {
     MEMORY,
     PERMISSION,
     ENVIRONMENT,
-    FORBIDDEN_TOOLS,
-    TASK
+    FORBIDDEN_TOOLS
 }

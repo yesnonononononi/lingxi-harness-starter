@@ -158,7 +158,6 @@ class DefaultTokenAuditorTest {
                 .contextSpec(ContextSpec.builder().memory(List.of("broken memory")).build())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(List.of("do the thing"))
                 .build();
         var execution = execution(List.of(context, UserMessageEntity.from("task")));
 

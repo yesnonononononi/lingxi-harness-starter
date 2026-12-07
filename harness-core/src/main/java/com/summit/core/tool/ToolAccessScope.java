@@ -5,10 +5,10 @@ import com.summit.core.mcp.McpToolScope;
 import com.summit.core.workspace.WorkspaceOptions;
 
 /**
- * What one tool call may do this round: the admission spec, the request's remote tools, the
- * workspace controls and the out-of-workspace switch.
+ * What one tool call may do this round: the admission spec, the request's remote tools and the
+ * workspace controls.
  *
- * <p><b>Why one object.</b> These four are one decision, not four settings: the admission that
+ * <p><b>Why one object.</b> These three are one decision, not three settings: the admission that
  * produced {@link #toolSpec} is the same one that filled {@link #mcpToolScope} and picked the
  * workspace access mode. As sibling fields on {@link ToolExecution} every consumer had to
  * reassemble that decision, each new capability cost three edits (field, builder, manager) and the
@@ -20,19 +20,22 @@ import com.summit.core.workspace.WorkspaceOptions;
  * {@link ToolExecution#requireAccessScope()} and then {@link #requireMcpToolScope()}, so neither
  * the missing scope nor the missing spec turns into a scattered null check.</p>
  *
- * @param toolSpec              this round's whitelist plus blacklist; {@code null} means unrestricted
- * @param mcpToolScope          the remote tools of this call's request; {@code null} means none
- * @param workspaceOptions      volatile per-request workspace controls (access tier, environment)
- * @param allowOutsideWorkspace per-request switch copied from {@code AgentRuntimeParameters}
+ * <p>Whether a run may touch paths outside the workspace root is answered by
+ * {@code WorkspaceOptions#getAccessMode()} alone. A separate out-of-workspace boolean used to sit
+ * here; it was copied from the request down five layers and no policy ever read it, so it only
+ * offered a second, silently wrong answer to the same question.</p>
+ *
+ * @param toolSpec         this round's whitelist plus blacklist; {@code null} means unrestricted
+ * @param mcpToolScope     the remote tools of this call's request; {@code null} means none
+ * @param workspaceOptions volatile per-request workspace controls (access tier, environment)
  */
 public record ToolAccessScope(ToolSpec toolSpec,
                               McpToolScope mcpToolScope,
-                              WorkspaceOptions workspaceOptions,
-                              boolean allowOutsideWorkspace) {
+                              WorkspaceOptions workspaceOptions) {
 
     /** A call that carries no per-round restriction: no spec, no remote tools, no workspace controls. */
     public static final ToolAccessScope UNRESTRICTED =
-            new ToolAccessScope(null, McpToolScope.EMPTY, null, false);
+            new ToolAccessScope(null, McpToolScope.EMPTY, null);
 
     /**
      * The MCP tools of this call's request, never {@code null}.

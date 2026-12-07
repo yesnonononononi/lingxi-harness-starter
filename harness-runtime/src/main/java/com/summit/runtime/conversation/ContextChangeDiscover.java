@@ -61,7 +61,7 @@ public final class ContextChangeDiscover {
         int insertIndex = insertIndexOf(messages);
 
         Map<ContextSectionKind, String> desired = ContextDynamicAssembler.renderSections(
-                request.getContextSpec(), scope, skills, request.getWorkspaceOptions(), request.getToolSpec(), request.getTask());
+                request.getContextSpec(), scope, skills, request.getWorkspaceOptions(), request.getToolSpec());
 
         Map<ContextSectionKind, String> baseline = ContextDynamicAssembler.latestSections(messages, insertIndex);
         Map<ContextSectionKind, ChangedDiff> changedKindByLocation = new HashMap<>();

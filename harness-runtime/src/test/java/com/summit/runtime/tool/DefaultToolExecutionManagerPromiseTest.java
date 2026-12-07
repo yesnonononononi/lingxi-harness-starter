@@ -7,6 +7,7 @@ import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -32,7 +33,7 @@ class DefaultToolExecutionManagerPromiseTest {
                 .requests(List.of(new ToolCallRequest("c", "write", 0, "{}")))
                 .executionId("e")
                 .workspace(workspace())
-                .allowedTools(List.of("write"))
+                .toolSpec(ToolSpec.builder().toolList(List.of("write")).build())
                 .responseId("1234567890123456789")
                 .build();
         for (boolean bypass : List.of(true, false)) {
@@ -78,7 +79,7 @@ class DefaultToolExecutionManagerPromiseTest {
                     .requests(List.of(new ToolCallRequest("call-1", "choice", 0, "{}")))
                     .executionId("execution-1")
                     .workspace(workspace())
-                    .allowedTools(List.of("choice"))
+                    .toolSpec(ToolSpec.builder().toolList(List.of("choice")).build())
                     .responseId("1234567890123456789")
                     .build());
 

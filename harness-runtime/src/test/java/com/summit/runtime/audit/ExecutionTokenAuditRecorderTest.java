@@ -181,7 +181,6 @@ class ExecutionTokenAuditRecorderTest {
                 .contextSpec(ContextSpec.builder().memory(List.of("project memory")).build())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(List.of())
                 .build());
         execution.getMessages().add(UserMessageEntity.from(
                 Image.builder().base64Data("unused").detailLevel(Image.DetailLevel.LOW).build()));

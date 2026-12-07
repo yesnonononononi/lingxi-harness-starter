@@ -5,6 +5,7 @@ import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -117,7 +118,7 @@ class DefaultToolExecutionManagerConcurrencyTest {
                 .requests(requests)
                 .executionId("execution-1")
                 .workspace(workspace())
-                .allowedTools(List.of(toolName))
+                .toolSpec(ToolSpec.builder().toolList(List.of(toolName)).build())
                 .responseId("1234567890123456789")
                 .build();
     }

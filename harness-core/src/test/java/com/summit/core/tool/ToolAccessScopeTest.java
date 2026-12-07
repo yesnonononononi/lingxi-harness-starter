@@ -27,13 +27,13 @@ class ToolAccessScopeTest {
         assertSame(ToolAccessScope.UNRESTRICTED, execution.requireAccessScope());
         assertSame(McpToolScope.EMPTY, execution.requireAccessScope().requireMcpToolScope());
         assertNull(execution.requireAccessScope().toolSpec(), "no spec is 'no per-round restriction', not an empty spec");
-        assertFalse(execution.requireAccessScope().allowOutsideWorkspace());
+        assertNull(execution.requireAccessScope().workspaceOptions());
     }
 
     @Test
     void aScopeWhoseCallerKnewNoRemoteToolsStillAnswersWithAnEmptyScope() {
         ToolExecution execution = ToolExecution.builder()
-                .accessScope(new ToolAccessScope(null, null, null, true))
+                .accessScope(new ToolAccessScope(null, null, null))
                 .build();
 
         assertSame(McpToolScope.EMPTY, execution.requireAccessScope().requireMcpToolScope());
@@ -44,7 +44,7 @@ class ToolAccessScopeTest {
     void everyComponentOfTheScopeTravelsTogether() {
         WorkspaceOptions options = WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build();
         McpToolScope scope = McpToolScope.EMPTY;
-        ToolAccessScope access = new ToolAccessScope(null, scope, options, false);
+        ToolAccessScope access = new ToolAccessScope(null, scope, options);
 
         ToolExecution execution = ToolExecution.builder().accessScope(access).build();
 

@@ -69,7 +69,7 @@ class ContextChangedEventTest {
 
         assertEquals(1, event.getChangedSections().size(), "the event owns a copy, not the caller's map");
         assertThrows(UnsupportedOperationException.class,
-                () -> event.getChangedSections().put(ContextSectionKind.TASK, new ChangedDiff("y", "x")));
+                () -> event.getChangedSections().put(ContextSectionKind.FORBIDDEN_TOOLS, new ChangedDiff("y", "x")));
     }
 
     @Test

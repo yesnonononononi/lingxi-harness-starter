@@ -14,6 +14,11 @@ import java.util.Map;
 
 /**
  * A batch of tool calls for one agent turn.
+ *
+ * <p>The tool admission lives in {@link #toolSpec} only. A parallel {@code allowedTools} list used to
+ * sit next to it and served as a fallback when no spec was given; the single production construction
+ * site passed both, so the fallback never ran, while most tests passed only the fallback and
+ * therefore exercised a branch production never reaches.</p>
  */
 
 @Builder
@@ -22,10 +27,8 @@ public record ToolExecuteCommand(List<ToolCallRequest> requests,
                                  Workspace workspace,
                                  Map<String, Object> attributes,
                                  Map<String, Object> eventMetaData,
-                                 List<String> allowedTools,
                                  ToolSpec toolSpec,
                                  String responseId,
-                                 boolean allowOutsideWorkspace,
                                  McpToolScope mcpToolScope,
                                  SkillConfig skillConfig,
                                  WorkspaceOptions workspaceOptions,
@@ -40,20 +43,24 @@ public record ToolExecuteCommand(List<ToolCallRequest> requests,
     }
 
     /**
+     * The admission spec of this batch, never {@code null}: an absent request-level spec means
+     * "no application tool is admitted", which is exactly an empty {@link ToolSpec}.
+     */
+    public ToolSpec requireToolSpec() {
+        return toolSpec == null ? ToolSpec.builder().build() : toolSpec;
+    }
+
+    /**
      * The MCP tools of the originating request, never {@code null}.
      */
     public McpToolScope mcpToolScope() {
         return mcpToolScope == null ? McpToolScope.EMPTY : mcpToolScope;
     }
 
-    public ToolSpec effectiveToolSpec() {
-        return toolSpec != null ? toolSpec : ToolSpec.builder().toolList(allowedTools).build();
-    }
-
     /** This batch with its calls replaced; every other field is carried over unchanged. */
     public ToolExecuteCommand withRequests(List<ToolCallRequest> newRequests) {
-        return new ToolExecuteCommand(newRequests, executionId, workspace, attributes, eventMetaData, allowedTools,
-                toolSpec, responseId, allowOutsideWorkspace, mcpToolScope, skillConfig, workspaceOptions, signal);
+        return new ToolExecuteCommand(newRequests, executionId, workspace, attributes, eventMetaData,
+                toolSpec, responseId, mcpToolScope, skillConfig, workspaceOptions, signal);
     }
 
     /**

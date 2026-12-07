@@ -31,20 +31,17 @@ class DefaultTokenAuditorDynamicSectionsTest {
                 .contextSpec(ContextSpec.builder().memory(List.of("mem line")).build())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of(new SkillResume("demo", "Demo skill", "/skills/demo/SKILL.md")))
-                .tasks(List.of("do the thing"))
                 .build();
         Execution execution = execution(List.of(context), List.of("mem line"));
 
         var sections = auditor().analysis(execution).otherTokens().dynamicContextSections();
 
-        assertEquals(List.of(ContextSectionKind.SKILL.name(), ContextSectionKind.MEMORY.name(),
-                        ContextSectionKind.TASK.name()),
+        assertEquals(List.of(ContextSectionKind.SKILL.name(), ContextSectionKind.MEMORY.name()),
                 sections.stream().map(DocumentElement::getType).toList());
         for (DocumentElement<Integer> section : sections) {
             assertEquals(AuditStatus.SUCCESS, section.getStatus());
         }
         assertEquals(tokenizer.countText("mem line"), sections.get(1).getTokenMeta());
-        assertEquals(tokenizer.countText("do the thing"), sections.get(2).getTokenMeta());
     }
 
     @Test
@@ -53,7 +50,6 @@ class DefaultTokenAuditorDynamicSectionsTest {
                 .contextSpec(ContextSpec.builder().memory(List.of("mem line one", "mem line two")).build())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of(new SkillResume("demo", "Demo skill", "/skills/demo/SKILL.md")))
-                .tasks(List.of("do the thing", "and another one"))
                 .build();
         Execution execution = execution(List.of(context), List.of("mem line one", "mem line two"));
 
@@ -67,13 +63,12 @@ class DefaultTokenAuditorDynamicSectionsTest {
 
     @Test
     void memoryFollowsTheMessageNotTheRequest() {
-        UserMessageEntity taskOnly = ContextDynamicAssembler.builder()
+        UserMessageEntity skillOnly = ContextDynamicAssembler.builder()
                 .contextSpec(ContextSpec.builder().build())
                 .scope(McpToolScope.EMPTY)
-                .skills(List.of())
-                .tasks(List.of("do the thing"))
+                .skills(List.of(new SkillResume("demo", "Demo skill", "/skills/demo/SKILL.md")))
                 .build();
-        Execution execution = execution(List.of(taskOnly), List.of("memory the request still carries"));
+        Execution execution = execution(List.of(skillOnly), List.of("memory the request still carries"));
 
         var otherTokens = auditor().analysis(execution).otherTokens();
 
@@ -88,21 +83,20 @@ class DefaultTokenAuditorDynamicSectionsTest {
         DefaultTokenizer failing = new DefaultTokenizer() {
             @Override
             public int countText(String text) {
-                if ("do the thing".equals(text)) throw new IllegalStateException("slice failed");
+                if (text != null && text.contains("read_skill")) throw new IllegalStateException("slice failed");
                 return super.countText(text);
             }
         };
         UserMessageEntity context = ContextDynamicAssembler.builder()
                 .contextSpec(ContextSpec.builder().memory(List.of("mem line")).build())
                 .scope(McpToolScope.EMPTY)
-                .skills(List.of())
-                .tasks(List.of("do the thing"))
+                .skills(List.of(new SkillResume("demo", "Demo skill", "/skills/demo/SKILL.md")))
                 .build();
         Execution execution = execution(List.of(context), List.of("mem line"));
 
         var otherTokens = auditor(failing).analysis(execution).otherTokens();
 
-        assertEquals(AuditStatus.FAILED, otherTokens.dynamicContextSections().get(1).getStatus());
+        assertEquals(AuditStatus.FAILED, otherTokens.dynamicContextSections().get(0).getStatus());
         assertEquals(AuditStatus.SUCCESS, otherTokens.memoryTokens().getStatus());
         assertEquals(tokenizer.countText("mem line"), otherTokens.memoryTokens().getTokenMeta());
     }

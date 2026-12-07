@@ -14,6 +14,7 @@ import com.summit.core.tool.ToolExecutionContext;
 import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolRegistry;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -120,7 +121,7 @@ class ToolExecutionCancelTest {
                     .requests(List.of(new ToolCallRequest("call-1", "quick", 0, "{}")))
                     .executionId("exec-1")
                     .workspace(workspace())
-                    .allowedTools(List.of("quick"))
+                    .toolSpec(ToolSpec.builder().toolList(List.of("quick")).build())
                     .responseId("1234567890123456789")
                     .build();
 
@@ -136,7 +137,7 @@ class ToolExecutionCancelTest {
                 .requests(List.of(new ToolCallRequest("call-1", tool.name(), 0, "{}")))
                 .executionId("exec-1")
                 .workspace(workspace())
-                .allowedTools(List.of(tool.name()))
+                .toolSpec(ToolSpec.builder().toolList(List.of(tool.name())).build())
                 .responseId("1234567890123456789")
                 .signal(signal)
                 .build();

@@ -36,6 +36,7 @@ import com.summit.core.conversation.event.ContextEventPublisher;
 import com.summit.core.conversation.event.ContextListener;
 import com.summit.core.conversation.event.Event;
 import com.summit.core.runtime.AgentStreamListener;
+import com.summit.core.agent.ToolSpec;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -217,7 +218,7 @@ class EventMetadataPropagationTest {
                 .workspace(workspace())
                 .attributes(Map.of("private", "internal"))
                 .eventMetaData(metadata)
-                .allowedTools(List.of("test"))
+                .toolSpec(ToolSpec.builder().toolList(List.of("test")).build())
                 .responseId("1234567890123456789")
                 .build();
     }

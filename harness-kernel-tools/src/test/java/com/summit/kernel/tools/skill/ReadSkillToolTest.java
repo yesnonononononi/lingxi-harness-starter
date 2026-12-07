@@ -8,6 +8,7 @@ import com.summit.core.tool.*;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
 import com.summit.runtime.tool.DefaultToolInterceptor;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -124,7 +125,7 @@ class ReadSkillToolTest {
                 .executionId("test")
                 .attributes(Map.of())
                 .eventMetaData(Map.of())
-                .allowedTools(allowed)
+                .toolSpec(ToolSpec.builder().toolList(allowed).build())
                 .responseId("1234567890123456789")
                 .skillConfig(new SkillConfig(root))
                 .build();

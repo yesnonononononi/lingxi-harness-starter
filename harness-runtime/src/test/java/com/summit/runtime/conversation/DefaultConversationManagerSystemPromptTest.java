@@ -48,18 +48,18 @@ class DefaultConversationManagerSystemPromptTest {
             DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
 
     @Test
-    void memoryIsRenderedOnceBeforeTheTaskAndBlankEntriesAreOmitted() {
+    void memoryIsRenderedOnceAndBlankEntriesAreOmitted() {
         var request = AgentRequest.builder().contextSpec(ContextSpec.builder()
                         .systemPrompt("role").memory(java.util.Arrays.asList("first memory", null, "  ", "second memory"))
-                        .build()).task(List.of("final task")).build();
+                        .build()).build();
 
         Rendered prompt = startConversation(request, sandbox(), McpToolScope.EMPTY);
 
         assertTrue(prompt.dynamic().contains("## Memory Prompt\nfirst memory\nsecond memory"),
                 "memory keeps its own line structure: " + prompt.dynamic());
         assertEquals(1, prompt.dynamic().split("## Memory Prompt", -1).length - 1);
-        assertTrue(prompt.dynamic().endsWith("## Task Manifest\nfinal task\n" + ContextDynamicAssembler.CLOSE_LABEL),
-                "the task manifest stays the last section of the dynamic block");
+        assertTrue(prompt.dynamic().endsWith("\n" + ContextDynamicAssembler.CLOSE_LABEL),
+                "the dynamic block closes right after the last section");
         assertFalse(prompt.system().contains("## Memory Prompt"),
                 "memory changes between rounds, so it must not sit in the cached system prompt");
     }
@@ -113,29 +113,7 @@ class DefaultConversationManagerSystemPromptTest {
     }
 
     @Test
-    @DisplayName("子代理请求（有 task）：任务清单排在动态上下文最后，紧邻用户回合")
-    void delegatedRequestEndsWithTheTaskManifest() {
-        Rendered prompt = startConversation(
-                AgentRequest.builder()
-                        .contextSpec(ContextSpec.builder()
-                                .context(List.of(UserMessageEntity.from("请只回复一个词：ok")))
-                                .systemPrompt("你是一名后端工程师。")
-                                .build())
-                        .task(List.of("请只回复一个词：ok"))
-                        .toolSpec(ToolSpec.builder().toolList(List.of("read_file")).build())
-                        .build(),
-                sandbox(),
-                McpToolScope.EMPTY);
-
-        print(prompt);
-
-        assertTrue(prompt.dynamic().endsWith("## Task Manifest\n请只回复一个词：ok\n" + ContextDynamicAssembler.CLOSE_LABEL),
-                "任务清单必须是动态上下文的最后一段：它离用户回合最近，注意力权重最高");
-        assertFalse(prompt.dynamic().contains("## MCP Tools"), "没有远端工具就不该出现空段落");
-    }
-
-    @Test
-    @DisplayName("裸模型请求：没有角色提示词也没有 task 时不留空标题")
+    @DisplayName("裸模型请求：没有角色提示词也没有动态段落时不留空标题")
     void bareRequestKeepsNoEmptySections() {
         Rendered prompt = startConversation(
                 AgentRequest.builder().contextSpec(ContextSpec.builder().context(List.of(UserMessageEntity.from("hi"))).build())

@@ -58,7 +58,7 @@ class CallMcpToolExecutorTest {
                 .id("call-2")
                 .executionId("execution-1")
                 .args("{\"name\":\"read_file\",\"arguments\":{}}")
-                .accessScope(new ToolAccessScope(readOnlySpec, McpToolScope.EMPTY, null, false))
+                .accessScope(new ToolAccessScope(readOnlySpec, McpToolScope.EMPTY, null))
                 .build();
 
         ToolExecuteResult result = executor.execute(execution);
@@ -129,7 +129,7 @@ class CallMcpToolExecutorTest {
                 .id("call-1")
                 .executionId("execution-1")
                 .args(args)
-                .accessScope(new ToolAccessScope(null, scope, null, false))
+                .accessScope(new ToolAccessScope(null, scope, null))
                 .build();
     }
 

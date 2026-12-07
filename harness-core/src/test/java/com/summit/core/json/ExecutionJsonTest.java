@@ -49,10 +49,27 @@ class ExecutionJsonTest {
                 () -> mapper.readValue("{\"unexpectedField\":true}", Execution.class));
     }
 
+    /**
+     * Removed request fields still sit in stored snapshots; the mapper runs with unknown-property
+     * detection on, so without an explicit ignore a resume would fail on history it wrote itself.
+     */
+    @Test
+    void ignoresRetiredRequestFieldsInLegacySnapshots() throws Exception {
+        Execution restored = mapper.readValue(
+                "{\"id\":\"legacy\",\"agentRequest\":{\"executionId\":\"e-1\",\"task\":[\"delegated work\"],"
+                        + "\"runtimeParameters\":{\"allowOutsideWorkspace\":true,\"attributes\":{\"a\":1}}}}",
+                Execution.class);
+
+        assertEquals("e-1", restored.getAgentRequest().getExecutionId());
+        assertEquals(Map.of("a", 1), restored.getAgentRequest().runtimeParametersOrDefault().getAttributes());
+        String written = mapper.writeValueAsString(restored);
+        assertFalse(written.contains("task"), "the retired field is not written back: " + written);
+        assertFalse(written.contains("allowOutsideWorkspace"), "the retired flag is not written back: " + written);
+    }
+
     /** Retired per-call fields survive in stored snapshots and must restore without failure. */
     @Test
-    void ignoresRetiredIntentionInLegacyToolCalls() throws Exception {
-        Execution restored = mapper.readValue(
+    void ignoresRetiredIntentionInLegacyToolCalls() throws Exception {        Execution restored = mapper.readValue(
                 "{\"id\":\"legacy\",\"agentRequest\":{},\"aiMessage\":{\"type\":\"AI\",\"text\":\"answer\",\"toolCalls\":"
                         + "[{\"id\":\"c1\",\"name\":\"search\",\"arguments\":\"{}\",\"intention\":\"lookup\"}]}}",
                 Execution.class);
@@ -101,10 +118,10 @@ class ExecutionJsonTest {
                                 .context(messages)
                                 .systemPrompt("system")
                                 .build())
-                        .executionId("exec-1").task(Collections.singletonList("task"))
+                        .executionId("exec-1")
                         .toolSpec(ToolSpec.builder().toolList(List.of("search")).build())
                         .workspaceSpec(new BasicWorkspaceSpec("local", "/tmp/work", "tenant", Map.of("x", "y")))
-                        .runtimeParameters(AgentRuntimeParameters.builder().allowOutsideWorkspace(true)
+                        .runtimeParameters(AgentRuntimeParameters.builder()
                                 .attributes(Map.of("attempt", 2, "labels", List.of("a", "b"))).build())
                         .modelConfigSpec(SensitiveDataSpec.builder().id(2113133924577333249L).version(7).build())
                         .mcpConfigSpec(SensitiveDataSpec.builder().id(99L).version(3).build())

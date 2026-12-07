@@ -27,7 +27,6 @@ class ContextDynamicAssemblerSectionsTest {
     private static final String MCP_TITLE = "\n\n## MCP Tools\n";
     private static final String SKILL_TITLE = "\n\n## Skill Prompt\n";
     private static final String MEMORY_TITLE = "\n\n## Memory Prompt\n";
-    private static final String TASK_TITLE = "\n\n## Task Manifest\n";
 
     private static final String MCP_BODY = """
             Remote tools are hosted by MCP servers; the counts below are how many each one contributed.
@@ -60,7 +59,6 @@ class ContextDynamicAssemblerSectionsTest {
                 + MCP_TITLE + MCP_SECTION_BODY
                 + SKILL_TITLE + SKILL_BODY
                 + MEMORY_TITLE + "mem line"
-                + TASK_TITLE + "do the thing"
                 + "\n" + ContextDynamicAssembler.CLOSE_LABEL;
 
         assertEquals(expected, message.text(), "the cached prefix must not move");
@@ -72,13 +70,12 @@ class ContextDynamicAssemblerSectionsTest {
 
         List<ContextSectionMark> marks = message.contextSections();
         assertEquals(List.of(ContextSectionKind.MCP, ContextSectionKind.SKILL,
-                        ContextSectionKind.MEMORY, ContextSectionKind.TASK),
+                        ContextSectionKind.MEMORY),
                 marks.stream().map(ContextSectionMark::kind).toList());
 
         assertEquals(MCP_SECTION_BODY, bodyOf(message, marks.get(0)));
         assertEquals(SKILL_BODY, bodyOf(message, marks.get(1)));
         assertEquals("mem line", bodyOf(message, marks.get(2)));
-        assertEquals("do the thing", bodyOf(message, marks.get(3)));
     }
 
     @Test
@@ -100,7 +97,6 @@ class ContextDynamicAssemblerSectionsTest {
                 .contextSpec(ContextSpec.builder().memory(List.of("only memory")).build())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(List.of())
                 .build();
 
         assertNotNull(message);
@@ -117,7 +113,6 @@ class ContextDynamicAssemblerSectionsTest {
                 .contextSpec(ContextSpec.builder().memory(List.of()).build())
                 .scope(McpToolScope.EMPTY)
                 .skills(List.of())
-                .tasks(List.of())
                 .build());
     }
 
@@ -160,7 +155,6 @@ class ContextDynamicAssemblerSectionsTest {
                     .contextSpec(ContextSpec.builder().memory(List.of("mem line")).build())
                     .scope(scope)
                     .skills(List.of(new SkillResume("demo", "Demo skill", "/skills/demo/SKILL.md")))
-                    .tasks(List.of("do the thing"))
                     .build();
         }
         assertNotNull(message);

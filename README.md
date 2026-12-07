@@ -67,7 +67,7 @@ Execution execution = agent.execute(AgentRequest.builder()
 
 - History for each new request comes from `AgentRequest.contextSpec.context`; the framework does not query history automatically by conversation ID.
 - Callers and persisted request JSON using the former top-level `messages` / `systemPrompt` fields must move them into `contextSpec.context` / `contextSpec.systemPrompt` before reuse.
-- `contextSpec.systemPrompt` is provided by the application; the framework separately assembles workspace, task, MCP, and Skills information.
+- `contextSpec.systemPrompt` is provided by the application; the framework separately assembles workspace, MCP, and Skills information.
 - `contextSpec.memory` supplies optional memory bodies rendered in the system prompt. Null and blank entries are omitted. In token audits, `otherTokens.memoryTokens` estimates the joined memory body (without the section heading or message framing); `attachmentTokens` estimates retained non-text user content. These are attribution details already covered by the corresponding system/user context estimates and must not be added to them. An unsupported attachment estimate reports `FAILED` without discarding the other audit fields.
 - A request may set `modelConfig` to override the entire model configuration, or set `modelProvider` to switch the provider used by the application configuration. When both are set, `modelConfig` wins; no per-field merge is performed.
 - `agent.createExecution(request)` creates a `CREATED` execution and saves it through the repository; `agent.execute(execution)` runs an existing object. Resuming preserves the original execution identity.
@@ -102,7 +102,7 @@ A `CommandRequest` has one meaning for every option: a `null` shell means "the w
 
 For background execution, `WorkspaceCommands.startCommand(CommandRequest)` returns a `CommandHandler` on Local and Windows sandbox workspaces. Its bounded `outputSnapshot()` contains command text, `isDone()` observes completion, and repeated `await()` calls return the same collected result. Timeout and cleanup run independently of waiting callers. `stop()` returns a `StopResult` only after settlement and propagates cleanup failures. The Windows sandbox implements the same contract through `WindowsSandboxRunner`, which documents the restricted-token policy it applies.
 
-`allowOutsideWorkspace` defaults to `false` and is passed to tools with the request. Custom tools should use the workspace path resolution, `encloses` checks, and the bridge; when a tool uses host file APIs or starts processes directly, the framework does not automatically convert those operations into workspace operations.
+Whether a run may reach paths outside the workspace root is decided by `WorkspaceOptions.accessMode` alone. Custom tools should use the workspace path resolution, `encloses` checks, and the bridge; when a tool uses host file APIs or starts processes directly, the framework does not automatically convert those operations into workspace operations.
 
 ## Tool Registration and Permissions
 
@@ -136,7 +136,7 @@ Put the bean method in an application `@Configuration` class, then authorize the
 AgentRequest request = AgentRequest.builder()
         .contextSpec(ContextSpec.builder()
                 .context(List.of(UserMessageEntity.from("Tell me the current project directory"))).build())
-        .toolList(List.of("project_info"))
+        .toolSpec(ToolSpec.builder().toolList(List.of("project_info")).build())
         .build();
 ```
 

@@ -40,6 +40,7 @@ import java.util.Arrays;
 import com.summit.core.runtime.AgentStreamListener;
 import com.summit.core.conversation.event.AgentEventPublisher;
 import com.summit.core.conversation.event.ContextEventPublisher;
+import com.summit.core.agent.ToolSpec;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -228,7 +229,7 @@ class ResponseIdentityPropagationTest {
                 .workspace(workspace())
                 .attributes(Map.of())
                 .eventMetaData(METADATA)
-                .allowedTools(List.of("test"))
+                .toolSpec(ToolSpec.builder().toolList(List.of("test")).build())
                 .responseId(responseId)
                 .build();
     }

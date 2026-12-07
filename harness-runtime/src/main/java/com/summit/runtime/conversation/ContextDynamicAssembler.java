@@ -22,8 +22,8 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Renders everything that changes from round to round — MCP résumés, skills, memory and the task
- * manifest — as one user message.
+ * Renders everything that changes from round to round — MCP résumés, skills and memory — as one
+ * user message.
  *
  * <p>These sections used to live in the leading system message. They change far more often than the
  * system prompt does, so keeping them there invalidated the prompt cache (system prompt + tool
@@ -77,7 +77,6 @@ public class ContextDynamicAssembler {
     private static final String PERMISSION_TITLE = "\n\n## Workspace Permission\n";
     private static final String ENVIRONMENT_TITLE = "\n\n## Workspace Environment\n";
     private static final String FORBIDDEN_TOOLS_TITLE = "\n\n## Forbidden Tools\n";
-    private static final String TASK_TITLE = "\n\n## Task Manifest\n";
 
 
     private static final int MAX_DESC_LENGTH = 300;
@@ -96,9 +95,8 @@ public class ContextDynamicAssembler {
     public static @Nullable UserMessageEntity assemble(ContextSpec contextSpec, McpToolScope scope,
                                                        List<SkillResume> skills,
                                                        @Nullable WorkspaceOptions workspaceOptions,
-                                                       @Nullable ToolSpec toolSpec,
-                                                       List<String> tasks) {
-        return assembleSections(renderSections(contextSpec, scope, skills, workspaceOptions, toolSpec, tasks));
+                                                       @Nullable ToolSpec toolSpec) {
+        return assembleSections(renderSections(contextSpec, scope, skills, workspaceOptions, toolSpec));
     }
 
     /** Renders each non-empty dynamic category into its section body, keyed by {@link ContextSectionKind}. */
@@ -106,8 +104,7 @@ public class ContextDynamicAssembler {
     public static Map<ContextSectionKind, String> renderSections(ContextSpec contextSpec, McpToolScope scope,
                                                                  List<SkillResume> skills,
                                                                  @Nullable WorkspaceOptions workspaceOptions,
-                                                                 @Nullable ToolSpec toolSpec,
-                                                                 List<String> tasks) {
+                                                                 @Nullable ToolSpec toolSpec) {
         Map<ContextSectionKind, String> sections = new EnumMap<>(ContextSectionKind.class);
         putIfPresent(sections, ContextSectionKind.MCP, withMcpToolPrompt(scope));
         putIfPresent(sections, ContextSectionKind.SKILL, withSkillPrompt(skills));
@@ -115,7 +112,6 @@ public class ContextDynamicAssembler {
         putIfPresent(sections, ContextSectionKind.PERMISSION, withPermissionPrompt(workspaceOptions));
         putIfPresent(sections, ContextSectionKind.ENVIRONMENT, withEnvironmentPrompt(workspaceOptions));
         putIfPresent(sections, ContextSectionKind.FORBIDDEN_TOOLS, withForbiddenToolsPrompt(toolSpec));
-        putIfPresent(sections, ContextSectionKind.TASK, withTaskPrompt(tasks));
         return sections;
     }
 
@@ -185,7 +181,6 @@ public class ContextDynamicAssembler {
             case PERMISSION -> PERMISSION_TITLE;
             case ENVIRONMENT -> ENVIRONMENT_TITLE;
             case FORBIDDEN_TOOLS -> FORBIDDEN_TOOLS_TITLE;
-            case TASK -> TASK_TITLE;
         };
     }
 
@@ -268,20 +263,6 @@ public class ContextDynamicAssembler {
         return stringBuilder.toString();
     }
 
-    private static String withTaskPrompt(List<String> task) {
-        if (task == null || task.isEmpty()) {
-            return null;
-        }
-        List<String> lines = task.stream()
-                .filter(Objects::nonNull)
-                .map(String::strip)
-                .filter(line -> !line.isEmpty())
-                .toList();
-        if (lines.isEmpty()) {
-            return null;
-        }
-        return String.join("\n", lines);
-    }
 
 
     /**

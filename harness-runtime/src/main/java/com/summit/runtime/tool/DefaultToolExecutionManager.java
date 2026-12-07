@@ -194,10 +194,10 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         }
         ToolRegistry registry = toolExecutionContext.toolRegistry();
         ToolDefinition<?> gateway = registry.getTool(McpToolGateway.NAME);
-        if (gateway == null || !toolExecutionContext.allowToolExecution(gateway, command.effectiveToolSpec())) {
+        if (gateway == null || !toolExecutionContext.allowToolExecution(gateway, command.requireToolSpec())) {
             return command;
         }
-        ToolSpec spec = command.effectiveToolSpec();
+        ToolSpec spec = command.requireToolSpec();
         return command.withRequests(requests.stream()
                 .map(request -> McpToolGateway.unwrap(request, command.mcpToolScope(), registry, spec))
                 .toList());
@@ -213,7 +213,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
      * changing the declarations the prefix cache is built from.
      */
     private boolean admissible(ToolDefinition<?> tool, ToolExecuteCommand command) {
-        ToolSpec spec = command.effectiveToolSpec();
+        ToolSpec spec = command.requireToolSpec();
         if (tool.forbiddenBy(spec)) {
             return false;
         }
@@ -267,7 +267,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         Workspace workspace = command.workspace();
         if (workspace == null && tool.executor().requiresWorkspace()) {
             throw new IllegalStateException(
-                    "No workspace provided for tool '" + request.name() + "': AgentRequest.workspace is required");
+                    "No workspace provided for tool '" + request.name() + "': AgentRequest.workspaceSpec is required");
         }
         return ToolExecution.builder()
                 .id(request.id())
@@ -282,8 +282,8 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 .signal(command.signal())
                 .attributes(command.attributes())
                 .eventMetaData(command.eventMetaData())
-                .accessScope(new ToolAccessScope(command.effectiveToolSpec(), command.mcpToolScope(),
-                        command.workspaceOptions(), command.allowOutsideWorkspace()))
+                .accessScope(new ToolAccessScope(command.requireToolSpec(), command.mcpToolScope(),
+                        command.workspaceOptions()))
                 .build();
     }
 
