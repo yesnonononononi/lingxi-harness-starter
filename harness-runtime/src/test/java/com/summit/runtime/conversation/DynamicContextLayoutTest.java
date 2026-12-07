@@ -189,7 +189,6 @@ class DynamicContextLayoutTest {
         AgentRequest round1Request = AgentRequest.builder()
                 .contextSpec(ContextSpec.builder().memory(List.of("mem v1")).build())
                 .workspaceOptions(WorkspaceOptions.builder()
-                        .workDir("/repo-a")
                         .accessMode(WorkspaceAccessMode.READ_ONLY)
                         .environment(Map.of("ENV_A", "1", "API_TOKEN", "secret"))
                         .build())
@@ -208,11 +207,10 @@ class DynamicContextLayoutTest {
         assertSame(beforeUnchanged, execution.getMessages(),
                 "multi-turn with unchanged sections must not re-insert <context>");
 
-        // Now change only workDir, accessMode and clear task; memory and environment stay unchanged
+        // Now change only accessMode and clear task; memory and environment stay unchanged
         execution.setAgentRequest(AgentRequest.builder()
                 .contextSpec(ContextSpec.builder().memory(List.of("mem v1")).build())
                 .workspaceOptions(WorkspaceOptions.builder()
-                        .workDir("/repo-b")
                         .accessMode(WorkspaceAccessMode.READ_WRITE)
                         .environment(Map.of("ENV_A", "1", "API_TOKEN", "secret"))
                         .build())
@@ -222,9 +220,8 @@ class DynamicContextLayoutTest {
         UserMessageEntity delta = assertInstanceOf(UserMessageEntity.class,
                 execution.getMessages().get(execution.getMessages().size() - 2));
         assertTrue(delta.hasContextContract());
-        assertEquals(List.of(ContextSectionKind.WORK_DIR, ContextSectionKind.PERMISSION, ContextSectionKind.TASK),
+        assertEquals(List.of(ContextSectionKind.PERMISSION, ContextSectionKind.TASK),
                 delta.contextSections().stream().map(m -> m.kind()).toList());
-        assertTrue(delta.text().contains("## Working Directory\n/repo-b"));
         assertTrue(delta.text().contains("Access mode: READ_WRITE"));
         assertTrue(delta.text().contains("## Task Manifest\n(none)"));
         assertFalse(delta.text().contains("## Memory Prompt"));

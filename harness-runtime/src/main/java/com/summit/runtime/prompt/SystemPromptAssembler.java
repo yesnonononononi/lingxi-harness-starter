@@ -31,6 +31,11 @@ public class SystemPromptAssembler implements PromptAssembler {
      * another execution without inheriting the previous one's sections. Every append below targets
      * the instance being returned — writing to {@code this} and handing back a different, empty
      * object is how the execution-environment section silently disappeared from every prompt.</p>
+     *
+     * <p>The working directory is stated here because it is resolved once per execution and cannot
+     * move afterwards: a model that is not told where it runs resolves relative paths against
+     * whatever its tools happen to default to, and writes into someone else's repository. It is not
+     * re-rendered per round — nothing switches workspaces mid-execution.</p>
      */
     @Override
     public PromptAssembler startWithWorkspace(Workspace workspace) {
@@ -42,6 +47,7 @@ public class SystemPromptAssembler implements PromptAssembler {
         RuntimeEnvironment environment = workspace.runtimeEnvironment();
         started.stringBuilder.append("\n\n## Execution environment")
                 .append("\n- Commands run in the assigned workspace environment, not necessarily on the host machine.")
+                .append("\n- Workspace root: ").append(workspace.workDir())
                 .append("\n- Reported OS: ").append(text(environment == null ? null : environment.osType()))
                 .append("; shell: ").append(text(environment == null ? null : environment.shellType()))
                 .append("; charset: ").append(text(environment == null ? null : environment.charset())).append('.');

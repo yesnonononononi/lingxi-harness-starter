@@ -19,6 +19,7 @@ import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutor;
+import com.summit.core.workspace.WorkspaceOptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -96,6 +97,7 @@ class DefaultConversationManagerSystemPromptTest {
         assertEquals("""
                 ## Execution environment
                 - Commands run in the assigned workspace environment, not necessarily on the host machine.
+                - Workspace root: /workspace
                 - Reported OS: LINUX; shell: BASH; charset: UTF-8.
                 - This workspace is isolated; host tools and files are available only when explicitly exposed.
 
@@ -154,18 +156,26 @@ class DefaultConversationManagerSystemPromptTest {
 
     /**
      * The assembler used to append to one builder and return another, so the environment section
-     * never reached the model. It is the first thing a model needs to know, so it is pinned.
+     * never reached the model. It is the first thing a model needs to know, so it is pinned — and so
+     * is the workspace root: without it a model resolves relative paths against whatever its tools
+     * default to and writes into the wrong repository.
      */
     @Test
     @DisplayName("执行环境段必须真的出现在提示词里（此前 append 写到了被丢弃的实例上）")
     void executionEnvironmentIsActuallyPresent() {
         Rendered prompt = startConversation(
-                AgentRequest.builder().contextSpec(ContextSpec.builder().context(List.of(UserMessageEntity.from("hi"))).build()).build(),
+                AgentRequest.builder()
+                        .contextSpec(ContextSpec.builder().context(List.of(UserMessageEntity.from("hi"))).build())
+                        // 夹具必须带 workDir：否则「路径不许进动态上下文」的判据会因为 options 为空而空转
+                        .workspaceOptions(WorkspaceOptions.builder().workDir("/workspace").build())
+                        .build(),
                 sandbox(), McpToolScope.EMPTY);
 
         assertTrue(prompt.system().startsWith("## Execution environment"), "环境段是首段，且不带前导空行");
+        assertTrue(prompt.system().contains("- Workspace root: /workspace"), prompt.system());
         assertTrue(prompt.system().contains("- Reported OS: LINUX; shell: BASH; charset: UTF-8."));
-        assertFalse(prompt.system().contains("Working directory"), "易变的 workDir 已迁入动态上下文");
+        assertFalse(prompt.dynamic().contains("/workspace"),
+                "工作区路径每执行恒定，重复渲染进动态上下文只是白烧 token");
         assertFalse(prompt.system().contains("MCP_APIKEY"), "易变的环境变量已迁入动态上下文");
     }
 
