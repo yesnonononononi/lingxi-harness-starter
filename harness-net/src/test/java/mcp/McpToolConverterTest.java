@@ -49,7 +49,7 @@ class McpToolConverterTest {
             assertEquals("mcp_search", tool.id());
             assertEquals("Search things", tool.description());
             assertEquals(1_000, tool.maxOutput());
-            assertEquals(7L, tool.timeout(), "ceil(1500ms) + 5 grace seconds");
+            assertEquals(6_500L, tool.timeout(), "execution timeout plus 5 grace seconds");
             assertEquals(ConcurrentPolicy.SERIAL_MUTATION, tool.concurrentPolicy());
             assertInstanceOf(McpToolInvoker.class, tool.executor());
             assertTrue(tool.parametersJsonSchema().contains("\"q\""));

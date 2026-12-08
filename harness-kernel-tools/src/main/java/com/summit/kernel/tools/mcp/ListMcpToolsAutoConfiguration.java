@@ -55,8 +55,8 @@ public class ListMcpToolsAutoConfiguration {
                         }
                         """)
                 .maxOutput(4_000)
-                // A sub-second budget would be read as "no timeout", so one second is the floor.
-                .timeout(Math.max(properties.getTimeout().toSeconds(), 1L))
+                // A non-positive budget would be read as "no timeout", so one millisecond is the floor.
+                .timeout(Math.max(properties.getTimeout().toMillis(), 1L))
                 .build();
     }
 }

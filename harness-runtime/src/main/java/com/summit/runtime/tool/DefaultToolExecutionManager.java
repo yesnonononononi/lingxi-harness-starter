@@ -300,8 +300,8 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 .context(toolExecution)
                 .build();
 
-        long timeoutSeconds = toolDefinition.timeout();
-        if (timeoutSeconds <= 0) {
+        long timeoutMillis = toolDefinition.timeout();
+        if (timeoutMillis <= 0) {
             return invokeTool(toolDefinition, toolExecution, command, execute, request);
         }
         Future<ToolExecuteResult> future = toolExecutor.submit(() -> {
@@ -313,7 +313,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         });
 
         try {
-            return waitForOutcome(future, timeoutSeconds, command.signal());
+            return waitForOutcome(future, timeoutMillis, command.signal());
         }  catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
@@ -361,16 +361,16 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
      * killing a command for a pause would destroy work that cannot be resumed.</p>
      */
     private ToolExecuteResult waitForOutcome(Future<ToolExecuteResult> future,
-                                             long timeoutSeconds,
+                                             long timeoutMillis,
                                              ExecutionControlSignal signal
     ) throws ExecutionException, InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
         while (true) {
             long remaining = deadline - System.nanoTime();
             if (remaining <= 0) {
                 future.cancel(true);
-                log.warn("tool execution timed out after {}s", timeoutSeconds);
-                return statusError("tool execution timeout after " + timeoutSeconds + "s", ToolCallStatus.TIMED_OUT);
+                log.warn("tool execution timed out after {}ms", timeoutMillis);
+                return statusError("tool execution timeout after " + timeoutMillis + "ms", ToolCallStatus.TIMED_OUT);
             }
             try {
                 return future.get(Math.min(remaining, CANCEL_POLL_NANOS), TimeUnit.NANOSECONDS);

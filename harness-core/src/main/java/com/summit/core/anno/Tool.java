@@ -20,6 +20,7 @@ public @interface Tool {
     ObjectValue parameters() default @ObjectValue;
     String parametersJsonSchema() default "";
     int maxOutput() default 5000;
+    /** Execution budget in milliseconds; {@code 60_000L} is one minute. */
     long timeout() default 60_000L;
     ConcurrentPolicy concurrentPolicy() default ConcurrentPolicy.SERIAL;
 }

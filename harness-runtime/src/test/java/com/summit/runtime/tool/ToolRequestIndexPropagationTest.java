@@ -116,7 +116,7 @@ class ToolRequestIndexPropagationTest {
     void timedOutCallRetainsPositionOnItsTerminalEvent() {
         RecordingListener listener = new RecordingListener();
         CountDownLatch neverReleased = new CountDownLatch(1);
-        ToolDefinition<?> tool = tool(1L, execution -> {
+        ToolDefinition<?> tool = tool(1_000L, execution -> {
             await(neverReleased, 30);
             return ToolExecuteResult.success("late");
         });

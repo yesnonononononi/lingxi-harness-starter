@@ -14,7 +14,7 @@ import java.util.List;
 @Builder
 public record ToolDefinition<T extends ToolExecutor>(
         @NonNull Integer maxOutput,
-        @NonNull Long timeout,  //seconds
+        @NonNull Long timeout,  //milliseconds
         @NonNull T executor,
         @NonNull Serializable id,
         @NonNull String name,

@@ -87,7 +87,7 @@ public class ContextCompactToolAutoConfiguration {
                         }
                         """)
                 .maxOutput(500)
-                .timeout(30L)
+                .timeout(30_000L)
                 .build();
     }
 }

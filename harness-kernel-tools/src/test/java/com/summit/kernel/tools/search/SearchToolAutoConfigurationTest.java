@@ -42,7 +42,7 @@ class SearchToolAutoConfigurationTest {
     }
 
     @Test
-    @DisplayName("timeout 决定工具的超时秒数")
+    @DisplayName("timeout 决定工具的超时毫秒数")
     void timeoutReachesTheDefinition() {
         SearchToolProperties properties = new SearchToolProperties();
         properties.setTimeout(Duration.ofSeconds(3));
@@ -50,20 +50,19 @@ class SearchToolAutoConfigurationTest {
         ToolDefinition<SearchToolExecutor> definition = new SearchToolAutoConfiguration()
                 .searchToolDefinition(objectMapper, provider(registryOf(1)), properties);
 
-        assertEquals(3L, definition.timeout());
+        assertEquals(3_000L, definition.timeout());
     }
 
     @Test
-    @DisplayName("亚秒超时收敛到 1 秒，而不是被当成「不超时」")
-    void subSecondTimeoutDoesNotBecomeNoTimeout() {
+    @DisplayName("亚秒超时保留原值，而不是被凑整成 1 秒")
+    void subSecondTimeoutRetainsItsOwnValue() {
         SearchToolProperties properties = new SearchToolProperties();
         properties.setTimeout(Duration.ofMillis(200));
 
         ToolDefinition<SearchToolExecutor> definition = new SearchToolAutoConfiguration()
                 .searchToolDefinition(objectMapper, provider(registryOf(1)), properties);
 
-        // 工具运行时把 timeout <= 0 读作「不设超时」，与「200 毫秒」的意图正好相反。
-        assertEquals(1L, definition.timeout());
+        assertEquals(200L, definition.timeout());
     }
 
     @Test
@@ -75,7 +74,7 @@ class SearchToolAutoConfigurationTest {
                 .searchToolDefinition(objectMapper, provider(registryOf(40)), properties);
 
         assertEquals(30, properties.getMaxMatches());
-        assertEquals(10L, definition.timeout());
+        assertEquals(10_000L, definition.timeout());
         assertEquals(ConcurrentPolicy.READ_ONLY, definition.concurrentPolicy());
         assertEquals(SearchToolExecutor.NAME, definition.name());
     }

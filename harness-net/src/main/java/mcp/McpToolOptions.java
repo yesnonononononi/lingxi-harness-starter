@@ -10,28 +10,27 @@ import com.summit.core.tool.ConcurrentPolicy;
  * {@code mcp_} plus the server's own tool name, while an application may embed its server name to
  * keep tools of different servers apart. Everything else is derived from the server configuration
  * here, once, so that neither caller can drift: the output limit comes from
- * {@link McpConfig.MCP#maxOutput()}, and the runtime timeout is the execution timeout rounded up to
- * whole seconds plus a grace period, which lets a slow server report its own error before the local
- * guard fires.</p>
+ * {@link McpConfig.MCP#maxOutput()}, and the runtime timeout is the execution timeout plus a grace
+ * period, which lets a slow server report its own error before the local guard fires.</p>
  *
  * <p>Every MCP tool mutates remote state that this process cannot see, so the concurrency policy is
  * {@link ConcurrentPolicy#SERIAL_MUTATION}: a batch never runs two MCP tools side by side.</p>
  *
  * @param maxOutput              output budget of one tool result, in characters
- * @param runtimeTimeoutSeconds  runtime timeout of one tool call, in seconds
+ * @param runtimeTimeoutMillis   runtime timeout of one tool call, in milliseconds
  * @param namePrefix             prefix of the published tool name; never null
  * @param concurrentPolicy       concurrency policy of the published tools; never null
  */
-public record McpToolOptions(int maxOutput, long runtimeTimeoutSeconds, String namePrefix,
+public record McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String namePrefix,
                              ConcurrentPolicy concurrentPolicy) {
 
     /** Slack added to the execution timeout so the server's own error wins the race. */
-    private static final long RUNTIME_TIMEOUT_GRACE_SECONDS = 5L;
+    private static final long RUNTIME_TIMEOUT_GRACE_MILLIS = 5_000L;
 
     /** Normalizes the prefix and the policy so no call site has to null-check them. */
     public McpToolOptions {
         namePrefix = namePrefix == null ? "" : namePrefix;
-        runtimeTimeoutSeconds = Math.max(1L, runtimeTimeoutSeconds);
+        runtimeTimeoutMillis = Math.max(1L, runtimeTimeoutMillis);
         concurrentPolicy = concurrentPolicy == null ? ConcurrentPolicy.SERIAL_MUTATION : concurrentPolicy;
     }
 
@@ -51,8 +50,7 @@ public record McpToolOptions(int maxOutput, long runtimeTimeoutSeconds, String n
             throw new IllegalArgumentException(
                     "MCP server '" + server.name() + "': execution timeout is missing");
         }
-        long runtimeTimeout = (long) Math.ceil(server.executionTimeout().toMillis() / 1000.0)
-                + RUNTIME_TIMEOUT_GRACE_SECONDS;
+        long runtimeTimeout = server.executionTimeout().toMillis() + RUNTIME_TIMEOUT_GRACE_MILLIS;
         return new McpToolOptions(server.maxOutput(), runtimeTimeout, namePrefix, ConcurrentPolicy.SERIAL_MUTATION);
     }
 }

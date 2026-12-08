@@ -67,9 +67,8 @@ public class SearchToolAutoConfiguration {
                         }
                         """)
                 .maxOutput(4_000)
-                // A sub-second budget would be read as "no timeout" by the tool runtime, so the
-                // smallest meaningful value is one second.
-                .timeout(Math.max(properties.getTimeout().toSeconds(), 1L))
+                // A non-positive budget would be read as "no timeout" by the tool runtime.
+                .timeout(Math.max(properties.getTimeout().toMillis(), 1L))
                 .build();
     }
 }

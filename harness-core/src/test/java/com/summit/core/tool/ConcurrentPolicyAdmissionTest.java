@@ -42,7 +42,7 @@ class ConcurrentPolicyAdmissionTest {
                 .id("id").name("tool").description("tool")
                 .parametersJsonSchema("{\"type\":\"object\",\"properties\":{}}")
                 .executor(execution -> ToolExecuteResult.success("ok"))
-                .maxOutput(100).timeout(2L).concurrentPolicy(policy)
+                .maxOutput(100).timeout(5_000L).concurrentPolicy(policy)
                 .build();
     }
 }

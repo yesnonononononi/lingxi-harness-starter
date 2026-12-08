@@ -50,7 +50,7 @@ class ToolWorkspaceAdmissionTest {
 
     private static ToolDefinition<?> definition(String name, ConcurrentPolicy policy) {
         return ToolDefinition.builder()
-                .id(name).name(name).maxOutput(1000).timeout(5L)
+                .id(name).name(name).maxOutput(1000).timeout(5_000L)
                 .concurrentPolicy(policy)
                 .executor(exec -> ToolExecuteResult.success("ok"))
                 .build();

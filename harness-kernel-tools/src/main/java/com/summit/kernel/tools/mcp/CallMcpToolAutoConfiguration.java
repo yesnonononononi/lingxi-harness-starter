@@ -61,8 +61,8 @@ public class CallMcpToolAutoConfiguration {
                         }
                         """)
                 .maxOutput(4_000)
-                // Only the error path is timed; a sub-second budget would be read as "no timeout".
-                .timeout(1L)
+                // Only the error path is timed; a non-positive budget would be read as "no timeout".
+                .timeout(1_000L)
                 .build();
     }
 }

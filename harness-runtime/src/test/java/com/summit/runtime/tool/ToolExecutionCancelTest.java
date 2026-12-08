@@ -50,7 +50,7 @@ class ToolExecutionCancelTest {
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
 
         ToolDefinition<?> tool = ToolDefinition.builder().id("slow").name("slow").maxOutput(100)
-                .timeout(60L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
                 .executor(execution -> {
                     started.countDown();
                     try {
@@ -90,7 +90,7 @@ class ToolExecutionCancelTest {
         AtomicBoolean invoked = new AtomicBoolean(false);
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
         ToolDefinition<?> tool = ToolDefinition.builder().id("slow").name("slow").maxOutput(100)
-                .timeout(60L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
                 .executor(execution -> {
                     invoked.set(true);
                     return ToolExecuteResult.success("ok");
@@ -112,7 +112,7 @@ class ToolExecutionCancelTest {
     void commandWithoutSignalStillRunsTimedTools() {
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
         ToolDefinition<?> tool = ToolDefinition.builder().id("quick").name("quick").maxOutput(100)
-                .timeout(5L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(5_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
                 .executor(execution -> ToolExecuteResult.success("done"))
                 .build();
 
