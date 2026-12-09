@@ -5,11 +5,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.anno.Tool;
 import com.summit.core.anno.type.ObjectValue;
 import com.summit.core.anno.type.OptionalBoolean;
+import com.summit.core.anno.type.StringValue;
 import com.summit.core.anno.type.ToolProperty;
 import com.summit.core.anno.type.Value;
 import com.summit.core.anno.type.ValueType;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -37,15 +40,19 @@ class AnnotationToolDefinitionFactoryTest {
     }
 
     @Test
-    void requiredNamesAreReadBackFromTheEmittedSchemaWhicheverWayItWasDeclared() {
+    void contractsAreDerivedFromTheEmittedSchemaWhicheverWayItWasDeclared() {
         ToolDefinition<TestExecutor> structured = factory.create(StructuredRequired.class.getAnnotation(Tool.class), new TestExecutor());
-        assertArrayEquals(new String[]{"path"}, structured.requiredArgs());
+        assertEquals(List.of("path must be one of [read, write] but was append"),
+                structured.argumentViolations("{\"path\":\"append\"}"),
+                "a structured enum declaration is enforced, not merely shown to the model");
 
         ToolDefinition<TestExecutor> raw = factory.create(RawSchema.class.getAnnotation(Tool.class), new TestExecutor());
-        assertArrayEquals(new String[]{"action", "paths"}, raw.requiredArgs());
+        assertEquals(List.of("action is required and must not be empty", "paths is required and must not be empty"),
+                raw.argumentViolations("{}"),
+                "a raw schema declaration is enforced by the same rule");
 
         ToolDefinition<TestExecutor> none = factory.create(DefaultSchema.class.getAnnotation(Tool.class), new TestExecutor());
-        assertNull(none.requiredArgs());
+        assertTrue(none.argumentContracts().isEmpty());
     }
 
     @Test
@@ -139,7 +146,8 @@ class AnnotationToolDefinitionFactoryTest {
     @Tool(id = "structured-required", name = "structured_required", description = "Structured required",
             executor = TestExecutor.class,
             parameters = @ObjectValue(required = "path",
-                    properties = @ToolProperty(key = "path", value = @Value(type = ValueType.STRING))))
+                    properties = @ToolProperty(key = "path", value = @Value(type = ValueType.STRING,
+                            stringValue = @StringValue(enums = {"read", "write"})))))
     static class StructuredRequired {
     }
 

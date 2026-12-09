@@ -50,13 +50,32 @@ either ignore is dropped.
 
 ### Added
 
-- Declared-required tool arguments are enforced before execution: a call that omits one, or supplies
-  it as `null`, an empty string or whitespace, is rejected with an error result naming the missing
-  arguments, without entering the executor, its interceptor chain or its timeout
-  (`ToolArgumentValidatorPolicy`). The names are read back from the emitted parameter schema, so a
-  tool declared through `parameters` and one declaring `required` in `parametersJsonSchema` are
-  validated alike. The judgement itself is `ToolDefinition.missingRequiredArgs(String)`, and it is a
-  policy rather than a tool interceptor because a `pre` hook cannot return a result.
+- Argument contracts declared by a tool's parameter schema are paid out before execution instead
+  of being advice the model may ignore. One `ToolArgumentContract` per declared argument carries
+  presence and non-blankness for a required argument, `enum`/`const` membership, and a collection's
+  `minItems`/`maxItems`/`uniqueItems`; `ToolArgumentContractPolicy` rejects a call that breaks one,
+  without entering the executor, its interceptor chain or its timeout, and the error result names
+  every violation so the model can correct the call. Contracts are derived from
+  `parametersJsonSchema` when the definition is built, so structured `parameters`, a raw schema
+  string and a remote MCP `inputSchema` are enforced alike — previously the required list was only
+  collected from the annotation, leaving every raw-schema and MCP tool unvalidated. Constraints the
+  framework does not enforce (patterns,
+  formats, numeric bounds, nested item schemas) stay the executor's business; half-enforcing a JSON
+  Schema would promise more than it keeps.
+- `ToolInterceptor.OUTERMOST` names the order whose `after` hook must observe the result every other
+  interceptor has finished with, which is what the default truncating interceptor always meant by
+  `Integer.MIN_VALUE`.
+
+### Changed
+
+- Interceptor ordering is documented once, on `RuntimeInterceptor.order()`, as a single ascending
+  sort used by both hooks: a smaller order is closer to the outside of the call, so `pre` runs in
+  that order and `after` in reverse. The previous javadoc claimed `-1000` was the lowest legal
+  value while the default tool interceptor already returned `Integer.MIN_VALUE`, so the contract
+  and the code disagreed.
+- `ToolDefinition.requiredArgs` (`String[]`) became `List<ToolArgumentContract> argumentContracts`,
+  and `missingRequiredArgs(String)` became `argumentViolations(String)`; a record no longer exposes a
+  mutable array, and validation now reads the same declaration the model was shown.
 
 ### Fixed
 

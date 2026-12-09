@@ -48,6 +48,6 @@ public class DefaultToolInterceptor implements ToolInterceptor {
 
     @Override
     public Integer order() {
-        return Integer.MIN_VALUE; // the highest priority
+        return OUTERMOST;
     }
 }

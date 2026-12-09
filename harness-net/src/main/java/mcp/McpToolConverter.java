@@ -69,11 +69,8 @@ public final class McpToolConverter {
      * @return the JSON schema of the tool's parameters, never null
      */
     public String resolveParametersJsonSchema(McpSchema.Tool tool) {
-        Map<String, Object> schema = tool.inputSchema() == null || tool.inputSchema().isEmpty()
-                ? EMPTY_SCHEMA
-                : tool.inputSchema();
         try {
-            return json.writeValueAsString(schema);
+            return json.writeValueAsString(inputSchema(tool));
         } catch (JsonProcessingException failure) {
             // A schema that cannot be rendered would silently publish an uncallable tool.
             log.warn("MCP tool {} parameters cannot be rendered as JSON ({})",
@@ -81,5 +78,15 @@ public final class McpToolConverter {
             throw new IllegalStateException(
                     "Failed to serialize the parameters of MCP tool '" + tool.name() + "'", failure);
         }
+    }
+
+    /**
+     * The schema the model is shown, before rendering. A tool that declares none still publishes an
+     * object schema, which is what the protocol and the argument contracts both read.
+     */
+    private Map<String, Object> inputSchema(McpSchema.Tool tool) {
+        return tool.inputSchema() == null || tool.inputSchema().isEmpty()
+                ? EMPTY_SCHEMA
+                : tool.inputSchema();
     }
 }

@@ -84,7 +84,7 @@ class ToolRegistrationAutoConfigurationTest {
         try (AnnotationConfigApplicationContext context = context()) {
             context.refresh();
 
-            assertEquals(List.of("toolArgumentValidatorPolicy", "workspaceAccessToolPolicy"),
+            assertEquals(List.of("toolArgumentContractPolicy", "workspaceAccessToolPolicy"),
                     context.getBeansOfType(ToolExecutionPolicy.class).keySet().stream().sorted().toList(),
                     "A policy missing here is enforced nowhere: the manager only runs the policies it is given");
         }

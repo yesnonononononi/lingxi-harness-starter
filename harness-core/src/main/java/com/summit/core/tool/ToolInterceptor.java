@@ -14,4 +14,10 @@ import com.summit.core.interceptor.RuntimeInterceptor;
  */
 public interface ToolInterceptor extends RuntimeInterceptor<ToolExecution> {
 
+    /**
+     * Order of an interceptor whose {@code after} must observe the result every other interceptor has
+     * finished with. {@code pre} therefore runs against the untouched argument context first, which
+     * is harmless for an interceptor that only transforms output.
+     */
+    int OUTERMOST = Integer.MIN_VALUE;
 }

@@ -21,11 +21,21 @@ public record ToolDefinition<T extends ToolExecutor>(
         @NonNull T executor,
         @NonNull Serializable id,
         @NonNull String name,
-        String[] requiredArgs,
+        List<ToolArgumentContract> argumentContracts,
         String description,
         String parametersJsonSchema,
         ConcurrentPolicy concurrentPolicy
 ) {
+
+    public ToolDefinition {
+        // Derived here rather than at every construction site: the contracts are exactly what the
+        // schema shows the model, so one entry point keeps structured parameters, raw schema strings
+        // and remote MCP schemas from drifting into three different enforcement levels. Callers
+        // normally leave the component null and let it be read back from the schema.
+        argumentContracts = argumentContracts == null || argumentContracts.isEmpty()
+                ? ToolArgumentContract.listFrom(LenientJsonReader.readTree(parametersJsonSchema))
+                : List.copyOf(argumentContracts);
+    }
 
     /** Only policies that explicitly declare concurrency may join a concurrent batch. */
     public boolean allowConcurrent(){
@@ -34,26 +44,30 @@ public record ToolDefinition<T extends ToolExecutor>(
     }
 
     /**
-     * Required parameters this call failed to supply. A key that is present but holds {@code null},
-     * an empty string or whitespace counts as missing: JSON Schema's {@code required} only guarantees
-     * the key exists, while a blank value is just as unusable to the executor.
+     * What a call broke against the schema's declared argument contracts, phrased for the model;
+     * empty when the tool declares none or the call complies.
+     *
+     * <p>The single place this question is answered — the execution layer asks here and nowhere
+     * else, so it enforces exactly what the model was shown. Arguments are read leniently because
+     * they are model output: a fenced or prose-wrapped object still counts as the object it is.</p>
      */
-    public List<String> missingRequiredArgs(String args) {
-        if (requiredArgs == null || requiredArgs.length == 0) {
+    public List<String> argumentViolations(String args) {
+        if (argumentContracts.isEmpty()) {
             return List.of();
         }
-        JsonNode root = LenientJsonReader.readFirstObject(args);
-        if (root == null || !root.isObject()) {
-            return List.of(requiredArgs);
+        JsonNode arguments = LenientJsonReader.readFirstObject(args);
+        if (arguments == null || !arguments.isObject()) {
+            // A tool that requires nothing can still be called with text its executor parses itself,
+            // so the object shape is only demanded where a required argument depends on it.
+            return argumentContracts.stream().anyMatch(ToolArgumentContract::required)
+                    ? List.of("arguments must be a JSON object")
+                    : List.of();
         }
-        List<String> missing = new ArrayList<>();
-        for (String name : requiredArgs) {
-            JsonNode value = root.get(name);
-            if (value == null || value.isNull() || (value.isValueNode() && value.asText().isBlank())) {
-                missing.add(name);
-            }
+        List<String> violations = new ArrayList<>();
+        for (ToolArgumentContract contract : argumentContracts) {
+            violations.addAll(contract.violationsIn(arguments));
         }
-        return missing;
+        return violations;
     }
 
 

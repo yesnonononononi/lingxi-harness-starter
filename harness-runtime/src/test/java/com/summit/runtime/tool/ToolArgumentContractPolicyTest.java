@@ -23,28 +23,41 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ToolArgumentValidatorPolicyTest {
+class ToolArgumentContractPolicyTest {
+
+    private static final String SCHEMA = """
+            {"type":"object","properties":{
+              "path":{"type":"string"},
+              "mode":{"type":"string","enum":["read","write"]},
+              "paths":{"type":"array","items":{"type":"string"},"minItems":1}
+            },"required":["path","mode"]}
+            """;
 
     @Test
-    void aCallOmittingARequiredArgumentIsRejectedWithoutEnteringTheInterceptorsOrTheExecutor() {
+    void aCallBreakingTheDeclaredContractIsRejectedWithoutEnteringTheInterceptorsOrTheExecutor() {
         AtomicBoolean executed = new AtomicBoolean(false);
         List<ToolCallStartEvent> starts = new ArrayList<>();
         List<ToolCallEndEvent> ends = new ArrayList<>();
 
-        List<ToolExecuteResult> results = manager(executed, starts, ends).execute(command("{}"));
+        List<ToolExecuteResult> results = manager(executed, starts, ends)
+                .execute(command("{\"mode\":\"append\",\"paths\":[]}"));
 
         assertFalse(results.getFirst().isSuccess());
         assertFalse(executed.get(), "a rejected call must never reach the executor");
         assertTrue(starts.isEmpty(), "a rejected call never enters the interceptor chain");
         assertEquals(ToolCallStatus.REJECTED, ends.getFirst().getResultStatus());
-        assertTrue(ends.getFirst().getOutput().contains("path"), ends.getFirst().getOutput());
+
+        String message = ends.getFirst().getOutput();
+        assertTrue(message.contains("path is required"), message);
+        assertTrue(message.contains("mode must be one of [read, write]"), message);
+        assertTrue(message.contains("paths must contain at least 1 item(s)"), message);
     }
 
     @Test
-    void satisfiedArgumentsRunAndLenientlyFormattedArgumentsCount() {
+    void aCallKeepingTheContractRunsAndLenientlyFormattedArgumentsCount() {
         AtomicBoolean executed = new AtomicBoolean(false);
         List<ToolExecuteResult> results = manager(executed, new ArrayList<>(), new ArrayList<>())
-                .execute(command("```json\n{\"path\": \"a.txt\"}\n```"));
+                .execute(command("```json\n{\"path\": 'a.txt', \"mode\": \"write\"}\n```"));
 
         assertTrue(results.getFirst().isSuccess(), results.getFirst().getToolOutput());
         assertTrue(executed.get());
@@ -64,7 +77,7 @@ class ToolArgumentValidatorPolicyTest {
                                                        List<ToolCallEndEvent> ends) {
         ToolDefinition<?> tool = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(1000).timeout(5L)
-                .requiredArgs(new String[]{"path"})
+                .parametersJsonSchema(SCHEMA)
                 .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
                 .executor(exec -> {
                     executed.set(true);
@@ -90,6 +103,6 @@ class ToolArgumentValidatorPolicyTest {
                         .runtimeEventPublisher(publisher)
                         .build(),
                 invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of(new ToolArgumentValidatorPolicy()));
+                List.of(new ToolArgumentContractPolicy()));
     }
 }
