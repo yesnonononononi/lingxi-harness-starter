@@ -1,6 +1,6 @@
 # LingXi Harness Agent
 
-An extensible execution framework for building Java AI agents. It provides model invocation, the agentic loop, tool execution, context management, MCP, Skills, workspace, runtime events, and execution control interfaces. Applications supply model configuration, tool permissions, approval rules, and persistence through requests and SPIs.
+An extensible execution framework for building Java AI agents. It provides model invocation, the agentic loop, tool execution, context management, MCP, Skills, workspace, runtime events, and execution control interfaces. Applications supply model configuration, tool permissions, approval rules, and persistence through requests.
 
 ## Table of Contents
 
@@ -13,7 +13,6 @@ An extensible execution framework for building Java AI agents. It provides model
 - [Runtime Events and Persistence](#runtime-events-and-persistence)
 - [MCP and Skills](#mcp-and-skills)
 - [Context Compaction](#context-compaction)
-- [SPI and Extension Contract Reference](#spi-and-extension-contract-reference)
 
 ## Quick Start
 
@@ -490,94 +489,5 @@ lingxi:
 The runtime boundary decides when to compact based on budget and compaction thresholds. `ContextCompacter` decides how to compact; `ContextAttachmentProvider` supplies business state that must be preserved; `Tokenizer` / `TokenEstimator` provide budget calculation and truncation.
 
 When the model proactively calls `compact_context`, that tool must be registered and authorized in the request allowlist. Only a dedicated round with a single successful compaction tool result replaces the context; mixed tool batches keep all ordinary results. The number of consecutive compaction rounds is limited by `max-consecutive-compactions` to prevent a compaction loop that cannot converge.
-
-## SPI and Extension Contract Reference
-
-The following lists all public interfaces based on the current source, distinguishing application extension points, low-level replacement contracts, and auxiliary data/callback interfaces. The list does not imply that every interface can be replaced automatically by "dropping in a bean". Spring injection rules are defined by the [autoconfigure source](harness-spring-boot-autoconfigure/src/main/java/com/summit/harness/springbootautoconfigure/config).
-
-### Common Business SPIs
-
-All packages are prefixed with `com.summit.core`:
-
-| Interface (package suffix) | Responsibility | How to plug in |
-| --- | --- | --- |
-| `tool.ToolExecutor` | Executes a single tool, declares workspace requirements | Put into a `ToolDefinition` bean |
-| `tool.ToolExecutionPolicy` | Tool admission, rejection, approval suspension | Multiple beans collected, ascending `order()` |
-| `tool.ToolInterceptor` | Pre/post processing and error observation around the executor | Multiple beans collected; keep the default output truncator |
-| `runtime.loop.LoopInterceptor` | Per-round business decisions and message injection | Multiple beans collected, ascending `order()` |
-| `runtime.RuntimeListener` | Output and lifecycle event consumption | Multiple beans collected |
-| `runtime.loop.ExecutionFailureObserver` | Compensation observation after runtime failure | Multiple beans collected; a single failure is only logged |
-| `runtime.loop.ExecutionRepository` | Snapshots, active registration, control signals, post-commit notification | Same-type bean replaces the in-memory implementation |
-| `conversation.api.ConversationTranscriptSink` | Display history of committed rounds | Optional bean; has response ID / metadata overloads |
-| `compact.ContextAttachmentProvider` | Business state text during compaction | Replace the bean named `contextAttachmentProvider` |
-| `skill.SkillLoader` | Loads Skills metadata | Same-type bean replacement |
-| `skill.SkillResolver` | Parses a single `SKILL.md` | Same-type bean replacement |
-| `mcp.ScopeMcpProvider` | Opens the request MCP scope | Same-type bean replacement |
-| `mcp.McpSession` | Tool discovery, connection ownership, and close | Provided by the provider |
-| `mcp.McpToolExecutor` | Marker contract for MCP tool execution | The MCP tool definition provides the executor |
-| `workspace.WorkspaceProvider` | identity, provision/open/reconcile/inspect/destroy/discover | Multiple beans registered, type must be unique |
-
-### Model, Context, and Execution Kernel SPIs
-
-All packages are prefixed with `com.summit.core`:
-
-| Interface (package suffix) | Responsibility and replacement boundary |
-| --- | --- |
-| `agent.Agent` | Top-level create/execute contract; the default implementation extends runtime's `ChatAgent` |
-| `runtime.RuntimeFactory` | Creates a runtime from model, workspace, and MCP scope; replaceable by a same-type bean |
-| `runtime.ExecutionRuntime` | Executes an execution; provided by the factory |
-| `runtime.loop.ExecutionControl` | cancel/suspend/resume, approval state transitions, failure commit; replaceable by a same-type bean |
-| `runtime.loop.ActiveExecutionRegistry` | Active execution signal registration, unregistration, and control; parent contract of the repository, not a standalone default storage bean |
-| `runtime.loop.RuntimeBoundaryChecker` | Budget boundary decisions before the model and after ordinary tool rounds; replaceable by a same-type bean |
-| `runtime.loop.LoopInterceptorProcessor` | Loop callback dispatch; replaceable by a same-type bean |
-| `runtime.loop.lifestyle.RuntimeLifeStyleManager` | Runtime lifecycle notification; replaceable by a same-type bean |
-| `tool.ToolExecutionManager` | Whole-batch tool scheduling, admission, and result events; replaceable by a same-type bean |
-| `interceptor.RuntimeInterceptor<T>` | Generic pre/after/onError/order contract; the default entry point is `ToolInterceptor` |
-| `interceptor.InterceptorProcessor<R>` | Method invocation and interceptor chain dispatch; the default injection is `InterceptorProcessor<ToolExecution>` |
-| `model.ModelProvider<T>` | Creates a model by name; collected into registries by chat/streaming generics |
-| `model.chat.ChatModelProvider` | Synchronous chat provider; register a custom name, or replace by default bean name |
-| `model.streaming.StreamingChatModelProvider` | Streaming chat provider; register a custom name, or replace by default bean name |
-| `model.compact.CompactContextModelProvider` | Compaction chat provider, extends `ChatModelProvider` |
-| `model.chat.ChatModel` | Synchronous model invocation; created by the provider |
-| `model.streaming.StreamingChatModel` | Streaming model invocation; created by the provider |
-| `model.ModelInvoker` | Invokes a specific model; selected by the request model factory |
-| `model.RequestModelInvokerFactory` | Request model resolution and invoker selection; replaceable by a same-type bean |
-| `conversation.ConversationManager` | Initialization, round appending, message injection, summary rebuild; replaceable by a same-type bean |
-| `prompt.PromptAssembler` | Assembles prompts in segments; optional bean or custom conversation manager; beware concurrency of mutable builder state |
-| `compact.ContextCompacter` | Blocking compaction; current auto-configuration injects the concrete `DefaultManualCompacter` / `DefaultModelCompacter`, so registering only this interface bean does not replace both |
-| `compact.Tokenizer` | Token counting and truncation; replaceable by a same-type bean |
-| `compact.TokenEstimator` | Low-level token estimation; replaceable by a same-type bean |
-| `workspace.WorkspaceResolver` | Stateless provider selection; replaceable by a same-type bean |
-| `workspace.WorkspaceProvider` | Resolves a specification; resource lifecycle remains owned by the provider |
-| `runtime.workspace.Workspace` | Environment, path boundaries, and bridge; returned by the provider |
-| `runtime.workspace.WorkspaceBridge` | File and command environment adaptation layer; returned by the workspace |
-
-### Streaming Callback and Auxiliary Data Contracts
-
-These interfaces are parts of models/messages/events, usually passed in by a provider or the runtime, and are not auto-discovered business policy beans:
-
-| Interface (under `com.summit.core`) | Purpose |
-| --- | --- |
-| `model.streaming.StreamingChatResponseHandler` | Text, thinking, tool argument fragments, final response, and error callbacks |
-| `model.streaming.StreamingModelResponseHandler` | Sub-contract dedicated to the runtime streaming handler |
-| `model.streaming.StreamingHandler` | Streaming transport cancel / cancelled state |
-| `workspace.WorkspaceSpec` | provider, directory, scope, configuration data; extended types must configure a JSON subtype |
-| `conversation.message.Message` | Message data contract |
-| `conversation.message.content.Content` | Text/image/audio/video/PDF content contract |
-| `conversation.event.TypedEvent` | Typed event |
-| `conversation.event.AgentEvent` | Common agent event identity and metadata |
-| `conversation.event.ToolCallEvent` | Tool event identity |
-| `conf.McpConfig.Conf` | transport configuration sealed interface; allowed types are defined by the framework |
-
-### Extension Contracts Outside core
-
-| Interface / extension class | Purpose and plug-in boundary |
-| --- | --- |
-| `com.summit.adapter.langchain4j.codec.MessageCodec<M,R>` | Converts between harness and LangChain4j messages/responses; for custom adapters, registering a standalone bean does not replace existing adapters |
-| `com.summit.adapter.langchain4j.codec.ToolCodec<T>` | Tool schema conversion; for custom adapters |
-| `com.summit.runtime.agent.ChatAgent` (abstract class) | Custom identity and workspace/model/MCP resolution hooks; when a bean of this type exists, the default agent stands down |
-| `com.summit.adapter.langchain4j.mcp.McpClientFactory` (class) | transport/client creation; replaceable by a same-type bean |
-
-There are also configurable concrete components — `ToolRegistry`, `ModelProviderRegistry`, `RuntimeEventPublisher`, `ContextUsageReporter`, `AgentConfig` / `ProgressiveSqueezePolicy`, and `ObjectMapper` — which are not SPI interfaces. When overriding default beans, pay attention to the difference between type conditions and name conditions: for example, `toolInterceptor`, `manualCompacter`, `modelCompacter`, `chatModelConfig`, and the model provider/registry have name-based wiring. Replacing a compactor must satisfy the current concrete type injection, or replace the runtime factory / boundary checker together.
 
 Source: [Core contracts](harness-core/src/main/java/com/summit/core), [Runtime implementation](harness-runtime/src/main/java/com/summit/runtime), [Spring auto-configuration](harness-spring-boot-autoconfigure/src/main/java/com/summit/harness/springbootautoconfigure/config), [LangChain4j Adapter](harness-adapter-langchain4j/src/main/java/com/summit/adapter/langchain4j).
