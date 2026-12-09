@@ -3,7 +3,7 @@ package com.summit.core.conversation.event;
 /**
  * Canonical discriminator of every agent runtime event.
  *
- * <p>Every event class exposes its own kind through {@link TypedEvent#type()}, so the transport
+ * <p>Every event class exposes its own kind through {@link Event#type()}, so the transport
  * layer (SSE / WebSocket / message queue) never has to hard-code type strings again:
  * {@code event.type().name()} can be used directly as the wire value.</p>
  *

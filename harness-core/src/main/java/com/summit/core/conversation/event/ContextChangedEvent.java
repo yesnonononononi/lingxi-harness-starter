@@ -24,7 +24,7 @@ import java.util.Set;
  * as an authoritative fact rather than a hint that something might still be rolled back.</p>
  *
  * <p>The payload does not identify the fact: two revisions can carry the same reasons, the same
- * changed kinds and the same live-block count. {@link #getContextRevision()} is the identity —
+ * changed kinds and the same live-block count. {@code getContextRevision()} is the identity —
  * anything else a consumer derives from the remaining fields only separates the facts by accident,
  * and stops separating them the moment a field is added or dropped.</p>
  */
