@@ -4,6 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <name>harness-kernel-tools</name>
+    <description>Built-in tools the agent can invoke during an execution.</description>
     <artifactId>harness-kernel-tools</artifactId>
     <parent>
         <groupId>io.github.yesnonononononi</groupId>

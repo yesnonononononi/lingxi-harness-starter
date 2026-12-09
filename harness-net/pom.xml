@@ -10,6 +10,8 @@
     </parent>
 
     <artifactId>harness-net</artifactId>
+    <name>harness-net</name>
+    <description>OpenAI and Anthropic API clients and MCP transport implementations.</description>
 
     <properties>
         <maven.compiler.source>21</maven.compiler.source>

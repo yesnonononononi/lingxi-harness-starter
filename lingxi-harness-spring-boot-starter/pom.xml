@@ -4,6 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <artifactId>lingxi-harness-spring-boot-starter</artifactId>
     <name>lingxi-harness-spring-boot-starter</name>
+    <description>Spring Boot starter that assembles the LingXi harness dependencies.</description>
     <parent>
         <groupId>io.github.yesnonononononi</groupId>
         <artifactId>lingXi-harness-agent</artifactId>

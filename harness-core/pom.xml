@@ -4,6 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <name>lingxi-harness-core</name>
+    <description>Core models, event contracts and shared abstractions used across the harness.</description>
     <parent>
         <groupId>io.github.yesnonononononi</groupId>
         <artifactId>lingXi-harness-agent</artifactId>

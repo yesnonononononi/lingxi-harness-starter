@@ -9,6 +9,7 @@
         <version>1.1.8</version>
     </parent>
     <name>lingxi-harness-runtime</name>
+    <description>Agent runtime services: execution loop, context assembly and conversation handling.</description>
     <dependencies>
         <dependency>
             <groupId>io.github.yesnonononononi</groupId>

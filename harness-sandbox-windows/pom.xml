@@ -9,6 +9,7 @@
     </parent>
     <artifactId>harness-sandbox-windows</artifactId>
     <name>LingXi Harness Windows Sandbox</name>
+    <description>Windows sandbox integration for isolated process execution.</description>
     <dependencies>
         <dependency>
             <groupId>io.github.yesnonononononi</groupId>
