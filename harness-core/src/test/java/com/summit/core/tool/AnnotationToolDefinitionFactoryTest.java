@@ -3,6 +3,9 @@ package com.summit.core.tool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.anno.Tool;
+import com.summit.core.anno.type.BooleanValue;
+import com.summit.core.anno.type.IntegerValue;
+import com.summit.core.anno.type.NumberValue;
 import com.summit.core.anno.type.ObjectValue;
 import com.summit.core.anno.type.OptionalBoolean;
 import com.summit.core.anno.type.StringValue;
@@ -52,7 +55,8 @@ class AnnotationToolDefinitionFactoryTest {
                 "a raw schema declaration is enforced by the same rule");
 
         ToolDefinition<TestExecutor> none = factory.create(DefaultSchema.class.getAnnotation(Tool.class), new TestExecutor());
-        assertTrue(none.argumentContracts().isEmpty());
+        assertTrue(none.argumentViolations("{\"anything\":1}").isEmpty(),
+                "a tool that declares nothing has nothing to enforce");
     }
 
     @Test
@@ -104,6 +108,23 @@ class AnnotationToolDefinitionFactoryTest {
         for (String name : new String[]{"props", "others", "type"}) {
             assertThrows(NoSuchMethodException.class, () -> Tool.class.getDeclaredMethod(name));
         }
+    }
+
+    /**
+     * The annotation surface keeps only constraints the framework can pay out. A keyword that would
+     * reach the model as an unkept promise must be declared as raw JSON instead, so these members
+     * are gone rather than merely documented as advisory.
+     */
+    @Test
+    void unenforceableAnnotationMembersAreAbsent() {
+        for (String name : new String[]{"pattern", "format", "defaultValue"}) {
+            assertThrows(NoSuchMethodException.class, () -> StringValue.class.getDeclaredMethod(name), name);
+        }
+        for (String name : new String[]{"exclusiveMinimum", "exclusiveMaximum", "multiple", "defaultValue"}) {
+            assertThrows(NoSuchMethodException.class, () -> IntegerValue.class.getDeclaredMethod(name), name);
+            assertThrows(NoSuchMethodException.class, () -> NumberValue.class.getDeclaredMethod(name), name);
+        }
+        assertThrows(NoSuchMethodException.class, () -> BooleanValue.class.getDeclaredMethod("defaultValue"));
     }
 
     @Test

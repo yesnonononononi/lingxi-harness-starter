@@ -38,6 +38,14 @@ constructed these types must be updated as listed.
 - **`ContextSpec` lost its 2-argument constructor**; use the builder. The previous
   `@JsonIgnoreProperties({"skills"})` was removed as well, so a *new* payload carrying an unknown
   `skills` key is rejected instead of silently dropped.
+- **The structured annotation surface lost every constraint the framework could not enforce.**
+  `@StringValue` dropped `pattern`, `format` and `defaultValue`; `@IntegerValue` and `@NumberValue`
+  dropped `exclusiveMinimum`, `exclusiveMaximum`, `multiple` and `defaultValue`; `@BooleanValue`
+  dropped `defaultValue`. Each of them was shown to the model as a constraint that nothing checked,
+  and a default in particular would have to rewrite the call, which a read-only admission gate does
+  not do. Declarations that used them must either state the rule in `@Value(description = ...)` for
+  the model, or move the whole schema to a raw `@Tool(parametersJsonSchema = ...)` and enforce it in
+  the executor. The remaining properties are all paid out before the executor runs.
 
 ### Compatibility with stored snapshots
 
@@ -51,17 +59,24 @@ either ignore is dropped.
 ### Added
 
 - Argument contracts declared by a tool's parameter schema are paid out before execution instead
-  of being advice the model may ignore. One `ToolArgumentContract` per declared argument carries
-  presence and non-blankness for a required argument, `enum`/`const` membership, and a collection's
-  `minItems`/`maxItems`/`uniqueItems`; `ToolArgumentContractPolicy` rejects a call that breaks one,
-  without entering the executor, its interceptor chain or its timeout, and the error result names
-  every violation so the model can correct the call. Contracts are derived from
+  of being advice the model may ignore. `ToolArgumentsContract` covers the call as a whole — an
+  undeclared argument name is rejected where the root declared `additionalProperties: false`, and
+  blank arguments read as an empty object — while one `ToolArgumentContract` per property covers its
+  declared `type`, presence and non-blankness when required, `enum`/`const` membership compared as
+  JSON values, `minLength`/`maxLength` counted in code points, `minimum`/`maximum`, and a collection's
+  `items.type`, `minItems`, `maxItems` and `uniqueItems`. An `integer` is decided by mathematical
+  value, so `1.0` passes and `1.5` does not. A type mismatch is reported alone rather than dragging
+  in the enum and bound errors it implies. `ToolArgumentContractPolicy` rejects a call that breaks
+  any of this, without entering the executor, its interceptor chain or its timeout, and the error
+  result names every violation so the model can correct the call. Contracts are derived from
   `parametersJsonSchema` when the definition is built, so structured `parameters`, a raw schema
   string and a remote MCP `inputSchema` are enforced alike — previously the required list was only
-  collected from the annotation, leaving every raw-schema and MCP tool unvalidated. Constraints the
-  framework does not enforce (patterns,
-  formats, numeric bounds, nested item schemas) stay the executor's business; half-enforcing a JSON
-  Schema would promise more than it keeps.
+  collected from the annotation, leaving every raw-schema and MCP tool unvalidated.
+- `ToolArgumentContract.ENFORCED_KEYWORDS` is the closed list of keywords the annotation surface may
+  emit, and `StructuredToolSchemaTest#everyEmittedKeywordIsEnforced` fails as soon as
+  `ToolParameterSchemaBuilder` emits one that is not on it. A new annotation property therefore
+  cannot reach a model as an unkept promise: it either gains a rule or it does not compile into the
+  schema.
 - `ToolInterceptor.OUTERMOST` names the order whose `after` hook must observe the result every other
   interceptor has finished with, which is what the default truncating interceptor always meant by
   `Integer.MIN_VALUE`.
@@ -73,9 +88,10 @@ either ignore is dropped.
   that order and `after` in reverse. The previous javadoc claimed `-1000` was the lowest legal
   value while the default tool interceptor already returned `Integer.MIN_VALUE`, so the contract
   and the code disagreed.
-- `ToolDefinition.requiredArgs` (`String[]`) became `List<ToolArgumentContract> argumentContracts`,
-  and `missingRequiredArgs(String)` became `argumentViolations(String)`; a record no longer exposes a
-  mutable array, and validation now reads the same declaration the model was shown.
+- `ToolDefinition.requiredArgs` (`String[]`) became `List<ToolArgumentContract> argumentContracts`
+  and then `ToolArgumentsContract argumentsContract`; `missingRequiredArgs(String)` became
+  `argumentViolations(String)`. A record no longer exposes a mutable array, the root-level keywords
+  have somewhere to live, and validation now reads the same declaration the model was shown.
 
 ### Fixed
 

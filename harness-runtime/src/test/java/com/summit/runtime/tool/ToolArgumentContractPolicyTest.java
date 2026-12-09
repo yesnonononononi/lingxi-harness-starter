@@ -33,6 +33,14 @@ class ToolArgumentContractPolicyTest {
             },"required":["path","mode"]}
             """;
 
+    /** The same contract with the root closed, so an undeclared name is a broken promise too. */
+    private static final String CLOSED_SCHEMA = """
+            {"type":"object","properties":{
+              "path":{"type":"string"},
+              "mode":{"type":"string","enum":["read","write"]}
+            },"required":["path","mode"],"additionalProperties":false}
+            """;
+
     @Test
     void aCallBreakingTheDeclaredContractIsRejectedWithoutEnteringTheInterceptorsOrTheExecutor() {
         AtomicBoolean executed = new AtomicBoolean(false);
@@ -63,6 +71,32 @@ class ToolArgumentContractPolicyTest {
         assertTrue(executed.get());
     }
 
+    @Test
+    void aWronglyTypedArgumentIsRejectedBeforeTheExecutor() {
+        AtomicBoolean executed = new AtomicBoolean(false);
+        List<ToolCallEndEvent> ends = new ArrayList<>();
+
+        manager(executed, new ArrayList<>(), ends)
+                .execute(command("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":\"a.txt\"}"));
+
+        assertFalse(executed.get(), "a rejected call must never reach the executor");
+        assertEquals(ToolCallStatus.REJECTED, ends.getFirst().getResultStatus());
+        assertTrue(ends.getFirst().getOutput().contains("paths must be of type array"), ends.getFirst().getOutput());
+    }
+
+    @Test
+    void anUndeclaredNameIsRejectedWhereTheRootClosedTheObject() {
+        AtomicBoolean executed = new AtomicBoolean(false);
+        List<ToolCallEndEvent> ends = new ArrayList<>();
+
+        manager(executed, new ArrayList<>(), ends, CLOSED_SCHEMA)
+                .execute(command("{\"path\":\"a.txt\",\"mode\":\"read\",\"extra\":1}"));
+
+        assertFalse(executed.get());
+        assertEquals(ToolCallStatus.REJECTED, ends.getFirst().getResultStatus());
+        assertTrue(ends.getFirst().getOutput().contains("undeclared names [extra]"), ends.getFirst().getOutput());
+    }
+
     private static ToolExecuteCommand command(String args) {
         return ToolExecuteCommand.builder()
                 .executionId("exec-1")
@@ -75,9 +109,16 @@ class ToolArgumentContractPolicyTest {
     private static DefaultToolExecutionManager manager(AtomicBoolean executed,
                                                        List<ToolCallStartEvent> starts,
                                                        List<ToolCallEndEvent> ends) {
+        return manager(executed, starts, ends, SCHEMA);
+    }
+
+    private static DefaultToolExecutionManager manager(AtomicBoolean executed,
+                                                       List<ToolCallStartEvent> starts,
+                                                       List<ToolCallEndEvent> ends,
+                                                       String schema) {
         ToolDefinition<?> tool = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(1000).timeout(5L)
-                .parametersJsonSchema(SCHEMA)
+                .parametersJsonSchema(schema)
                 .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
                 .executor(exec -> {
                     executed.set(true);

@@ -43,13 +43,26 @@ class ToolDefinitionArgumentContractTest {
     }
 
     @Test
-    void collectionBoundsAndUniquenessAreEnforced() {
+    void enumMembershipComparesJsonValuesRatherThanText() {
+        ToolDefinition<?> tool = definition("""
+                {"type":"object","properties":{"count":{"type":"integer","enum":[1,2]}}}
+                """);
+
+        assertTrue(tool.argumentViolations("{\"count\":1}").isEmpty());
+        assertTrue(tool.argumentViolations("{\"count\":1.0}").isEmpty());
+        assertEquals(List.of("count must be of type integer"), tool.argumentViolations("{\"count\":\"1\"}"));
+    }
+
+    @Test
+    void collectionBoundsUniquenessAndItemTypesAreEnforced() {
         ToolDefinition<?> tool = definition(SCHEMA);
 
         assertEquals(List.of("paths must contain at least 1 item(s)"),
                 tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":[]}"));
         assertEquals(List.of("paths must not repeat items"),
                 tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":[\"a\",\"a\"]}"));
+        assertEquals(List.of("paths[1] must be of type string"),
+                tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":[\"a\",1]}"));
         assertTrue(tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":[\"a\",\"b\"]}").isEmpty());
     }
 
@@ -58,6 +71,83 @@ class ToolDefinitionArgumentContractTest {
         ToolDefinition<?> tool = definition(SCHEMA);
 
         assertTrue(tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\"}").isEmpty());
+    }
+
+    @Test
+    void aValueOfTheWrongTypeIsReportedOnceWithoutSecondaryNoise() {
+        ToolDefinition<?> tool = definition(SCHEMA);
+
+        assertEquals(List.of("paths must be of type array"),
+                tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":\"a.txt\"}"));
+    }
+
+    @Test
+    void anIntegerIsDecidedByMathematicalValue() {
+        ToolDefinition<?> tool = definition("""
+                {"type":"object","properties":{"limit":{"type":"integer"}}}
+                """);
+
+        assertTrue(tool.argumentViolations("{\"limit\":3}").isEmpty());
+        assertTrue(tool.argumentViolations("{\"limit\":3.0}").isEmpty());
+        assertEquals(List.of("limit must be of type integer"), tool.argumentViolations("{\"limit\":3.5}"));
+        assertEquals(List.of("limit must be of type integer"), tool.argumentViolations("{\"limit\":\"3\"}"));
+        assertEquals(List.of("limit must be of type integer"), tool.argumentViolations("{\"limit\":true}"));
+    }
+
+    @Test
+    void lengthBoundsCountCodePointsAndJudgeAnEmptyString() {
+        ToolDefinition<?> tool = definition("""
+                {"type":"object","properties":{
+                  "note":{"type":"string","minLength":1,"maxLength":3}
+                }}
+                """);
+
+        assertEquals(List.of("note must be at least 1 character(s) long"), tool.argumentViolations("{\"note\":\"\"}"));
+        assertEquals(List.of("note must be at most 3 character(s) long"), tool.argumentViolations("{\"note\":\"abcd\"}"));
+        assertTrue(tool.argumentViolations("{\"note\":\"😀😀😀\"}").isEmpty(), "a surrogate pair is one character");
+        assertTrue(tool.argumentViolations("{}").isEmpty(), "an absent optional argument is not an empty string");
+    }
+
+    @Test
+    void numericBoundsAreClosedIntervals() {
+        ToolDefinition<?> tool = definition("""
+                {"type":"object","properties":{"ratio":{"type":"number","minimum":0,"maximum":1}}}
+                """);
+
+        assertTrue(tool.argumentViolations("{\"ratio\":0}").isEmpty());
+        assertTrue(tool.argumentViolations("{\"ratio\":1}").isEmpty());
+        assertEquals(List.of("ratio must be at least 0"), tool.argumentViolations("{\"ratio\":-0.1}"));
+        assertEquals(List.of("ratio must be at most 1"), tool.argumentViolations("{\"ratio\":1.1}"));
+    }
+
+    @Test
+    void aClosedObjectRejectsNamesTheSchemaNeverDeclared() {
+        ToolDefinition<?> tool = definition("""
+                {"type":"object","properties":{"path":{"type":"string"}},"additionalProperties":false}
+                """);
+
+        assertEquals(List.of("arguments must not carry undeclared names [extra]; this tool declares [path]"),
+                tool.argumentViolations("{\"path\":\"a.txt\",\"extra\":1}"));
+        assertTrue(tool.argumentViolations("{\"path\":\"a.txt\"}").isEmpty());
+    }
+
+    @Test
+    void anOpenObjectIgnoresNamesTheSchemaNeverDeclared() {
+        ToolDefinition<?> tool = definition("""
+                {"type":"object","properties":{"path":{"type":"string"}}}
+                """);
+
+        assertTrue(tool.argumentViolations("{\"path\":\"a.txt\",\"extra\":1}").isEmpty());
+    }
+
+    @Test
+    void aToolThatDeclaresNoPropertiesStillHonoursAClosedObject() {
+        ToolDefinition<?> tool = definition("{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}");
+
+        assertTrue(tool.argumentViolations("").isEmpty(), "no arguments at all is the same as an empty object");
+        assertTrue(tool.argumentViolations("{}").isEmpty());
+        assertEquals(List.of("arguments must not carry undeclared names [path]; this tool declares []"),
+                tool.argumentViolations("{\"path\":\"a.txt\"}"));
     }
 
     @Test

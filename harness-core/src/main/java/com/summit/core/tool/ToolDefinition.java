@@ -1,7 +1,6 @@
 package com.summit.core.tool;
 
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.summit.core.agent.ToolSpec;
 import com.summit.core.json.LenientJsonReader;
 import com.summit.core.workspace.WorkspaceAccessMode;
@@ -9,7 +8,6 @@ import lombok.Builder;
 import lombok.NonNull;
 
 import java.io.Serializable;
-import java.util.ArrayList;
 import java.util.List;
 
 
@@ -21,20 +19,20 @@ public record ToolDefinition<T extends ToolExecutor>(
         @NonNull T executor,
         @NonNull Serializable id,
         @NonNull String name,
-        List<ToolArgumentContract> argumentContracts,
+        ToolArgumentsContract argumentsContract,
         String description,
         String parametersJsonSchema,
         ConcurrentPolicy concurrentPolicy
 ) {
 
     public ToolDefinition {
-        // Derived here rather than at every construction site: the contracts are exactly what the
+        // Derived here rather than at every construction site: the contract is exactly what the
         // schema shows the model, so one entry point keeps structured parameters, raw schema strings
         // and remote MCP schemas from drifting into three different enforcement levels. Callers
         // normally leave the component null and let it be read back from the schema.
-        argumentContracts = argumentContracts == null || argumentContracts.isEmpty()
-                ? ToolArgumentContract.listFrom(LenientJsonReader.readTree(parametersJsonSchema))
-                : List.copyOf(argumentContracts);
+        argumentsContract = argumentsContract == null
+                ? ToolArgumentsContract.from(LenientJsonReader.readTree(parametersJsonSchema))
+                : argumentsContract;
     }
 
     /** Only policies that explicitly declare concurrency may join a concurrent batch. */
@@ -44,32 +42,16 @@ public record ToolDefinition<T extends ToolExecutor>(
     }
 
     /**
-     * What a call broke against the schema's declared argument contracts, phrased for the model;
-     * empty when the tool declares none or the call complies.
+     * What a call broke against the schema's declared argument contract, phrased for the model;
+     * empty when the call complies.
      *
      * <p>The single place this question is answered — the execution layer asks here and nowhere
      * else, so it enforces exactly what the model was shown. Arguments are read leniently because
      * they are model output: a fenced or prose-wrapped object still counts as the object it is.</p>
      */
     public List<String> argumentViolations(String args) {
-        if (argumentContracts.isEmpty()) {
-            return List.of();
-        }
-        JsonNode arguments = LenientJsonReader.readFirstObject(args);
-        if (arguments == null || !arguments.isObject()) {
-            // A tool that requires nothing can still be called with text its executor parses itself,
-            // so the object shape is only demanded where a required argument depends on it.
-            return argumentContracts.stream().anyMatch(ToolArgumentContract::required)
-                    ? List.of("arguments must be a JSON object")
-                    : List.of();
-        }
-        List<String> violations = new ArrayList<>();
-        for (ToolArgumentContract contract : argumentContracts) {
-            violations.addAll(contract.violationsIn(arguments));
-        }
-        return violations;
+        return argumentsContract.violationsIn(args);
     }
-
 
 
     public boolean readOnly(){

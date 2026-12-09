@@ -2,49 +2,93 @@ package com.summit.core.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * One argument contract declared by a tool's parameter schema.
  *
  * <p>A schema constraint is only ever shown to the model: nothing on the model's side enforces it,
  * and a model that ignores it produces a call that looks valid. Paying the declaration out is
- * therefore the execution layer's job, which is what this record describes. Enforced: presence and
- * non-blankness of a required argument, {@code enum}/{@code const} membership, and a collection's
- * {@code minItems}/{@code maxItems}/{@code uniqueItems}. Constraints a schema can also state —
- * patterns, formats, numeric bounds, nested item schemas — deliberately stay the executor's
- * business: promising them here would mean shipping half a JSON Schema validator.</p>
+ * therefore the execution layer's job, which is what this record describes. Every keyword the
+ * structured annotation surface can state is listed in {@link #ENFORCED_KEYWORDS} and answered
+ * here: the annotation DSL declares nothing this class does not check. A schema supplied as raw
+ * JSON may still carry keywords outside that set — those are the executor's business, and
+ * promising them here would mean shipping half a JSON Schema validator.</p>
  */
 public record ToolArgumentContract(
         String name,
         boolean required,
-        List<String> allowedValues,
-        CollectionBounds collection
+        String type,
+        List<JsonNode> allowedValues,
+        Bounds bounds
 ) {
+
+    /**
+     * The JSON Schema keywords whose declaration the framework pays out. Anything the structured
+     * annotation surface can emit must appear here — {@code ToolParameterSchemaBuilder} is gated by
+     * a test that fails as soon as it emits a keyword this set does not name.
+     *
+     * <p>{@code type} covers a property's own type, and {@code items.type} the type of every element
+     * of an array: the same keyword read one level down, and both checked here.</p>
+     */
+    public static final Set<String> ENFORCED_KEYWORDS = Set.of(
+            "type", "required", "additionalProperties",
+            "enum", "const",
+            "minLength", "maxLength",
+            "minimum", "maximum",
+            "items.type", "minItems", "maxItems", "uniqueItems");
 
     public ToolArgumentContract {
         allowedValues = allowedValues == null ? List.of() : List.copyOf(allowedValues);
     }
 
     /**
-     * Bounds a collection argument declares. {@code -1} means the schema set no bound, so only
-     * declared bounds are enforced and an absent {@code maxItems} never reads as a bound of its own.
+     * What one argument may contain. Every field reads as "not declared" when it is
+     * {@code -1}, {@code null} or an absent nested record, so an undeclared bound is never enforced
+     * as a bound of its own.
      */
-    public record CollectionBounds(int minItems, int maxItems, boolean uniqueItems) {
+    public record Bounds(
+            int minLength,
+            int maxLength,
+            BigDecimal minimum,
+            BigDecimal maximum,
+            CollectionBounds collection
+    ) {
+
+        /** What this property declares, or {@code null} when it declares no bound at all. */
+        private static Bounds declaredBy(JsonNode property) {
+            int minLength = property.path("minLength").asInt(-1);
+            int maxLength = property.path("maxLength").asInt(-1);
+            BigDecimal minimum = decimalOrNull(property.path("minimum"));
+            BigDecimal maximum = decimalOrNull(property.path("maximum"));
+            CollectionBounds collection = CollectionBounds.declaredBy(property);
+            return minLength < 0 && maxLength < 0 && minimum == null && maximum == null && collection == null
+                    ? null
+                    : new Bounds(minLength, maxLength, minimum, maximum, collection);
+        }
+    }
+
+    /**
+     * Bounds an array argument declares. {@code -1} means the schema set no bound, {@code null}
+     * item type means the schema names none, so only declared bounds are enforced.
+     */
+    public record CollectionBounds(String itemType, int minItems, int maxItems, boolean uniqueItems) {
 
         /** The bounds this property declares, or {@code null} when it declares none. */
         private static CollectionBounds declaredBy(JsonNode property) {
+            String itemType = textualOrNull(property.path("items").path("type"));
             int minItems = property.path("minItems").asInt(-1);
             int maxItems = property.path("maxItems").asInt(-1);
             boolean uniqueItems = property.path("uniqueItems").asBoolean(false);
-            return minItems < 0 && maxItems < 0 && !uniqueItems
+            return itemType == null && minItems < 0 && maxItems < 0 && !uniqueItems
                     ? null
-                    : new CollectionBounds(minItems, maxItems, uniqueItems);
+                    : new CollectionBounds(itemType, minItems, maxItems, uniqueItems);
         }
     }
 
@@ -65,14 +109,15 @@ public record ToolArgumentContract(
             contracts.add(new ToolArgumentContract(
                     property.getKey(),
                     requiredNames.contains(property.getKey()),
+                    textualOrNull(property.getValue().path("type")),
                     allowedValuesOf(property.getValue()),
-                    CollectionBounds.declaredBy(property.getValue())));
+                    Bounds.declaredBy(property.getValue())));
         }
         // A required name without a property declaration is still a promise the call must keep;
         // appending it after the declared properties keeps the reported order stable.
         for (String name : requiredNames) {
             if (!declared.contains(name)) {
-                contracts.add(new ToolArgumentContract(name, true, List.of(), null));
+                contracts.add(new ToolArgumentContract(name, true, null, List.of(), null));
             }
         }
         return contracts;
@@ -84,13 +129,49 @@ public record ToolArgumentContract(
      */
     public List<String> violationsIn(JsonNode arguments) {
         JsonNode value = arguments.get(name);
-        if (value == null || value.isNull() || (value.isValueNode() && value.asText().isBlank())) {
+        if (value == null || value.isNull()) {
             return required ? List.of(name + " is required and must not be empty") : List.of();
         }
-        List<String> violations = new ArrayList<>();
-        if (!allowedValues.isEmpty() && !allowedValues.contains(value.asText())) {
-            violations.add(name + " must be one of " + allowedValues + " but was " + value.asText());
+        if (required && value.isTextual() && value.asText().isBlank()) {
+            return List.of(name + " is required and must not be empty");
         }
+        if (type != null && !matchesType(value, type)) {
+            // One decisive message: a value of the wrong shape also breaks every enum, length and
+            // collection rule below, and listing those would bury the single thing to fix.
+            return List.of(name + " must be of type " + type);
+        }
+        List<String> violations = new ArrayList<>();
+        if (!allowedValues.isEmpty() && allowedValues.stream().noneMatch(allowed -> sameValue(allowed, value))) {
+            violations.add(name + " must be one of " + renderList(allowedValues) + " but was " + render(value));
+        }
+        if (bounds != null) {
+            addBoundViolations(violations, value);
+        }
+        return violations;
+    }
+
+    private void addBoundViolations(List<String> violations, JsonNode value) {
+        if (value.isTextual() && (bounds.minLength() >= 0 || bounds.maxLength() >= 0)) {
+            String text = value.asText();
+            // Code points, not chars: a surrogate pair is one character to the model and to the spec.
+            int length = text.codePointCount(0, text.length());
+            if (bounds.minLength() >= 0 && length < bounds.minLength()) {
+                violations.add(name + " must be at least " + bounds.minLength() + " character(s) long");
+            }
+            if (bounds.maxLength() >= 0 && length > bounds.maxLength()) {
+                violations.add(name + " must be at most " + bounds.maxLength() + " character(s) long");
+            }
+        }
+        if (value.isNumber()) {
+            BigDecimal number = value.decimalValue();
+            if (bounds.minimum() != null && number.compareTo(bounds.minimum()) < 0) {
+                violations.add(name + " must be at least " + bounds.minimum().toPlainString());
+            }
+            if (bounds.maximum() != null && number.compareTo(bounds.maximum()) > 0) {
+                violations.add(name + " must be at most " + bounds.maximum().toPlainString());
+            }
+        }
+        CollectionBounds collection = bounds.collection();
         if (collection != null && value.isArray()) {
             if (collection.minItems() >= 0 && value.size() < collection.minItems()) {
                 violations.add(name + " must contain at least " + collection.minItems() + " item(s)");
@@ -101,22 +182,80 @@ public record ToolArgumentContract(
             if (collection.uniqueItems() && hasRepeatedItems(value)) {
                 violations.add(name + " must not repeat items");
             }
+            if (collection.itemType() != null) {
+                for (int index = 0; index < value.size(); index++) {
+                    JsonNode item = value.get(index);
+                    if (!matchesType(item, collection.itemType())) {
+                        violations.add(name + "[" + index + "] must be of type " + collection.itemType());
+                    }
+                }
+            }
         }
-        return violations;
     }
 
-    /** {@code enum} values, or the single {@code const} value, as the text a call carries. */
-    private static List<String> allowedValuesOf(JsonNode property) {
-        Set<String> values = new LinkedHashSet<>();
+    /**
+     * Whether the value carries the declared JSON Schema type. An {@code integer} is decided by
+     * mathematical value, so {@code 1.0} passes and {@code 1.5} does not; a type this method does
+     * not recognize (a union, a blank string) is left to the executor rather than guessed at.
+     */
+    private static boolean matchesType(JsonNode value, String type) {
+        return switch (type) {
+            case "string" -> value.isTextual();
+            case "integer" -> value.isNumber() && value.decimalValue().stripTrailingZeros().scale() <= 0;
+            case "number" -> value.isNumber();
+            case "boolean" -> value.isBoolean();
+            case "array" -> value.isArray();
+            case "object" -> value.isObject();
+            default -> true;
+        };
+    }
+
+    /**
+     * Equality as JSON values, not as text: {@code "1"} never passes an {@code enum: [1]}, and
+     * {@code 1.0} passes an {@code enum: [1]} because the numbers are the same number.
+     */
+    private static boolean sameValue(JsonNode allowed, JsonNode value) {
+        if (allowed.isNumber() && value.isNumber()) {
+            return allowed.decimalValue().stripTrailingZeros()
+                    .compareTo(value.decimalValue().stripTrailingZeros()) == 0;
+        }
+        return allowed.equals(value);
+    }
+
+    /** {@code enum} values, or the single {@code const} value, in declaration order. */
+    private static List<JsonNode> allowedValuesOf(JsonNode property) {
+        List<JsonNode> values = new ArrayList<>();
+        Set<JsonNode> seen = new LinkedHashSet<>();
         JsonNode declared = property.path("enum");
         if (declared.isArray()) {
-            declared.forEach(value -> values.add(value.asText()));
+            declared.forEach(value -> {
+                if (seen.add(value)) {
+                    values.add(value);
+                }
+            });
         }
         JsonNode constant = property.path("const");
-        if (!constant.isMissingNode() && !constant.isNull()) {
-            values.add(constant.asText());
+        if (!constant.isMissingNode() && !constant.isNull() && seen.add(constant)) {
+            values.add(constant);
         }
-        return List.copyOf(values);
+        return values;
+    }
+
+    private static String renderList(List<JsonNode> values) {
+        return values.stream().map(ToolArgumentContract::render).toList().toString();
+    }
+
+    /** The value as the model wrote it: bare text stays bare, everything else keeps its JSON form. */
+    private static String render(JsonNode value) {
+        return value.isTextual() ? value.asText() : value.toString();
+    }
+
+    private static BigDecimal decimalOrNull(JsonNode number) {
+        return number.isNumber() ? number.decimalValue() : null;
+    }
+
+    private static String textualOrNull(JsonNode text) {
+        return text.isTextual() && !text.asText().isBlank() ? text.asText() : null;
     }
 
     private static Set<String> textValues(JsonNode array) {
