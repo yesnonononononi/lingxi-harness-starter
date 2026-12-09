@@ -12,6 +12,10 @@ import lombok.RequiredArgsConstructor;
 public class DefaultToolInterceptor implements ToolInterceptor {
     private final Tokenizer tokenizer;
 
+    /**
+     * Nothing to do before the call: this interceptor only bounds the output. Anything that has to
+     * refuse a call belongs to a {@link com.summit.core.tool.ToolExecutionPolicy}.
+     */
     @Override
     public void pre(InvocationContext<ToolExecution> invocationContext) {
     }
