@@ -53,7 +53,7 @@ class McpToolConverterTest {
             assertEquals(ConcurrentPolicy.SERIAL_MUTATION, tool.concurrentPolicy());
             assertInstanceOf(McpToolInvoker.class, tool.executor());
             assertTrue(tool.parametersJsonSchema().contains("\"q\""));
-            assertEquals(List.of("q is required and must not be empty"), tool.argumentViolations("{}"),
+            assertEquals(List.of("q is required"), tool.argumentViolations("{}"),
                     "a remote schema's required list is enforced by the framework, not only shown to the model");
         } finally {
             connection.close();
