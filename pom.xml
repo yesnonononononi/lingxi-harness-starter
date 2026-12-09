@@ -5,7 +5,7 @@
 
     <groupId>io.github.yesnonononononi</groupId>
     <artifactId>lingXi-harness-agent</artifactId>
-    <version>1.1.8-SNAPSHOT</version>
+    <version>1.1.8</version>
 
 
     <name>LingXi-harness-project</name>
@@ -45,7 +45,7 @@
 
     <properties>
         <java.version>21</java.version>
-        <lingxi-harness.version>1.1.8-SNAPSHOT</lingxi-harness.version>
+        <lingxi-harness.version>1.1.8</lingxi-harness.version>
         <lombok.version>1.18.46</lombok.version>
         <java-diff-utils.version>4.15</java-diff-utils.version>
         <commonmark-ext-yaml-front-matter.version>0.22.0</commonmark-ext-yaml-front-matter.version>
@@ -88,7 +88,7 @@
             <dependency>
                 <groupId>io.github.yesnonononononi</groupId>
                 <artifactId>harness-net</artifactId>
-                <version>1.1.8-SNAPSHOT</version>
+                <version>${lingxi-harness.version}</version>
             </dependency>
 
             <dependency>
