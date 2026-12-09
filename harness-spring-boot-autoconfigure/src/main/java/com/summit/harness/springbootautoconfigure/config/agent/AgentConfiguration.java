@@ -10,8 +10,11 @@ import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.ExecutionControl;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentImageWindowProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentToolFailureProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.agent.ChatAgent;
 import com.summit.runtime.agent.DefaultChatAgent;
@@ -24,7 +27,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 
 @AutoConfiguration
-@EnableConfigurationProperties({AgentChatProperties.class})
+@EnableConfigurationProperties({AgentChatProperties.class, AgentImageWindowProperties.class,
+        AgentToolFailureProperties.class})
 public class AgentConfiguration {
     @Bean
     @ConditionalOnMissingBean(ChatAgent.class)
@@ -33,6 +37,7 @@ public class AgentConfiguration {
             RequestModelInvokerFactory modelInvokerFactory,
             WorkspaceResolver workspaceResolver,
             @Qualifier("chatModelConfig") ModelConfig modelConfig,
+            @Qualifier("imageModelConfig") ObjectProvider<ModelConfig> imageModelConfig,
             ScopeMcpProvider scopeMcpProvider,
             ExecutionRepository executionRepository,
             ExecutionControl executionControl,
@@ -47,6 +52,7 @@ public class AgentConfiguration {
                 .mcpConfigSensitiveDataProvider(mcpConfigSensitiveDataProvider.getIfAvailable())
                 .modelConfigSensitiveDataProvider(modelConfigSensitiveDataProvider.getIfAvailable())
                 .modelConfig(modelConfig)
+                .imageModelConfig(imageModelConfig.getIfAvailable())
                 .scopeMcpProvider(scopeMcpProvider)
                 .modelInvokerFactory(modelInvokerFactory)
                 .build();
@@ -57,8 +63,10 @@ public class AgentConfiguration {
     public ExecutionControl executionControl(ObjectProvider<ChatAgent> agent,
                                              ExecutionRepository executionRepository,
                                              RuntimeEventPublisher runtimeEvents,
-                                             RuntimeLifeStyleManager runtimeLifeStyleManager) {
-        return new DefaultExecutionController(agent::getObject, executionRepository, runtimeEvents, runtimeLifeStyleManager);
+                                             RuntimeLifeStyleManager runtimeLifeStyleManager,
+                                             ObjectProvider<RuntimeTransactionalSupport> transactionalSupport) {
+        return new DefaultExecutionController(agent::getObject, executionRepository, runtimeEvents,
+                runtimeLifeStyleManager, transactionalSupport.getIfAvailable(RuntimeTransactionalSupport::direct));
     }
 
     /**
@@ -74,6 +82,8 @@ public class AgentConfiguration {
     @Bean
     @ConditionalOnMissingBean(AgentConfig.class)
     public AgentConfig agentConfig(AgentChatProperties agentProperties,
+                                   AgentImageWindowProperties imageWindow,
+                                   AgentToolFailureProperties toolFailure,
                                    ObjectProvider<AgentConfig.ProgressiveSqueezePolicy> squeezePolicy,
                                    ObjectProvider<AgentConfig.CompactionTuning> compactionTuning) {
         AgentConfig.CompactionTuning tuning = compactionTuning.getIfAvailable();
@@ -83,6 +93,8 @@ public class AgentConfiguration {
                 .maxIterations(agentProperties.getMaxIterations())
                 .maxConsecutiveCompactions(agentProperties.getMaxConsecutiveCompactions())
                 .maxSummaryAttempts(tuning == null ? null : tuning.maxSummaryAttempts())
+                .imageWindow(new AgentConfig.ImageWindow(imageWindow.maxImages(), imageWindow.retainImages()))
+                .toolFailurePolicy(toolFailure == null ? null : toolFailure.toPolicy())
                 .build();
     }
 }

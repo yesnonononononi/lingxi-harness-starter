@@ -19,11 +19,12 @@ public final class AnnotationToolDefinitionFactory {
 
     public <T extends ToolExecutor> ToolDefinition<T> create(Tool tool, T executor) {
         Objects.requireNonNull(tool, "tool annotation cannot be null");
+        JsonNode schema = buildSchema(tool);
         return ToolDefinition.<T>builder()
                 .id(tool.id()).name(tool.name()).description(tool.description())
                 .executor(executor).timeout(tool.timeout()).maxOutput(tool.maxOutput())
                 .concurrentPolicy(tool.concurrentPolicy())
-                .parametersJsonSchema(buildSchema(tool).toString())
+                .parametersJsonSchema(schema.toString())
                 .build();
     }
 

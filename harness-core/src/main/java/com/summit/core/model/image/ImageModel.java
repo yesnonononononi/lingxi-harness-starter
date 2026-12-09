@@ -3,6 +3,8 @@ package com.summit.core.model.image;
 import com.summit.core.agent.Image;
 import com.summit.core.conversation.api.ChatResponseEntity;
 
+import java.util.List;
+
 /**
  * Text to Image generator model.
  */
@@ -17,6 +19,15 @@ public interface ImageModel {
      * @return The generated image Response.
      */
     ChatResponseEntity generate(String prompt);
+
+    /** Generates images with per-call overrides. Older providers must not silently drop specifications. */
+    default ChatResponseEntity generate(String prompt, ImageGenerationOptions options) {
+        if (options == null || ImageGenerationOptions.EMPTY.equals(options)) return generate(prompt);
+        if (options.size() != null || options.quality() != null || options.background() != null || options.outputFormat() != null) {
+            throw new UnsupportedOperationException("Per-call image specifications are not supported");
+        }
+        return options.count() == 1 ? generate(prompt) : generate(prompt, options.count());
+    }
 
     /**
      * Given a prompt, generate n images.
@@ -44,6 +55,12 @@ public interface ImageModel {
         throw new UnsupportedOperationException("Operation is not supported");
     }
 
+    /** Edits one image with per-call overrides; older providers must reject unsupported specifications. */
+    default ChatResponseEntity edit(Image image, String prompt, ImageGenerationOptions options) {
+        validateEditOptions(options);
+        return edit(image, prompt);
+    }
+
     /**
      * Given an existing image, edit this image following the given prompt and
      * apply the changes only to the part of the image specified by the given mask.
@@ -55,5 +72,23 @@ public interface ImageModel {
      */
     default ChatResponseEntity edit(Image image, Image mask, String prompt) {
         throw new UnsupportedOperationException("Operation is not supported");
+    }
+
+    /** Edits the masked area with the same per-call specification contract as unmasked edits. */
+    default ChatResponseEntity edit(Image image, Image mask, String prompt, ImageGenerationOptions options) {
+        validateEditOptions(options);
+        return edit(image, mask, prompt);
+    }
+
+    /** Edits using ordered reference images. An optional mask applies to the first image. */
+    default ChatResponseEntity editWithReferences(List<Image> images, Image mask, String prompt, ImageGenerationOptions options) {
+        throw new UnsupportedOperationException("Multiple reference images are not supported");
+    }
+
+    private static void validateEditOptions(ImageGenerationOptions options) {
+        if (options != null && (options.size() != null || options.quality() != null || options.background() != null || options.outputFormat() != null
+                || options.count() != null && options.count() != 1)) {
+            throw new UnsupportedOperationException("Per-call image editing specifications are not supported");
+        }
     }
 }

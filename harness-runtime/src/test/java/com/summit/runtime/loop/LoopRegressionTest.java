@@ -1,9 +1,12 @@
 package com.summit.runtime.loop;
 
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.compact.ContextAttachmentProvider;
+import com.summit.core.compact.CompactSummaryApplier;
+import com.summit.core.mcp.McpToolScope;
 import com.summit.core.conf.SkillConfig;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
@@ -20,6 +23,7 @@ import com.summit.core.tool.*;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.conversation.DefaultConversationManager;
+import com.summit.runtime.conversation.DefaultRuntimeFactory;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
 import org.junit.jupiter.api.Test;
@@ -29,20 +33,47 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import com.summit.core.conversation.event.ContextEventPublisher;
+import com.summit.core.conversation.event.ContextListener;
+import com.summit.core.runtime.AgentStreamListener;
+import com.summit.core.conversation.event.AgentEventPublisher;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.summit.core.conversation.CheckpointSaver;
 
 class LoopRegressionTest {
+
+    /** Listener surface for the tests that watch the run, its stream and its context at once. */
+    private abstract static class AllListeners
+            implements RuntimeListener, AgentStreamListener, ContextListener {
+        @Override public int order() { return 0; }
+    }
+
+    /** Context surface of a listener that also watches the context; empty when it does not. */
+    private static AgentEventPublisher agentEvents(RuntimeListener listener) {
+        return listener instanceof AgentStreamListener streamListener
+                ? new AgentEventPublisher(List.of(streamListener))
+                : new AgentEventPublisher(List.of());
+    }
+
+    private static ContextEventPublisher contextEvents(RuntimeListener listener) {
+        return listener instanceof ContextListener contextListener
+                ? new ContextEventPublisher(List.of(contextListener))
+                : new ContextEventPublisher(List.of());
+    }
+
     private final InMemoryActiveExecutionRegistry repository = new InMemoryActiveExecutionRegistry();
     private final DefaultTokenizer tokenizer = new DefaultTokenizer();
     private final AtomicInteger transcripts = new AtomicInteger();
-    private final DefaultConversationManager conversations = new DefaultConversationManager(
-            (id, ai, tools) -> transcripts.incrementAndGet(),
-            ContextAttachmentProvider.NONE);
+    private final DefaultConversationManager conversations = DefaultConversationManager.builder()
+            .conversationTranscriptSink((id, ai, tools, responseId, metadata) -> transcripts.incrementAndGet())
+            .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+            .build();
 
     @Test
     void failureNotificationOccursOnceAfterUsageAndRunEnd() {
@@ -56,8 +87,8 @@ class LoopRegressionTest {
                 return InterceptorResult.NONE;
             }
         };
-        RuntimeListener listener = new RuntimeListener() {
-            public void onContextUpdate(ContextUpdateEvent event) { notifications.add("usage"); }
+        RuntimeListener listener = new AllListeners() {
+            public void onContextUpdated(ContextUpdateEvent event) { notifications.add("usage"); }
             public void onExecutionError(ExecutionErrorEvent event) {
                 assertEquals(ExecutionState.FAILED, execution.getExecutionState());
                 assertTrue(repository.findById(execution.getId()).isEmpty());
@@ -72,6 +103,8 @@ class LoopRegressionTest {
         assertEquals("failed", notifications.getLast());
         assertTrue(notifications.indexOf("usage") < notifications.indexOf("failed"));
         assertTrue(notifications.indexOf("run-end") < notifications.indexOf("failed"));
+        assertTrue(notifications.lastIndexOf("usage") < notifications.indexOf("run-end"),
+                "the terminal event is the last thing delivered, after every cleanup step");
         ExecutionControlSignal nextRun = repository.register(execution.getId());
         repository.unregister(nextRun);
     }
@@ -79,7 +112,7 @@ class LoopRegressionTest {
     private Execution execution() {
         List<Message> messages = List.of(UserMessageEntity.from("task"));
         return Execution.builder().id("e").agentId("a").executionState(ExecutionState.CREATED)
-                .agentRequest(AgentRequest.builder().messages(messages).build())
+                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(messages).build()).build())
                 .messages(new ArrayList<>(messages)).tokenUsage(TokenUsageEntity.empty()).build();
     }
 
@@ -102,7 +135,7 @@ class LoopRegressionTest {
                 .toolExecutionManager(tools).runtimeEventPublisher(events)
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
                 .runtimeBoundaryChecker(boundaryChecker(3))
-                .usage(new ContextUsageReporter(tokenizer, 1_024_000, events, 1))
+                .usage(new ContextUsageReporter(tokenizer, 1_024_000, new ContextEventPublisher(List.of()), 1))
                 .invoker(new DefaultChatModelInvoker(request -> response(rounds.getAndIncrement() == 0))).build();
         ExecutionControlSignal control = repository.register(execution.getId());
         try {
@@ -121,7 +154,7 @@ class LoopRegressionTest {
         AtomicReference<AgentMessageEvent> received = new AtomicReference<>();
 
         runtime(command -> response(false), List.of(), LoopInterceptor.NOOP, 1,
-                new RuntimeListener() {
+                new AllListeners() {
                     public void onAiMessage(AgentMessageEvent event) {
                         received.set(event);
                     }
@@ -151,7 +184,7 @@ class LoopRegressionTest {
 
     private BoundaryChecker boundaryChecker(int maxSteps) {
         return new BoundaryChecker(AgentConfig.builder().maxIterations(maxSteps).build(),
-                tokenizer, conversations, null, null);
+                tokenizer, conversations, null, null, null, null);
     }
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
@@ -175,7 +208,17 @@ class LoopRegressionTest {
                                              LoopInterceptorProcessor interceptorProcessor,
                                              RuntimeListener listener, RuntimeLifeStyleManager lifecycle,
                                              RuntimeBoundaryChecker checker) {
+        return runtimeWithTools(invoker, tools, interceptorProcessor, listener, lifecycle, checker, null);
+    }
+
+    private RuntimeProcessorTemplate runtimeWithTools(ModelInvoker invoker, ToolExecutionManager tools,
+                                             LoopInterceptorProcessor interceptorProcessor,
+                                             RuntimeListener listener, RuntimeLifeStyleManager lifecycle,
+                                             RuntimeBoundaryChecker checker,
+                                             AgentConfig.ToolFailurePolicy toolFailurePolicy) {
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(listener));
+        AgentEventPublisher agentEvents = agentEvents(listener);
+        ContextEventPublisher contextEvents = contextEvents(listener);
         RuntimeLifeStyleManager notifications = lifecycle == null ? new DefaultRuntimeLifeStyleManager(events) : lifecycle;
         return new RuntimeProcessorTemplate(RuntimeContext.builder().conversationManager(conversations)
                 .executionRepository(repository)
@@ -183,8 +226,10 @@ class LoopRegressionTest {
                 .loopInterceptorProcessor(interceptorProcessor)
                 .runtimeLifeStyleManager(notifications)
                 .runtimeBoundaryChecker(checker)
-                .usage(new ContextUsageReporter(tokenizer, 1_024_000, events, 1))
-                .runtimeEventPublisher(events).toolExecutionManager(tools).invoker(invoker).build());
+                .toolFailurePolicy(toolFailurePolicy)
+                .usage(new ContextUsageReporter(tokenizer, 1_024_000, contextEvents, 1))
+                .runtimeEventPublisher(events).agentEventPublisher(agentEvents)
+                .toolExecutionManager(tools).invoker(invoker).build());
     }
 
     @Test
@@ -212,9 +257,9 @@ class LoopRegressionTest {
                 assertEquals(round, current.getTokenUsage().getOutputTokens().getReasoningTokens());
                 assertNull(messages.getToolExecuteResults());
                 Execution saved = repository.findById(current.getId()).orElseThrow();
-                assertEquals(current.getAiMessage().getText(), saved.getAiMessage().getText());
-                assertEquals(current.getTokenUsage().getTotalTokens(), saved.getTokenUsage().getTotalTokens());
-                assertEquals(TokenInfo.from(current.getTokenUsage()), TokenInfo.from(saved.getTokenUsage()));
+                assertNotSame(current, saved);
+                assertTrue(saved.getModelAttempts() < current.getModelAttempts(),
+                        "The live reply is committed before completion; its checkpoint is saved at suspension/end");
                 return round == 1 ? InterceptorResult.of(LoopResult.suspended("waiting for child"), false)
                         : InterceptorResult.NONE;
             }
@@ -227,7 +272,7 @@ class LoopRegressionTest {
                 return InterceptorResult.NONE;
             }
         };
-        RuntimeListener listener = new RuntimeListener() {
+        RuntimeListener listener = new AllListeners() {
             public void onAiMessage(AgentMessageEvent event) { aiEvents.incrementAndGet(); }
             @Override
             public void onExecutionCompleted(ExecutionCompleteEvent event) {
@@ -294,6 +339,7 @@ class LoopRegressionTest {
             response.getAiMessageEntity().setToolCalls(List.of(new ToolCallRequest("c", "test", 0, "{}")));
             return response;
         }, List.of(ToolExecuteResult.success("ok")), interceptor, 1, new RuntimeListener() {
+            @Override public int order() { return 0; }
             @Override public void onExecutionCancelled(ExecutionCancelledEvent event) {
                 cancelledUsage.set(event.getTokenInfo());
             }
@@ -318,6 +364,7 @@ class LoopRegressionTest {
             }
         };
         RuntimeListener listener = new RuntimeListener() {
+            @Override public int order() { return 0; }
             @Override public void onExecutionCompleted(ExecutionCompleteEvent event) {
                 completedUsage.set(event.getTokenInfo());
             }
@@ -350,6 +397,7 @@ class LoopRegressionTest {
             return response;
         }), tools, new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())),
                 new RuntimeListener() {
+                    @Override public int order() { return 0; }
                     @Override public void onExecutionError(ExecutionErrorEvent event) {
                         failedUsage.set(event.getTokenInfo());
                     }
@@ -395,7 +443,7 @@ class LoopRegressionTest {
         };
         Execution execution = execution();
         runtime(command -> response(rounds.getAndIncrement() == 0), List.of(ToolExecuteResult.success("ok")),
-                interceptor, 2, new RuntimeListener() { }).execute(execution);
+                interceptor, 2, () -> 0).execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(1, completions.get());
         assertEquals(2, ends.get());
@@ -416,7 +464,7 @@ class LoopRegressionTest {
             }
         };
         Execution execution = execution();
-        runtime(command -> response(false), List.of(), interceptor, 1, new RuntimeListener() {
+        runtime(command -> response(false), List.of(), interceptor, 1, new AllListeners() {
             public void onAiMessage(AgentMessageEvent event) { repository.requireSuspend("e"); }
         }).execute(execution);
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
@@ -435,7 +483,7 @@ class LoopRegressionTest {
                 return InterceptorResult.of(LoopResult.suspended("waiting for child"), false);
             }
         };
-        runtime(command -> response(false), List.of(), processor, 1, new RuntimeListener() { }, null)
+        runtime(command -> response(false), List.of(), processor, 1, () -> 0, null)
                 .execute(execution);
         assertEquals(ExecutionState.CANCELLED, execution.getExecutionState());
         assertEquals(1, transcripts.get());
@@ -456,7 +504,7 @@ class LoopRegressionTest {
             }
         };
         assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> runtime(command -> response(false), List.of(), interceptor, 1, new RuntimeListener() { })
+                () -> runtime(command -> response(false), List.of(), interceptor, 1, () -> 0)
                         .execute(execution)));
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(1, transcripts.get());
@@ -476,7 +524,7 @@ class LoopRegressionTest {
         };
         Execution execution = execution();
         runtime(command -> response(true), List.of(ToolExecuteResult.promise("pending")),
-                interceptor, 1, new RuntimeListener() { }).execute(execution);
+                interceptor, 1, () -> 0).execute(execution);
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(1, transcripts.get());
         assertEquals(0, hooks.get());
@@ -495,7 +543,7 @@ class LoopRegressionTest {
         Execution execution = execution();
 
         runtime(command -> response(false), List.of(), LoopInterceptor.NOOP, 1,
-                new RuntimeListener() { }, silentObserver).execute(execution);
+                () -> 0, silentObserver).execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertNotNull(execution.getStartAt());
@@ -522,7 +570,7 @@ class LoopRegressionTest {
                 return InterceptorResult.NONE;
             }
         };
-        runtime(command -> response(true), List.of(written), stopAfterTools, 2, new RuntimeListener() {})
+        runtime(command -> response(true), List.of(written), stopAfterTools, 2, () -> 0)
                 .execute(execution);
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertNull(outcome.get());
@@ -535,7 +583,7 @@ class LoopRegressionTest {
         assertEquals(sizeBefore + 1, liveMessages.size());
         liveMessages.remove(sizeBefore);
         assertEquals(1, execution.getModelAttempts());
-        runtime(command -> response(false), List.of(), stopAfterTools, 2, new RuntimeListener() {})
+        runtime(command -> response(false), List.of(), stopAfterTools, 2, () -> 0)
                 .execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(2, execution.getModelAttempts());
@@ -578,7 +626,7 @@ class LoopRegressionTest {
         };
 
         runtime(command -> response(false), List.of(),
-                new DefaultLoopInterceptorProcessor(List.of(boom, survivor)), 1, new RuntimeListener() { }, null)
+                new DefaultLoopInterceptorProcessor(List.of(boom, survivor)), 1, () -> 0, null)
                 .execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
@@ -592,8 +640,8 @@ class LoopRegressionTest {
         AtomicInteger updates = new AtomicInteger();
         Execution execution = execution();
         runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(), LoopInterceptor.NOOP,
-                1, new RuntimeListener() {
-                    public void onContextUpdate(ContextUpdateEvent event) { updates.incrementAndGet(); }
+                1, new AllListeners() {
+                    public void onContextUpdated(ContextUpdateEvent event) { updates.incrementAndGet(); }
                 }).execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(1, calls.get());
@@ -617,7 +665,7 @@ class LoopRegressionTest {
                 assertEquals(ExecutionState.RUNNING, execution.getExecutionState());
                 assertEquals(round, transcripts.get());
                 assertEquals(round * 3, execution.getTokenUsage().getTotalTokens());
-                assertEquals(round, repository.findById("e").orElseThrow().getModelAttempts());
+                assertEquals(0, repository.findById("e").orElseThrow().getModelAttempts());
                 if (round == 1) {
                     context.appendMessage(List.of(UserMessageEntity.from("finish the checklist")));
                     return InterceptorResult.of(LoopResult.continueLoop(), false);
@@ -640,6 +688,7 @@ class LoopRegressionTest {
             }
             return response(false);
         }, List.of(), reminder, 2, new RuntimeListener() {
+            @Override public int order() { return 0; }
             public void onExecutionStart(ExecutionStartEvent event) { starts.incrementAndGet(); }
         }).execute(execution);
 
@@ -668,7 +717,7 @@ class LoopRegressionTest {
         };
 
         runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(), processor,
-                2, new RuntimeListener() { }, null).execute(execution);
+                2, () -> 0, null).execute(execution);
 
         assertEquals(signal.equals("cancel") ? ExecutionState.CANCELLED : ExecutionState.SUSPENDED,
                 execution.getExecutionState());
@@ -691,7 +740,7 @@ class LoopRegressionTest {
         assertThrows(MaxStepsExceededException.class, () -> runtime(command -> {
             calls.incrementAndGet();
             return response(false);
-        }, List.of(), reminder, 2, new RuntimeListener() { }).execute(execution));
+        }, List.of(), reminder, 2, () -> 0).execute(execution));
 
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(2, calls.get());
@@ -707,7 +756,7 @@ class LoopRegressionTest {
         AtomicInteger calls = new AtomicInteger();
         assertThrows(MaxStepsExceededException.class,
                 () -> runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(),
-                        LoopInterceptor.NOOP, 1, new RuntimeListener() {}).execute(execution));
+                        LoopInterceptor.NOOP, 1, () -> 0).execute(execution));
         assertEquals(0, calls.get());
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
     }
@@ -716,7 +765,7 @@ class LoopRegressionTest {
     void cancelDuringPlainTextResponseWinsBeforeCommit() {
         Execution execution = execution();
         runtime(command -> { repository.requireCancel("e"); return response(false); }, List.of(),
-                LoopInterceptor.NOOP, 1, new RuntimeListener() {}).execute(execution);
+                LoopInterceptor.NOOP, 1, () -> 0).execute(execution);
         assertEquals(ExecutionState.CANCELLED, execution.getExecutionState());
         assertEquals(0, transcripts.get());
     }
@@ -727,7 +776,7 @@ class LoopRegressionTest {
         Execution execution = execution();
         runtime(command -> response(calls.getAndIncrement() == 0),
                 List.of(ToolExecuteResult.success(" ", ToolResultType.CONTEXT_COMPACT)),
-                LoopInterceptor.NOOP, 2, new RuntimeListener() {}).execute(execution);
+                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(2, transcripts.get());
         assertTrue(execution.getMessages().stream().anyMatch(ToolMessageEntity.class::isInstance));
@@ -745,17 +794,69 @@ class LoopRegressionTest {
         Execution execution = execution();
         ChatModel model = command -> {
             served.set(command.getMessages());
+            assertEquals(tokenizer.count(command.getMessages()),
+                    execution.getContextTokenBaseline().usage().getTotalTokens(),
+                    "the next request must use the baseline of the rebuilt live context");
             return response(calls.getAndIncrement() == 0);
         };
         runtime(model,
                 List.of(ToolExecuteResult.success("{\"summary\":\"finished earlier work\"}", ToolResultType.CONTEXT_COMPACT)),
-                LoopInterceptor.NOOP, 2, new RuntimeListener() {}).execute(execution);
+                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
         List<Message> compactedContext = served.get();
         assertEquals(2, transcripts.get());
         assertEquals(6, execution.getTokenUsage().getTotalTokens());
         assertTrue(systemTexts(compactedContext).stream().anyMatch(text -> text.contains("finished earlier work")));
         assertFalse(compactedContext.stream().anyMatch(ToolMessageEntity.class::isInstance));
         assertFalse(execution.getMessages().stream().anyMatch(ToolMessageEntity.class::isInstance));
+    }
+
+    @Test
+    void runtimeFactoryPassesCustomSummaryApplierToTheLoopAndCallbacks() {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicInteger applied = new AtomicInteger();
+        Execution execution = execution();
+        CompactSummaryApplier applier = (raw, current) -> {
+            assertSame(execution, current);
+            assertEquals("business summary output", raw);
+            applied.incrementAndGet();
+            conversations.rebuildContext("custom rendered summary", current, CheckpointSaver.NONE);
+            return true;
+        };
+        LoopInterceptor observer = new LoopInterceptor() {
+            public int order() { return 0; }
+            public InterceptorResult onLoopStart(LoopContext context) {
+                assertSame(applier, context.getCompactSummaryApplier());
+                return InterceptorResult.NONE;
+            }
+        };
+        ToolExecutionManager tools = new ToolExecutionManager() {
+            public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
+                return List.of(ToolExecuteResult.success("business summary output", ToolResultType.CONTEXT_COMPACT));
+            }
+            public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
+        };
+        RuntimeEventPublisher events = new RuntimeEventPublisher(List.of());
+        RuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events);
+        DefaultRuntimeFactory factory = DefaultRuntimeFactory.builder()
+                .agentConfig(AgentConfig.builder().build()).conversationManager(conversations)
+                .compactSummaryApplier(applier).toolExecutionManager(tools).tokenizer(tokenizer)
+                .runtimeEventPublisher(events).runtimeLifeStyleManager(lifecycle)
+                .executionRepository(repository)
+                .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
+                .usage(new ContextUsageReporter(tokenizer, 1_024_000, new ContextEventPublisher(List.of()), 1))
+                .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor(), observer)))
+                .boundaryChecker(boundaryChecker(2)).build();
+
+        factory.createRuntime(new DefaultChatModelInvoker(request -> {
+            if (calls.getAndIncrement() == 1) {
+                assertTrue(systemTexts(request.getMessages()).stream().anyMatch(text -> text.contains("custom rendered summary")));
+            }
+            return response(calls.get() == 1);
+        }), null, McpToolScope.EMPTY).execute(execution);
+
+        assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
+        assertEquals(1, applied.get());
+        assertEquals(2, calls.get());
     }
 
     @Test
@@ -791,7 +892,7 @@ class LoopRegressionTest {
             results.add(round == 2 ? ToolExecuteResult.success("ordinary result")
                     : ToolExecuteResult.success("{\"summary\":\"earlier work\"}", ToolResultType.CONTEXT_COMPACT));
             return response(round < 4);
-        }, results, observer, 5, new RuntimeListener() { }).execute(execution);
+        }, results, observer, 5, () -> 0).execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(List.of(0, 1, 2, 0, 1), starts);
@@ -821,12 +922,12 @@ class LoopRegressionTest {
         Execution execution = execution();
         runtime(command -> response(true),
                 List.of(ToolExecuteResult.success("{\"summary\":\"earlier work\"}", ToolResultType.CONTEXT_COMPACT)),
-                observer, 3, new RuntimeListener() { }).execute(execution);
+                observer, 3, () -> 0).execute(execution);
 
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(1, execution.getModelAttempts());
         Execution restored = repository.findById(execution.getId()).orElseThrow();
-        runtime(command -> response(false), List.of(), observer, 3, new RuntimeListener() { }).execute(restored);
+        runtime(command -> response(false), List.of(), observer, 3, () -> 0).execute(restored);
 
         assertEquals(ExecutionState.COMPLETED, restored.getExecutionState());
         assertEquals(List.of(0, 1, 0), starts);
@@ -851,7 +952,7 @@ class LoopRegressionTest {
             }
         };
         AgentLoopStepRunner runner = new AgentLoopStepRunner(RuntimeContext.builder()
-                .conversationManager(conversations).toolExecutionManager(tools)
+                .conversationManager(conversations).toolExecutionManager(tools).tokenizer(tokenizer)
                 .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor(), observer)))
                 .runtimeBoundaryChecker(boundaryChecker(10)).maxConsecutiveCompactions(2)
@@ -886,7 +987,7 @@ class LoopRegressionTest {
                     new ToolCallRequest("a", "compact", 0, "{}"), new ToolCallRequest("b", "read", 1, "{}")));
             return response;
         }, List.of(ToolExecuteResult.success("summary", ToolResultType.CONTEXT_COMPACT), ToolExecuteResult.success("read result")),
-                LoopInterceptor.NOOP, 2, new RuntimeListener() {}).execute(execution);
+                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
         assertEquals(2, transcripts.get());
         assertEquals(2, execution.getMessages().stream().filter(ToolMessageEntity.class::isInstance).count());
     }
@@ -901,7 +1002,7 @@ class LoopRegressionTest {
             calls.incrementAndGet();
             return response(true);
         }, List.of(ToolExecuteResult.success("written")), new DefaultLoopInterceptorProcessor(List.of()),
-                1, new RuntimeListener() { }, null).execute(execution));
+                1, () -> 0, null).execute(execution));
 
         assertEquals(1, calls.get());
         assertEquals(1, execution.getModelAttempts());
@@ -916,7 +1017,7 @@ class LoopRegressionTest {
         LoopInterceptor first = inputAppender("first", -800, phases);
         LoopInterceptor last = inputAppender("last", Integer.MAX_VALUE, phases);
         RuntimeBoundaryChecker checker = new RuntimeBoundaryChecker() {
-            public CheckPointResult before(Execution current) {
+            public CheckPointResult before(TokenUsageEntity baseline, Execution current) {
                 phases.add("boundary");
                 assertEquals(0, current.getModelAttempts());
                 assertTrue(current.getMessages().stream().anyMatch(message -> message.text().equals("first")));
@@ -925,7 +1026,7 @@ class LoopRegressionTest {
                 return CheckPointResult.continueWith();
             }
 
-            public CheckPointResult after(Execution current) {
+            public CheckPointResult after(TokenUsageEntity baseline, Execution current) {
                 fail("A final plain-text response does not take the ordinary tool boundary");
                 return CheckPointResult.continueWith();
             }
@@ -938,7 +1039,7 @@ class LoopRegressionTest {
                     .anyMatch(message -> message.text().equals("checked input")));
             return response(false);
         }, List.of(), new DefaultLoopInterceptorProcessor(List.of(last, new DefaultLoopInterceptor(), first)),
-                new RuntimeListener() { }, null, checker).execute(execution);
+                () -> 0, null, checker).execute(execution);
 
         assertEquals(List.of("first", "last", "boundary", "model"), phases);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
@@ -949,12 +1050,12 @@ class LoopRegressionTest {
         Execution execution = execution();
         AtomicInteger calls = new AtomicInteger();
         RuntimeBoundaryChecker checker = new RuntimeBoundaryChecker() {
-            public CheckPointResult before(Execution current) {
+            public CheckPointResult before(TokenUsageEntity baseline, Execution current) {
                 assertTrue(current.getMessages().stream().anyMatch(message -> message.text().equals("large input")));
                 return CheckPointResult.cancelWith("input exceeds context budget");
             }
 
-            public CheckPointResult after(Execution current) {
+            public CheckPointResult after(TokenUsageEntity baseline, Execution current) {
                 fail("No tool round should be entered");
                 return CheckPointResult.continueWith();
             }
@@ -964,7 +1065,7 @@ class LoopRegressionTest {
             calls.incrementAndGet();
             return response(false);
         }, List.of(), new DefaultLoopInterceptorProcessor(List.of(inputAppender("large input", 0, new ArrayList<>()))),
-                new RuntimeListener() { }, null, checker).execute(execution);
+                () -> 0, null, checker).execute(execution);
 
         assertEquals(ExecutionState.CANCELLED, execution.getExecutionState());
         assertEquals(0, calls.get());
@@ -986,7 +1087,7 @@ class LoopRegressionTest {
         runtime(command -> {
             calls.incrementAndGet();
             return response(false);
-        }, List.of(), stop, 1, new RuntimeListener() { }).execute(execution);
+        }, List.of(), stop, 1, () -> 0).execute(execution);
 
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(0, calls.get());
@@ -1006,12 +1107,12 @@ class LoopRegressionTest {
             }
         };
         RuntimeBoundaryChecker checker = new RuntimeBoundaryChecker() {
-            public CheckPointResult before(Execution current) {
+            public CheckPointResult before(TokenUsageEntity baseline, Execution current) {
                 fail("Stopped executions must not enter blocking compaction");
                 return CheckPointResult.continueWith();
             }
 
-            public CheckPointResult after(Execution current) {
+            public CheckPointResult after(TokenUsageEntity baseline, Execution current) {
                 fail("No tool round should be entered");
                 return CheckPointResult.continueWith();
             }
@@ -1021,7 +1122,7 @@ class LoopRegressionTest {
             calls.incrementAndGet();
             return response(false);
         }, List.of(), new DefaultLoopInterceptorProcessor(List.of(stop)),
-                new RuntimeListener() { }, null, checker).execute(execution);
+                () -> 0, null, checker).execute(execution);
 
         assertEquals(ExecutionState.CANCELLED, execution.getExecutionState());
         assertEquals(0, calls.get());
@@ -1033,12 +1134,12 @@ class LoopRegressionTest {
         Execution execution = execution();
         AtomicInteger calls = new AtomicInteger();
         RuntimeBoundaryChecker checker = new RuntimeBoundaryChecker() {
-            public CheckPointResult before(Execution current) {
+            public CheckPointResult before(TokenUsageEntity baseline, Execution current) {
                 repository.requireSuspend(current.getId());
                 return CheckPointResult.cancelWith("boundary cancellation");
             }
 
-            public CheckPointResult after(Execution current) {
+            public CheckPointResult after(TokenUsageEntity baseline, Execution current) {
                 fail("No tool round should be entered");
                 return CheckPointResult.continueWith();
             }
@@ -1048,7 +1149,7 @@ class LoopRegressionTest {
             calls.incrementAndGet();
             return response(false);
         }, List.of(), new DefaultLoopInterceptorProcessor(List.of()),
-                new RuntimeListener() { }, null, checker).execute(execution);
+                () -> 0, null, checker).execute(execution);
 
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(0, calls.get());
@@ -1061,11 +1162,11 @@ class LoopRegressionTest {
         AtomicInteger calls = new AtomicInteger();
         List<String> phases = new ArrayList<>();
         RuntimeBoundaryChecker checker = new RuntimeBoundaryChecker() {
-            public CheckPointResult before(Execution current) {
+            public CheckPointResult before(TokenUsageEntity baseline, Execution current) {
                 return CheckPointResult.continueWith();
             }
 
-            public CheckPointResult after(Execution current) {
+            public CheckPointResult after(TokenUsageEntity baseline, Execution current) {
                 phases.add("boundary");
                 assertEquals(1, current.getModelAttempts());
                 assertTrue(current.getMessages().stream().anyMatch(ToolMessageEntity.class::isInstance));
@@ -1085,11 +1186,10 @@ class LoopRegressionTest {
         runtime(command -> {
             if (calls.getAndIncrement() == 0) return response(true);
             phases.add("next model");
-            Execution saved = repository.findById(execution.getId()).orElseThrow();
-            assertTrue(saved.getMessages().stream().anyMatch(message -> message.text().equals("checked tool round")));
+            assertTrue(execution.getMessages().stream().anyMatch(message -> message.text().equals("checked tool round")));
             return response(false);
         }, List.of(ToolExecuteResult.success("written")),
-                new DefaultLoopInterceptorProcessor(List.of(observer)), new RuntimeListener() { }, null, checker)
+                new DefaultLoopInterceptorProcessor(List.of(observer)), () -> 0, null, checker)
                 .execute(execution);
 
         assertEquals(List.of("callback", "boundary", "next model"), phases);
@@ -1101,18 +1201,18 @@ class LoopRegressionTest {
     void promiseRoundKeepsItsCheckpointWithoutOrdinaryPostToolCompaction() {
         Execution execution = execution();
         RuntimeBoundaryChecker checker = new RuntimeBoundaryChecker() {
-            public CheckPointResult before(Execution current) {
+            public CheckPointResult before(TokenUsageEntity baseline, Execution current) {
                 return CheckPointResult.continueWith();
             }
 
-            public CheckPointResult after(Execution current) {
+            public CheckPointResult after(TokenUsageEntity baseline, Execution current) {
                 fail("A promise placeholder must remain available to the resuming application");
                 return CheckPointResult.continueWith();
             }
         };
 
         runtime(command -> response(true), List.of(ToolExecuteResult.promise("waiting")),
-                new DefaultLoopInterceptorProcessor(List.of()), new RuntimeListener() { }, null, checker)
+                new DefaultLoopInterceptorProcessor(List.of()), () -> 0, null, checker)
                 .execute(execution);
 
         Execution saved = repository.findById(execution.getId()).orElseThrow();
@@ -1139,7 +1239,7 @@ class LoopRegressionTest {
         assertSame(failure, assertThrows(IllegalStateException.class, () -> runtime(command -> {
             calls.incrementAndGet();
             return response(false);
-        }, List.of(), interceptor, 1, new RuntimeListener() { }).execute(execution)));
+        }, List.of(), interceptor, 1, () -> 0).execute(execution)));
 
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(0, calls.get());
@@ -1152,11 +1252,11 @@ class LoopRegressionTest {
         AtomicInteger calls = new AtomicInteger();
         IllegalStateException failure = new IllegalStateException("tool round exceeds context budget");
         RuntimeBoundaryChecker checker = new RuntimeBoundaryChecker() {
-            public CheckPointResult before(Execution current) {
+            public CheckPointResult before(TokenUsageEntity baseline, Execution current) {
                 return CheckPointResult.continueWith();
             }
 
-            public CheckPointResult after(Execution current) {
+            public CheckPointResult after(TokenUsageEntity baseline, Execution current) {
                 throw failure;
             }
         };
@@ -1165,7 +1265,7 @@ class LoopRegressionTest {
             calls.incrementAndGet();
             return response(true);
         }, List.of(ToolExecuteResult.success("written")), new DefaultLoopInterceptorProcessor(List.of(LoopInterceptor.NOOP)),
-                new RuntimeListener() { }, null, checker).execute(execution)));
+                () -> 0, null, checker).execute(execution)));
 
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(failure.getMessage(), execution.getErrorMessage());
@@ -1192,7 +1292,7 @@ class LoopRegressionTest {
 
         assertSame(failure, assertThrows(IllegalStateException.class, () ->
                 runtime(command -> response(false), List.of(), failingRoundEnd(failure), 1,
-                        new RuntimeListener() { }).execute(execution)));
+                        () -> 0).execute(execution)));
 
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(failure.getMessage(), execution.getErrorMessage());
@@ -1208,7 +1308,7 @@ class LoopRegressionTest {
 
         assertSame(primary, assertThrows(IllegalStateException.class, () ->
                 runtime(command -> { throw primary; }, List.of(), failingRoundEnd(cleanup), 1,
-                        new RuntimeListener() { }).execute(execution)));
+                        () -> 0).execute(execution)));
 
         assertArrayEquals(new Throwable[] { cleanup }, primary.getSuppressed());
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
@@ -1229,7 +1329,7 @@ class LoopRegressionTest {
         RuntimeException thrown = assertThrows(RuntimeException.class, () ->
                 runtimeWithTools(command -> { throw primary; }, tools,
                         new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor(), failingRoundEnd(cleanup))),
-                        new RuntimeListener() { }, null, boundaryChecker(1)).execute(execution));
+                        () -> 0, null, boundaryChecker(1)).execute(execution));
 
         assertSame(primary, thrown.getCause());
         assertArrayEquals(new Throwable[] { cleanup }, primary.getSuppressed());
@@ -1258,7 +1358,7 @@ class LoopRegressionTest {
 
         runtime(command -> response(false), List.of(),
                 new DefaultLoopInterceptorProcessor(List.of(failing, following)), 1,
-                new RuntimeListener() { }, null).execute(execution);
+                () -> 0, null).execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(1, notified.get());
@@ -1281,7 +1381,7 @@ class LoopRegressionTest {
         };
 
         Execution returned = runtime(command -> response(false), List.of(), interceptor, 1,
-                new RuntimeListener() { }).execute(execution);
+                () -> 0).execute(execution);
 
         assertSame(execution, returned);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
@@ -1307,7 +1407,7 @@ class LoopRegressionTest {
 
         assertSame(primary, assertThrows(IllegalStateException.class, () ->
                 runtime(command -> { throw primary; }, List.of(), interceptor, 1,
-                        new RuntimeListener() { }).execute(execution)));
+                        () -> 0).execute(execution)));
 
         assertEquals(primary.getMessage(), execution.getErrorMessage());
         assertEquals(1, notified.get());
@@ -1333,5 +1433,152 @@ class LoopRegressionTest {
         assertEquals(1, restored.getMessages().size());
         restored.getMessages().clear();
         assertEquals(1, repository.findById("e").orElseThrow().getMessages().size());
+    }
+
+    @Test
+    void completionNotificationWaitsForTheSnapshotCommit() {
+        Execution execution = execution();
+        List<String> delivered = new ArrayList<>();
+        LoopInterceptor interceptor = new LoopInterceptor() {
+            public int order() { return 0; }
+            public InterceptorResult onRunEnd(Execution finished) {
+                delivered.add("run-end");
+                return InterceptorResult.NONE;
+            }
+        };
+        RuntimeListener listener = new RuntimeListener() {
+            @Override public int order() { return 0; }
+            public void onExecutionCompleted(ExecutionCompleteEvent event) { delivered.add("completed"); }
+        };
+        DeferredRuntime deferred = deferredRuntime(command -> response(false), interceptor, listener);
+
+        deferred.template().execute(execution);
+
+        assertEquals(List.of("run-end"), delivered, "the terminal event waits for the snapshot commit");
+        deferred.repository().commit();
+        assertEquals(List.of("run-end", "completed"), delivered);
+    }
+
+    @Test
+    void failureNotificationWaitsForTheSnapshotCommitAndStillFollowsRunEnd() {
+        Execution execution = execution();
+        List<String> delivered = new ArrayList<>();
+        LoopInterceptor interceptor = new LoopInterceptor() {
+            public int order() { return 0; }
+            public InterceptorResult onRunEnd(Execution finished) {
+                delivered.add("run-end");
+                return InterceptorResult.NONE;
+            }
+        };
+        RuntimeListener listener = new RuntimeListener() {
+            @Override public int order() { return 0; }
+            public void onExecutionError(ExecutionErrorEvent event) { delivered.add("failed"); }
+        };
+        DeferredRuntime deferred = deferredRuntime(command -> {
+            throw new IllegalStateException("model failed");
+        }, interceptor, listener);
+
+        assertThrows(IllegalStateException.class, () -> deferred.template().execute(execution));
+
+        assertEquals(List.of("run-end"), delivered, "the failure event waits for the snapshot commit");
+        deferred.repository().commit();
+        assertEquals(List.of("run-end", "failed"), delivered);
+    }
+
+    private record DeferredRuntime(RuntimeProcessorTemplate template, DeferredCommitRepository repository) { }
+    @Test
+    void repeatedToolFailureStopsTheRunAsCancelledAfterCommittingTheOffendingRound() {
+        Execution execution = execution();
+        List<String> cancelled = new ArrayList<>();
+        List<String> reasons = new ArrayList<>();
+        ToolExecutionManager tools = new ToolExecutionManager() {
+            public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
+                ToolExecuteResult failed = ToolExecuteResult.err("boom");
+                failed.setToolName("test");
+                return List.of(failed);
+            }
+
+            public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
+        };
+        RuntimeListener listener = new AllListeners() {
+            public void onExecutionCancelled(ExecutionCancelledEvent event) {
+                cancelled.add("cancelled");
+                reasons.add(event.getReason());
+            }
+
+            public void onExecutionError(ExecutionErrorEvent event) { cancelled.add("failed"); }
+        };
+        RuntimeProcessorTemplate template = runtimeWithTools(new DefaultChatModelInvoker(request -> response(true)),
+                tools, new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())), listener,
+                null, boundaryChecker(20), new AgentConfig.ToolFailurePolicy(
+                        new AgentConfig.ToolFailureTuning(1, 2), new AgentConfig.ToolFailureTuning(2, 3)));
+
+        Execution returned = template.execute(execution);
+
+        assertEquals(ExecutionState.CANCELLED, returned.getExecutionState(),
+                "the stop is a cancellation, the same outcome an exhausted compaction streak produces");
+        assertNull(returned.getErrorMessage(), "a cancellation carries no failure message");
+        assertTrue(returned.getCancellationReason().contains("consecutive times"),
+                "the snapshot says why it stopped: " + returned.getCancellationReason());
+        assertEquals(List.of("cancelled"), cancelled, "cancelled is announced, failure is not");
+        assertEquals(1, reasons.size());
+        assertTrue(reasons.getFirst().contains("consecutive times"),
+                "the terminal event carries the same reason as the snapshot");
+        assertEquals(2, transcripts.get(), "both the warning round and the terminating round are committed");
+
+        ToolMessageEntity lastToolResult = (ToolMessageEntity) returned.getMessages().stream()
+                .filter(ToolMessageEntity.class::isInstance).reduce((first, second) -> second).orElseThrow();
+        assertEquals("test", lastToolResult.getName());
+        assertTrue(lastToolResult.getToolOutput().contains("terminated"),
+                "the model sees why its last attempt ended the run");
+    }
+
+    /**
+     * Same fixture as the other tests, except the repository keeps after-commit notifications until
+     * {@link DeferredCommitRepository#commit()} — which is what a transactional repository does.
+     */
+    private DeferredRuntime deferredRuntime(ChatModel model, LoopInterceptor interceptor, RuntimeListener listener) {
+        DeferredCommitRepository deferred = new DeferredCommitRepository(repository);
+        RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(listener));
+        ContextEventPublisher contextEvents = contextEvents(listener);
+        RuntimeLifeStyleManager notifications = new DefaultRuntimeLifeStyleManager(events);
+        ToolExecutionManager tools = new ToolExecutionManager() {
+            public List<ToolExecuteResult> execute(ToolExecuteCommand command) { return List.of(); }
+            public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
+        };
+        RuntimeProcessorTemplate template = new RuntimeProcessorTemplate(RuntimeContext.builder()
+                .conversationManager(conversations)
+                .executionRepository(deferred)
+                .executionControl(new DefaultExecutionController(() -> null, deferred, events, notifications))
+                .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(
+                        List.of(new DefaultLoopInterceptor(), interceptor)))
+                .runtimeLifeStyleManager(notifications)
+                .runtimeBoundaryChecker(boundaryChecker(1))
+                .usage(new ContextUsageReporter(tokenizer, 1_024_000, contextEvents, 1))
+                .runtimeEventPublisher(events).toolExecutionManager(tools)
+                .invoker(new DefaultChatModelInvoker(model)).build());
+        return new DeferredRuntime(template, deferred);
+    }
+
+    /** Repository whose after-commit notifications run only when the test commits. */
+    private static final class DeferredCommitRepository implements ExecutionRepository {
+        private final ExecutionRepository delegate;
+        private final List<Runnable> pending = new ArrayList<>();
+
+        DeferredCommitRepository(ExecutionRepository delegate) { this.delegate = delegate; }
+
+        @Override public void save(Execution execution) { delegate.save(execution); }
+        @Override public Optional<Execution> findById(String executionId) { return delegate.findById(executionId); }
+        @Override public ExecutionControlSignal register(String executionId) { return delegate.register(executionId); }
+        @Override public void unregister(ExecutionControlSignal signal) { delegate.unregister(signal); }
+        @Override public void requireSuspend(String executionId) { delegate.requireSuspend(executionId); }
+        @Override public void requireCancel(String executionId) { delegate.requireCancel(executionId); }
+        @Override public void afterCommit(Runnable notification) { pending.add(notification); }
+
+        void commit() {
+            List<Runnable> committed = List.copyOf(pending);
+            pending.clear();
+            committed.forEach(Runnable::run);
+        }
     }
 }

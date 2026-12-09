@@ -229,7 +229,6 @@ class ExecutionStateMachineTest {
         assertEquals(started, reloaded.getStartAt());
         assertEquals(completed, reloaded.getCompletedAt(),
                 "存盘再读回后结束时间必须一致，否则收尸记录会被反复刷新");
-        assertNull(reloaded.getMcpConfig(), "新建执行不再复制 MCP 配置");
     }
 
     @Test
@@ -253,7 +252,9 @@ class ExecutionStateMachineTest {
                 .messages(new java.util.ArrayList<>(
                         List.of(UserMessageEntity.from("hi"))))
                 .agentRequest(AgentRequest.builder()
-                        .messages(List.of(UserMessageEntity.from("hi")))
+                        .contextSpec(ContextSpec.builder()
+                                .context(List.of(UserMessageEntity.from("hi")))
+                                .build())
                         .build())
                 .build();
     }

@@ -18,6 +18,7 @@ import com.summit.core.runtime.loop.ExecutionControl;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.workspace.BasicWorkspaceSpec;
+import com.summit.core.workspace.WorkspaceOptions;
 import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.core.workspace.WorkspaceSpec;
 import com.summit.runtime.workspace.LocalWorkspaceProvider;
@@ -48,6 +49,17 @@ public abstract class ChatAgent implements Agent {
     private final ExecutionControl executionControl;
     private final SensitiveDataProvider<McpConfig> mcpConfigSensitiveDataProvider;
     private final SensitiveDataProvider<ModelConfig> modelConfigSensitiveDataProvider;
+    private final ModelConfig imageModelConfig;
+
+    /** Retains the constructor used by existing agent subclasses. */
+    public ChatAgent(RuntimeFactory defaultRuntimeFactory, RequestModelInvokerFactory modelInvokerFactory,
+                     WorkspaceResolver workspaceResolver, ScopeMcpProvider scopeMcpProvider, ModelConfig modelConfig,
+                     ExecutionRepository executionRepository, ExecutionControl executionControl,
+                     SensitiveDataProvider<McpConfig> mcpConfigSensitiveDataProvider,
+                     SensitiveDataProvider<ModelConfig> modelConfigSensitiveDataProvider) {
+        this(defaultRuntimeFactory, modelInvokerFactory, workspaceResolver, scopeMcpProvider, modelConfig,
+                executionRepository, executionControl, mcpConfigSensitiveDataProvider, modelConfigSensitiveDataProvider, null);
+    }
 
     /**
      * MCP scopes of the executions currently in flight, so a resumed execution reuses the scope its
@@ -139,7 +151,8 @@ public abstract class ChatAgent implements Agent {
      * <ol>
      *   <li>{@code modelConfigSpec} is set — its exact revision is required and used as is when it names a provider; otherwise it is
      *       completed by {@link #completeRequestConfig(ModelConfig)} and {@code modelProvider} is ignored.</li>
-     *   <li>{@code modelProvider} is set — the application configuration with that provider.</li>
+     *   <li>{@code modelProvider} names the configured image provider — the independent image configuration.</li>
+     *   <li>another {@code modelProvider} is set — the application configuration with that provider.</li>
      *   <li>neither is set — the application configuration as is.</li>
      * </ol>
      */
@@ -157,10 +170,14 @@ public abstract class ChatAgent implements Agent {
             return completeRequestConfig(requestConfig);
         }
 
+        String provider = agentRequest.getModelProvider();
+        if (provider != null && !provider.isBlank() && imageModelConfig != null
+                && provider.trim().equals(imageModelConfig.getProvider())) {
+            return imageModelConfig;
+        }
         if (this.modelConfig == null) {
             throw new IllegalStateException("A request without a model configuration reference requires an application model configuration");
         }
-        String provider = agentRequest.getModelProvider();
         return provider == null || provider.isBlank() ? this.modelConfig
                 : this.modelConfig.toBuilder().provider(provider.trim()).build();
     }
@@ -179,7 +196,7 @@ public abstract class ChatAgent implements Agent {
         ensureNotBlank(requestConfig.getModelName(), "modelName");
         return requestConfig.toBuilder()
                 .provider(ModelProviderRouting.chatProvider(null, requestConfig.getModelName(),
-                        requestConfig.isReturnThinking()))
+                        requestConfig.isStream()))
                 .build();
     }
 
@@ -198,12 +215,14 @@ public abstract class ChatAgent implements Agent {
      * reuse and cleanup; completing a request never destroys the returned workspace.</p>
      */
     protected Workspace resolveWorkspace(AgentRequest request) {
-
+        WorkspaceOptions options = request.getWorkspaceOptions();
         WorkspaceSpec spec = request.getWorkspaceSpec();
         if (spec == null) {
-            spec = new BasicWorkspaceSpec(LocalWorkspaceProvider.TYPE, System.getProperty("user.dir"));
+            String workDir = options != null && options.getWorkDir() != null && !options.getWorkDir().isBlank()
+                    ? options.getWorkDir() : System.getProperty("user.dir");
+            spec = new BasicWorkspaceSpec(LocalWorkspaceProvider.TYPE, workDir);
         }
-        return workspaceResolver.resolve(spec);
+        return workspaceResolver.resolve(spec, options);
     }
 
 
@@ -235,6 +254,7 @@ public abstract class ChatAgent implements Agent {
         }
         return mcpScopes.computeIfAbsent(execution.getId(), ignored -> scopeMcpProvider.openScope(mcpConfig, workspace));
     }
+
 
     /**
      * Closes the MCP scope once the execution can no longer continue; a suspension keeps it.

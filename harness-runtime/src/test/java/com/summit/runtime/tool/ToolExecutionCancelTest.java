@@ -14,6 +14,7 @@ import com.summit.core.tool.ToolExecutionContext;
 import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolRegistry;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -49,7 +50,7 @@ class ToolExecutionCancelTest {
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
 
         ToolDefinition<?> tool = ToolDefinition.builder().id("slow").name("slow").maxOutput(100)
-                .timeout(60L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
                 .executor(execution -> {
                     started.countDown();
                     try {
@@ -89,7 +90,7 @@ class ToolExecutionCancelTest {
         AtomicBoolean invoked = new AtomicBoolean(false);
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
         ToolDefinition<?> tool = ToolDefinition.builder().id("slow").name("slow").maxOutput(100)
-                .timeout(60L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
                 .executor(execution -> {
                     invoked.set(true);
                     return ToolExecuteResult.success("ok");
@@ -111,7 +112,7 @@ class ToolExecutionCancelTest {
     void commandWithoutSignalStillRunsTimedTools() {
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
         ToolDefinition<?> tool = ToolDefinition.builder().id("quick").name("quick").maxOutput(100)
-                .timeout(5L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(5_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
                 .executor(execution -> ToolExecuteResult.success("done"))
                 .build();
 
@@ -120,7 +121,7 @@ class ToolExecutionCancelTest {
                     .requests(List.of(new ToolCallRequest("call-1", "quick", 0, "{}")))
                     .executionId("exec-1")
                     .workspace(workspace())
-                    .allowedTools(List.of("quick"))
+                    .toolSpec(ToolSpec.builder().toolList(List.of("quick")).build())
                     .responseId("1234567890123456789")
                     .build();
 
@@ -136,7 +137,7 @@ class ToolExecutionCancelTest {
                 .requests(List.of(new ToolCallRequest("call-1", tool.name(), 0, "{}")))
                 .executionId("exec-1")
                 .workspace(workspace())
-                .allowedTools(List.of(tool.name()))
+                .toolSpec(ToolSpec.builder().toolList(List.of(tool.name())).build())
                 .responseId("1234567890123456789")
                 .signal(signal)
                 .build();
@@ -144,6 +145,7 @@ class ToolExecutionCancelTest {
 
     private DefaultToolExecutionManager manager(ToolDefinition<?> tool, Queue<ToolCallEndEvent> events) {
         RuntimeListener listener = new RuntimeListener() {
+            @Override public int order() { return 0; }
             @Override
             public void onToolCallOutput(ToolCallEndEvent event) {
                 events.add(event);

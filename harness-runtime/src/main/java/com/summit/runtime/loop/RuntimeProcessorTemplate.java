@@ -5,6 +5,7 @@ import com.summit.core.agent.ExecutionState;
 import com.summit.core.runtime.ExecutionRuntime;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.loop.ExecutionFailureObserver;
+import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.runtime.loop.LoopResult;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.util.RuntimeUtil;
@@ -46,38 +47,41 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
                 notifyLifecycle(() -> this.context.getRuntimeLifeStyleManager().onResume(execution));
             } else {
 
-                // Step one: initialize the metadata of the execution (messages, tokenUsage, systemMessage)
+                // Step one: initialize the metadata of the execution (messages, tokenUsage,
+                // systemMessage). Reporting that change is the manager's own job — it owns the
+                // message list, and it publishes through its own context surface. The runtime's save
+                // is handed over as the checkpoint: the manager stores the round's context before it
+                // publishes the fact, so a listener may read that fact as authoritative.
                 this.context.getConversationManager().startConversation(
-                        execution, context.getWorkspace(), context.getMcpToolScope());
+                        execution, context.getWorkspace(), context.getMcpToolScope(), this::save);
 
                 // Step two: transition the execution to the STARTED state
                 execution.startChecked();
 
-                // Step three: save the snapshot of the execution
+                // Step three: save the snapshot of the execution. The manager already saved the
+                // context it published (step one), but that snapshot predates the STARTED transition;
+                // this one records the state the lifecycle event announces.
                 save(execution);
 
                 // Step four: publish the STARTED event
                 notifyLifecycle(() -> this.context.getRuntimeLifeStyleManager().onStart(execution));
             }
 
-            // Step five: run the agent loop
+            // Step six: run the agent loop
             LoopResult result = new AgentLoopStepRunner(context).run(execution, control);
 
-            // Step six: handle the result by the status of result
+            // Step seven: transition to the closing state; the closing snapshot is saved once in finalizeWithTransaction
             switch (result.status()) {
                 case SUSPENDED -> {
                     execution.suspendChecked();
-                    save(execution);
                     pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onSuspend(execution);
                 }
                 case COMPLETED -> {
                     execution.completeChecked();
-                    save(execution);
                     pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onComplete(execution);
                 }
                 case CANCELLED -> {
-                    execution.cancelChecked();
-                    save(execution);
+                    execution.cancelChecked(result.message());
                     pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onCancel(execution);
                 }
                 default -> throw new IllegalStateException("loop returned a non-terminal result: " + result.status());
@@ -91,9 +95,9 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
             try {
                 // NOT completed / Canceled / Failed
                 if (!execution.getExecutionState().isTerminal()) {
-                    pendingEvent = this.context.getExecutionControl().fail(execution, e);
+                    execution.failChecked(e.getMessage());
+                    pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onError(execution, e);
                     notifyFailureObservers(execution, e);
-
                 }
             } catch (Exception callbackFailure) {
                 if (callbackFailure != failure) failure.addSuppressed(callbackFailure);
@@ -109,28 +113,64 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
             // execution that had already run once. Snapshot isolation is already guaranteed by
             // save(), which serializes the execution into a value copy, so no read-only view is needed.
 
-            // END: fill context state with the execution
+            // END: fill context state with the execution. Only the closing snapshot and the
+            // control-slot release are transactional; everything the application can observe — the
+            // usage broadcast, the onRunEnd interceptors, the terminal notification — is delivered
+            // afterwards, in this order, and skipped entirely when the snapshot rolled back.
             Throwable throwable = RuntimeUtil.runAll(
                     () -> execution.fillContextUsage(this.context.getUsage().report(execution)),
-                    () -> this.save(execution),
-                    () -> this.context.getExecutionRepository().unregister(control),
-                    () -> this.context.getUsage().publish(execution),
-                    () -> this.notifyRunEnd(execution),
                     () -> {
-                        // ensure that the AgentEvent is sent after all tasks are completed
-                        if (pe != null) this.notifyLifecycle(pe);
+                        this.finalizeWithTransaction(execution, control);
+                        this.context.getUsage().publish(execution);
+                        this.notifyRunEnd(execution);
+                        this.notifyTerminal(pe);
                     }
             );
 
             if (throwable != null) {
                 if (failure != null) {
                     if (throwable != failure) failure.addSuppressed(throwable);
+                } else if (throwable instanceof Error error) {
+                    // JVM errors (e.g. LinkageError) must not be masked as RuntimeException so callers
+                    // can log and surface them accurately instead of hitting generic runtime fallbacks.
+                    throw error;
                 } else {
                     throw new RuntimeException(throwable);
                 }
             }
         }
     }
+
+
+
+    /**
+     * The closing snapshot and the control-slot release commit together: a run whose snapshot did
+     * not land must not have released its slot.
+     *
+     * <p><b>The order is load-bearing and must stay {@code save → unregister}.</b> An application
+     * repository decides whether a save closes the execution's bookkeeping by asking the registry
+     * whether a control slot still exists; releasing the slot first makes every terminal save look
+     * like a startup failure and runs the closure work twice.</p>
+     *
+     * <p><b>Only persistence lives in here.</b> The usage broadcast, the {@code onRunEnd}
+     * interceptors and the terminal notification all run after this method returns, so none of them
+     * can be observed for a run whose snapshot rolled back — the callback throws out of here and the
+     * caller's following lines never run. {@code fillContextUsage} stays outside as well: usage
+     * attribution is arithmetic on the live execution and has nothing to roll back, and
+     * {@code unregister} removes an in-process slot that no transaction manager can restore.</p>
+     *
+     * <p>{@code unregister} still belongs to the same transaction as the snapshot even though an
+     * in-process slot cannot be restored: the two must share one failure boundary, or a save that
+     * rolls back would have already released the slot that told the application to close the run.</p>
+     */
+    private void finalizeWithTransaction(Execution execution, ExecutionControlSignal control) {
+        this.context.getRuntimeTransactionalSupport().execute(() -> {
+            this.save(execution);
+            this.context.getExecutionRepository().unregister(control);
+            return null;
+        });
+    }
+
 
 
 
@@ -149,9 +189,7 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
     }
 
     private void save(Execution execution) {
-        if (context.getExecutionRepository() != null) {
-            context.getExecutionRepository().save(execution);
-        }
+        context.getExecutionRepository().save(execution);
     }
 
     private void notifyLifecycle(Runnable notification) {
@@ -160,6 +198,18 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
         } catch (RuntimeException e) {
             log.warn("Execution lifecycle observer failed", e);
         }
+    }
+
+    /**
+     * The single exit for a terminal notification (completed / cancelled / suspended / failed):
+     * it leaves the runtime through {@link ExecutionRepository#afterCommit}, so a transactional
+     * repository publishes it only once the surrounding snapshot is durable, and it stays the last
+     * thing the application observes.
+     */
+    private void notifyTerminal(Runnable notification) {
+        if (notification == null) return;
+        Runnable delivery = () -> this.notifyLifecycle(notification);
+        this.context.getExecutionRepository().afterCommit(delivery);
     }
 
     private void notifyFailureObservers(Execution execution, Exception cause) {

@@ -19,7 +19,14 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-/** Rejects ambiguous declarations before they can silently lose constraints. */
+/**
+ * Builds the parameter schema an annotation declares, rejecting ambiguous declarations before they
+ * can silently lose constraints.
+ *
+ * <p>It emits only keywords {@link ToolArgumentContract#ENFORCED_KEYWORDS} names, so nothing here
+ * can promise the model something the framework will not check. A test holds that line: adding an
+ * emission without first teaching the contract to enforce it fails the build.</p>
+ */
 final class ToolParameterSchemaBuilder {
     private final ObjectMapper mapper;
     private final String toolId;
@@ -65,7 +72,6 @@ final class ToolParameterSchemaBuilder {
             case NUMBER -> buildNumber(schema, value.numberValue(), path);
             case BOOLEAN -> {
                 BooleanValue constraints = value.booleanValue();
-                putBoolean(schema, "default", constraints.defaultValue());
                 putBoolean(schema, "const", constraints.constValue());
             }
             case ARRAY -> {
@@ -93,16 +99,8 @@ final class ToolParameterSchemaBuilder {
 
     private void buildString(ObjectNode schema, StringValue value, String path) {
         putLimits(schema, "minLength", value.minLength(), "maxLength", value.maxLength(), path);
-        if (!value.pattern().isEmpty()) {
-            schema.put("pattern", value.pattern());
-        }
-        if (!value.format().isEmpty()) {
-            schema.put("format", value.format());
-        }
-        check(value.defaultValue().length <= 1 && value.constValue().length <= 1, path, "default and const accept at most one value");
-        if (value.defaultValue().length == 1) {
-            schema.put("default", value.defaultValue()[0]);
-        }
+        check(value.constValue().length <= 1, path, "const accepts at most one value");
+        check(value.enums().length == 0 || value.constValue().length == 0, path, "cannot combine enum with const");
         if (value.constValue().length == 1) {
             schema.put("const", value.constValue()[0]);
         }
@@ -117,12 +115,9 @@ final class ToolParameterSchemaBuilder {
     }
 
     private void buildInteger(ObjectNode schema, IntegerValue value, String path) {
+        check(value.enums().length == 0 || value.constValue().length == 0, path, "cannot combine enum with const");
         putLong(schema, "minimum", value.minimum(), path);
         putLong(schema, "maximum", value.maximum(), path);
-        putLong(schema, "exclusiveMinimum", value.exclusiveMinimum(), path);
-        putLong(schema, "exclusiveMaximum", value.exclusiveMaximum(), path);
-        putLong(schema, "multipleOf", value.multiple(), path);
-        putLong(schema, "default", value.defaultValue(), path);
         putLong(schema, "const", value.constValue(), path);
         if (value.enums().length != 0) {
             ArrayNode values = schema.putArray("enum");
@@ -136,12 +131,9 @@ final class ToolParameterSchemaBuilder {
     }
 
     private void buildNumber(ObjectNode schema, NumberValue value, String path) {
+        check(value.enums().length == 0 || value.constValue().length == 0, path, "cannot combine enum with const");
         putDouble(schema, "minimum", value.minimum(), path);
         putDouble(schema, "maximum", value.maximum(), path);
-        putDouble(schema, "exclusiveMinimum", value.exclusiveMinimum(), path);
-        putDouble(schema, "exclusiveMaximum", value.exclusiveMaximum(), path);
-        putDouble(schema, "multipleOf", value.multiple(), path);
-        putDouble(schema, "default", value.defaultValue(), path);
         putDouble(schema, "const", value.constValue(), path);
         if (value.enums().length != 0) {
             ArrayNode values = schema.putArray("enum");
@@ -171,17 +163,9 @@ final class ToolParameterSchemaBuilder {
     }
 
     private void checkNumericRange(ObjectNode schema, String path) {
-        if (schema.has("multipleOf")) {
-            check(schema.get("multipleOf").decimalValue().signum() > 0, path + ".multipleOf", "must be positive");
-        }
-        for (String lower : new String[]{"minimum", "exclusiveMinimum"}) {
-            for (String upper : new String[]{"maximum", "exclusiveMaximum"}) {
-                if (schema.has(lower) && schema.has(upper)) {
-                    int comparison = schema.get(lower).decimalValue().compareTo(schema.get(upper).decimalValue());
-                    check(comparison < 0 || (comparison == 0 && lower.equals("minimum") && upper.equals("maximum")),
-                            path, "numeric bounds must allow a nonempty range");
-                }
-            }
+        if (schema.has("minimum") && schema.has("maximum")) {
+            check(schema.get("minimum").decimalValue().compareTo(schema.get("maximum").decimalValue()) <= 0,
+                    path, "numeric bounds must allow a nonempty range");
         }
     }
 

@@ -1,11 +1,13 @@
 package com.summit.runtime.skill;
 
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.conf.SkillConfig;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.mcp.McpToolScope;
+import com.summit.runtime.conversation.ContextDynamicAssembler;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.prompt.SystemPromptAssembler;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.summit.core.conversation.CheckpointSaver;
 
 class SkillConversationTest {
     @TempDir Path root;
@@ -51,12 +54,23 @@ class SkillConversationTest {
     }
 
     private String start(FileSystemSkillLoader loader, SkillConfig config) {
-        DefaultConversationManager conversations = new DefaultConversationManager(new com.summit.runtime.conversation.DefaultTokenizer(), null,
-                ContextAttachmentProvider.NONE, SystemPromptAssembler::new, loader);
-        AgentRequest request = AgentRequest.builder().skillConfig(config)
-                .messages(List.of(UserMessageEntity.from("review"))).build();
+        DefaultConversationManager conversations = DefaultConversationManager.builder()
+                .tokenizer(new com.summit.runtime.conversation.DefaultTokenizer())
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .promptAssemblerFactory(SystemPromptAssembler::new)
+                .skillLoader(loader)
+                .build();
+        AgentRequest request = AgentRequest.builder()
+                .contextSpec(ContextSpec.builder()
+                        .context(List.of(UserMessageEntity.from("review")))
+                        .build())
+                .skillConfig(config).build();
         Execution execution = Execution.create(request, "test");
-        conversations.startConversation(execution, null, McpToolScope.EMPTY);
-        return execution.getMessages().getFirst().text();
+        conversations.startConversation(execution, null, McpToolScope.EMPTY, CheckpointSaver.NONE);
+        return execution.getMessages().stream()
+                .filter(UserMessageEntity.class::isInstance)
+                .map(com.summit.core.conversation.message.Message::text)
+                .filter(text -> text.startsWith(ContextDynamicAssembler.LABEL))
+                .findFirst().orElse("");
     }
 }

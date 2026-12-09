@@ -1,9 +1,11 @@
 package com.summit.runtime.conversation;
 
 import com.summit.core.agent.Execution;
+import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.compact.Tokenizer;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.api.ResponseIdGenerator;
+import com.summit.core.conversation.event.AgentEventPublisher;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.model.ModelInvoker;
@@ -13,6 +15,7 @@ import com.summit.core.runtime.loop.*;
 import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.ToolExecutionManager;
+import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultContextPruner;
 import com.summit.runtime.compact.DefaultModelCompacter;
@@ -28,9 +31,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DefaultRuntimeFactory implements RuntimeFactory {
     private final RuntimeEventPublisher runtimeEventPublisher;
+    private final AgentEventPublisher agentEventPublisher;
     private final ResponseIdGenerator responseIdGenerator;
     private final ToolExecutionManager toolExecutionManager;
     private final ConversationManager conversationManager;
+    private final CompactSummaryApplier compactSummaryApplier;
     private final Tokenizer tokenizer;
     private final com.summit.core.runtime.loop.ContextUsageReporter usage;
     private final AgentConfig agentConfig;
@@ -39,6 +44,7 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
     private final ExecutionRepository executionRepository;
     private final ExecutionControl executionControl;
     private final LoopInterceptorProcessor loopInterceptorProcessor;
+    private final RuntimeTransactionalSupport transactionalSupport;
     /** Local history pruning (prune band). */
     private final DefaultContextPruner contextPruner;
     /** Model deep compaction (summarize band). */
@@ -60,18 +66,22 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
                         .workspace(workspace)
                         .invoker(modelInvoker)
                         .runtimeEventPublisher(runtimeEventPublisher)
+                        .agentEventPublisher(agentEventPublisher)
                         .responseIdGenerator(responseIdGenerator)
                         .toolExecutionManager(toolExecutionManager)
                         .conversationManager(conversationManager)
+                        .compactSummaryApplier(compactSummaryApplier)
                         .runtimeLifeStyleManager(runtimeLifeStyleManager)
                         .failureObservers(failureObservers)
                         .usage(usage)
+                        .runtimeTransactionalSupport(transactionalSupport)
                         .tokenizer(tokenizer)
                         .loopInterceptorProcessor(loopInterceptorProcessor)
                         .executionRepository(executionRepository)
                         .executionControl(executionControl)
                         .mcpToolScope(mcpToolScope)
                         .maxConsecutiveCompactions(agentConfig.maxConsecutiveCompactions())
+                        .toolFailurePolicy(agentConfig.toolFailurePolicy())
                         .runtimeBoundaryChecker(boundaryCheckerOrDefault())
                         .build()
         );
@@ -83,6 +93,7 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
             return boundaryChecker;
         }
         return new BoundaryChecker(agentConfig, tokenizer, conversationManager,
-                contextPruner, modelCompacter);
+                contextPruner, modelCompacter, usage,
+                toolExecutionManager == null ? null : toolExecutionManager.toolRegistry());
     }
 }

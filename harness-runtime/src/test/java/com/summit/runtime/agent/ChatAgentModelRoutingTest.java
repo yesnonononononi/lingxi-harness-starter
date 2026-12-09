@@ -10,8 +10,24 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ChatAgentModelRoutingTest {
+    @Test
+    void configuredImageProviderUsesImageDefaultsButExplicitRevisionsRemainComplete() {
+        var chat = ModelConfig.builder().provider("chat").apiKey("chat-key").modelName("chat-model").build();
+        var images = ModelConfig.builder().provider("custom-images").apiKey("image-key").modelName("image-model")
+                .imageOptions(ModelConfig.ImageOptions.builder().size("1024x1024").quality("high").count(2).build()).build();
+        var explicit = ModelConfig.builder().provider("custom-images").apiKey("request-key").modelName("request-model").build();
+        ChatAgent agent = DefaultChatAgent.builder().modelConfig(chat).imageModelConfig(images)
+                .modelConfigSensitiveDataProvider((id, version) -> explicit).build();
+        assertSame(images, agent.resolveModelConfig(AgentRequest.builder().modelProvider(" custom-images ").build()));
+        assertSame(chat, agent.resolveModelConfig(AgentRequest.builder().build()));
+        assertSame(explicit, agent.resolveModelConfig(AgentRequest.builder().modelConfigSpec(spec()).modelProvider("chat").build()));
+        assertNull(explicit.getImageOptions());
+        assertEquals("chat-key", agent.resolveModelConfig(AgentRequest.builder().modelProvider("other-chat").build()).getApiKey());
+    }
+
     @Test
     void runtimeRetryOwnershipDisablesSdkRetriesWithoutChangingTheStoredConfig() {
         AtomicReference<ModelConfig> selected = new AtomicReference<>();
@@ -45,7 +61,7 @@ class ChatAgentModelRoutingTest {
     void explicitProviderWinsAndInferencePreservesParameters() {
         assertEquals("default-streaming", resolve("claude-opus-4-6", true, "default-streaming").getProvider());
         ModelConfig config = ModelConfig.builder().baseUrl("http://localhost/v1").apiKey("key")
-                .modelName("claude-opus-4-6").returnThinking(true).reasoningEffort("high")
+                .modelName("claude-opus-4-6").stream(true).returnThinking(true).reasoningEffort("high")
                 .anthropicOptions(ModelConfig.AnthropicOptions.builder()
                         .thinkingType("enabled").thinkingBudgetTokens(2048).build()).maxTokens(4096).build();
         ChatAgent agent = DefaultChatAgent.builder().modelConfigSensitiveDataProvider((id, version) -> config).build();
@@ -59,7 +75,7 @@ class ChatAgentModelRoutingTest {
     private ModelConfig resolve(String model, boolean streaming, String provider) {
         ModelConfig config = ModelConfig.builder()
                 .baseUrl("http://localhost/v1").apiKey("key").modelName(model)
-                .returnThinking(streaming).provider(provider).build();
+                .stream(streaming).provider(provider).build();
         return DefaultChatAgent.builder().modelConfigSensitiveDataProvider((id, version) -> config).build()
                 .resolveModelConfig(AgentRequest.builder().modelConfigSpec(spec()).build());
     }

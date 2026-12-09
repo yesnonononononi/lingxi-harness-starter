@@ -29,7 +29,7 @@ class SensitiveDataSnapshotTest {
         assertTrue(rawConfig.contains("env-secret-canary"));
 
         Execution restored = mapper.readValue("{\"id\":\"legacy\",\"agentRequest\":{},\"mcpConfig\":" + rawConfig + "}", Execution.class);
-        assertEquals(config, restored.getMcpConfig());
+        assertEquals("legacy", restored.getId(), "带已退役 mcpConfig 的旧快照仍要能解码");
         String snapshot = mapper.writeValueAsString(restored);
         assertFalse(mapper.readTree(snapshot).has("mcpConfig"));
         assertFalse(snapshot.contains("header-secret-canary"));

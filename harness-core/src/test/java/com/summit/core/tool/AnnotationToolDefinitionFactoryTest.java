@@ -3,12 +3,19 @@ package com.summit.core.tool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.anno.Tool;
+import com.summit.core.anno.type.BooleanValue;
+import com.summit.core.anno.type.IntegerValue;
+import com.summit.core.anno.type.NumberValue;
 import com.summit.core.anno.type.ObjectValue;
 import com.summit.core.anno.type.OptionalBoolean;
+import com.summit.core.anno.type.StringValue;
 import com.summit.core.anno.type.ToolProperty;
 import com.summit.core.anno.type.Value;
 import com.summit.core.anno.type.ValueType;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,6 +40,23 @@ class AnnotationToolDefinitionFactoryTest {
         assertFalse(schema.at("/properties/background/default").asBoolean(true));
         assertFalse(schema.path("additionalProperties").asBoolean(true));
         assertEquals(mapper.readTree("[\"action\",\"paths\"]"), schema.path("required"));
+    }
+
+    @Test
+    void contractsAreDerivedFromTheEmittedSchemaWhicheverWayItWasDeclared() {
+        ToolDefinition<TestExecutor> structured = factory.create(StructuredRequired.class.getAnnotation(Tool.class), new TestExecutor());
+        assertEquals(List.of("path must be one of [read, write] but was append"),
+                structured.argumentViolations("{\"path\":\"append\"}"),
+                "a structured enum declaration is enforced, not merely shown to the model");
+
+        ToolDefinition<TestExecutor> raw = factory.create(RawSchema.class.getAnnotation(Tool.class), new TestExecutor());
+        assertEquals(List.of("action is required", "paths is required"),
+                raw.argumentViolations("{}"),
+                "a raw schema declaration is enforced by the same rule");
+
+        ToolDefinition<TestExecutor> none = factory.create(DefaultSchema.class.getAnnotation(Tool.class), new TestExecutor());
+        assertTrue(none.argumentViolations("{\"anything\":1}").isEmpty(),
+                "a tool that declares nothing has nothing to enforce");
     }
 
     @Test
@@ -86,6 +110,23 @@ class AnnotationToolDefinitionFactoryTest {
         }
     }
 
+    /**
+     * The annotation surface keeps only constraints the framework can pay out. A keyword that would
+     * reach the model as an unkept promise must be declared as raw JSON instead, so these members
+     * are gone rather than merely documented as advisory.
+     */
+    @Test
+    void unenforceableAnnotationMembersAreAbsent() {
+        for (String name : new String[]{"pattern", "format", "defaultValue"}) {
+            assertThrows(NoSuchMethodException.class, () -> StringValue.class.getDeclaredMethod(name), name);
+        }
+        for (String name : new String[]{"exclusiveMinimum", "exclusiveMaximum", "multiple", "defaultValue"}) {
+            assertThrows(NoSuchMethodException.class, () -> IntegerValue.class.getDeclaredMethod(name), name);
+            assertThrows(NoSuchMethodException.class, () -> NumberValue.class.getDeclaredMethod(name), name);
+        }
+        assertThrows(NoSuchMethodException.class, () -> BooleanValue.class.getDeclaredMethod("defaultValue"));
+    }
+
     @Test
     void retiredAnnotationTypesAreAbsentFromTheArtifact() {
         for (String name : new String[]{"ToolArgument", "ToolProperty", "OtherProperty"}) {
@@ -123,6 +164,14 @@ class AnnotationToolDefinitionFactoryTest {
     static class RawSchema {
     }
 
+    @Tool(id = "structured-required", name = "structured_required", description = "Structured required",
+            executor = TestExecutor.class,
+            parameters = @ObjectValue(required = "path",
+                    properties = @ToolProperty(key = "path", value = @Value(type = ValueType.STRING,
+                            stringValue = @StringValue(enums = {"read", "write"})))))
+    static class StructuredRequired {
+    }
+
     @Tool(id = "malformed-id", name = "malformed", description = "Malformed schema",
             executor = TestExecutor.class, parametersJsonSchema = "{\"type\":\"object\",}")
     static class MalformedSchema {
@@ -152,7 +201,7 @@ class AnnotationToolDefinitionFactoryTest {
 
     public static class TestExecutor implements ToolExecutor {
         @Override
-        public ToolExecuteResult execute(ToolExecution execution) {
+        public @NonNull ToolExecuteResult execute(ToolExecution execution) {
             return ToolExecuteResult.success("managed executor");
         }
     }

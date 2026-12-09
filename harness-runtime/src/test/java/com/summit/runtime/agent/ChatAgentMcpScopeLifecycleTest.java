@@ -1,6 +1,7 @@
 package com.summit.runtime.agent;
 
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.conf.McpConfig;
@@ -18,6 +19,7 @@ import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
+import com.summit.core.tool.ToolExecuteResult;
 import com.summit.runtime.loop.DefaultExecutionController;
 import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
@@ -29,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -46,6 +49,7 @@ class ChatAgentMcpScopeLifecycleTest {
         InMemoryActiveExecutionRegistry repository = new InMemoryActiveExecutionRegistry();
         List<ExecutionErrorEvent> errors = new ArrayList<>();
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(new RuntimeListener() {
+            @Override public int order() { return 0; }
             public void onExecutionError(ExecutionErrorEvent event) {
                 assertTrue(repository.findById(event.executionId()).isEmpty(), "the terminal snapshot must be saved first");
                 errors.add(event);
@@ -71,6 +75,7 @@ class ChatAgentMcpScopeLifecycleTest {
         InMemoryActiveExecutionRegistry repository = new InMemoryActiveExecutionRegistry();
         AtomicInteger errors = new AtomicInteger();
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(new RuntimeListener() {
+            @Override public int order() { return 0; }
             public void onExecutionError(ExecutionErrorEvent event) { errors.incrementAndGet(); }
         }));
         IllegalStateException failure = new IllegalStateException("runtime initialization failed");
@@ -108,6 +113,50 @@ class ChatAgentMcpScopeLifecycleTest {
     }
 
     @Test
+    void aResumedAttemptReusesTheVerySameScopeAndATerminalStateReleasesIt() {
+        ToolDefinition<ToolExecutor> visible = ToolDefinition.<ToolExecutor>builder()
+                .id("visible").name("visible").description("Visible tool").parametersJsonSchema("{}")
+                .maxOutput(64).timeout(5L).executor(ignored -> ToolExecuteResult.success("ok")).build();
+        ToolDefinition<ToolExecutor> hidden = ToolDefinition.<ToolExecutor>builder()
+                .id("hidden").name("hidden").description("Hidden tool").parametersJsonSchema("{}")
+                .maxOutput(64).timeout(5L).executor(ignored -> ToolExecuteResult.success("ok")).build();
+        AtomicInteger attempts = new AtomicInteger();
+        AtomicReference<McpToolScope> firstAttempt = new AtomicReference<>();
+        RuntimeFactory factory = (invoker, workspace, scope) -> execution -> {
+            if (attempts.incrementAndGet() == 1) {
+                firstAttempt.set(scope);
+                // Every tool of the scope stays callable: nothing is withheld until a lookup.
+                assertEquals(List.of("hidden", "visible"), scope.getTools().stream()
+                        .map(ToolDefinition::name).sorted().toList());
+                execution.setExecutionState(ExecutionState.SUSPENDED);
+            } else {
+                assertSame(firstAttempt.get(), scope, "a resume must reuse the scope its suspension kept");
+                execution.setExecutionState(ExecutionState.COMPLETED);
+            }
+            return execution;
+        };
+        TestAgent agent = new TestAgent(factory, config -> {
+            opened.incrementAndGet();
+            return McpToolScope.of(List.of(new McpSession() {
+                public String name() { return "scope-server"; }
+                public List<ToolDefinition<? extends ToolExecutor>> tools() { return List.of(visible, hidden); }
+                public void close() { closed.incrementAndGet(); }
+            }));
+        });
+        Execution execution = request("retained");
+
+        agent.execute(execution);
+        assertEquals(1, opened.get());
+        assertEquals(0, closed.get(), "a suspension keeps its scope");
+
+        agent.execute(execution);
+
+        assertEquals(2, attempts.get());
+        assertEquals(1, opened.get());
+        assertEquals(1, closed.get(), "the terminal state releases the scope");
+    }
+
+    @Test
     void aRequestWithoutMcpNeverOpensASession() {
         TestAgent agent = agent(ExecutionState.COMPLETED);
 
@@ -116,7 +165,9 @@ class ChatAgentMcpScopeLifecycleTest {
                 .executionState(ExecutionState.CREATED)
                 .messages(new ArrayList<>(List.of(UserMessageEntity.from("task"))))
                 .agentRequest(AgentRequest.builder()
-                        .messages(List.of(UserMessageEntity.from("task")))
+                        .contextSpec(ContextSpec.builder()
+                                .context(List.of(UserMessageEntity.from("task")))
+                                .build())
                         .build())
                 .build());
 
@@ -191,7 +242,9 @@ class ChatAgentMcpScopeLifecycleTest {
                 .executionState(ExecutionState.CREATED)
                 .messages(new ArrayList<>(List.of(UserMessageEntity.from("task"))))
                 .agentRequest(AgentRequest.builder()
-                        .messages(List.of(UserMessageEntity.from("task")))
+                        .contextSpec(ContextSpec.builder()
+                                .context(List.of(UserMessageEntity.from("task")))
+                                .build())
                         .mcpConfigSpec(SensitiveDataSpec.builder().id(99L).version(3).build())
                         .build())
                 .build();

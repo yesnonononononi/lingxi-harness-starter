@@ -1,50 +1,43 @@
 package com.summit.core.runtime;
 
-import com.summit.core.runtime.workspace.WorkspaceCommands;
+import com.summit.core.runtime.workspace.WorkspaceCommands.CommandResult;
 
 import java.io.IOException;
-import java.nio.charset.Charset;
-import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /**
- * Stateless convenience calls; every invocation owns a fresh cancellable runner.
+ * Stateless convenience calls for commands nobody needs a handle to.
+ *
+ * <p>Every call creates an independent {@link CancellableProcessRunner}, so the command cannot be
+ * cancelled from outside and is never shared with another caller. Callers that need cancellation,
+ * output snapshots or an explicit stop keep their own {@link CancellableProcessRunner} instead.</p>
+ *
+ * @see ProcessCommand
  */
 public final class ProcessRunner {
+
     private ProcessRunner() {
     }
 
     /**
-     * Runs an independent command with a timeout expressed in seconds.
+     * Runs one command to completion on a dedicated runner.
+     *
+     * @param command the process to run
+     * @return the final result, never {@code null}
+     * @throws IOException          when the command cannot be started, or its I/O fails
+     * @throws InterruptedException when the waiting thread is interrupted; the command is stopped first
      */
-    public static WorkspaceCommands.CommandResult run(List<String> command, String workDir, Charset charset,
-                                                      long timeoutSeconds, long maxOutputChars)
-            throws IOException, InterruptedException {
-        return run(command, workDir, charset, timeoutSeconds, TimeUnit.SECONDS, maxOutputChars);
+    public static CommandResult run(ProcessCommand command) throws IOException, InterruptedException {
+        return new CancellableProcessRunner().run(command);
     }
 
     /**
-     * Runs an independent command using the caller's timeout unit.
+     * Starts one command on a dedicated runner that nobody can reach any more.
+     *
+     * @param command the process to run
+     * @return a handle that completes on its own, including its own timeout and cleanup
+     * @throws IOException when the command cannot be started
      */
-    public static WorkspaceCommands.CommandResult run(List<String> command, String workDir, Charset charset,
-                                                      long timeout, TimeUnit unit, long maxOutputChars)
-            throws IOException, InterruptedException {
-        return run(command, workDir, charset, new byte[0], timeout, unit, maxOutputChars);
-    }
-
-    /**
-     * Uses the same execution path as caller-owned runners without retaining their lifecycle.
-     */
-    public static WorkspaceCommands.CommandResult run(List<String> command, String workDir, Charset charset,
-                                                      byte[] stdin, long timeout, TimeUnit unit, long maxOutputChars)
-            throws IOException, InterruptedException {
-        return new CancellableProcessRunner().run(command, workDir, charset, stdin, timeout, unit, maxOutputChars);
-    }
-
-
-    /** Starts an independently owned command with autonomous timeout and cleanup. */
-    public static CommandHandler start(List<String> command, String workDir, Charset charset, byte[] stdin,
-                                       long timeout, TimeUnit unit, long maxOutputChars) throws IOException {
-        return new CancellableProcessRunner().start(command, workDir, charset, stdin, timeout, unit, maxOutputChars);
+    public static CommandHandler start(ProcessCommand command) throws IOException {
+        return new CancellableProcessRunner().start(command);
     }
 }

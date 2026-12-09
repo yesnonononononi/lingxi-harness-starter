@@ -25,7 +25,7 @@ class ReadSkillToolAutoConfigurationTest {
             ToolDefinition<?> definition = context.getBean("readSkillToolDefinition", ToolDefinition.class);
             assertEquals(ReadSkillTool.NAME, definition.name());
             assertEquals(1234, definition.maxOutput());
-            assertEquals(3L, definition.timeout());
+            assertEquals(3_000L, definition.timeout());
             assertEquals(ConcurrentPolicy.READ_ONLY, definition.concurrentPolicy());
             assertFalse(definition.executor().requiresWorkspace());
         }
@@ -56,12 +56,12 @@ class ReadSkillToolAutoConfigurationTest {
     }
 
     @Test
-    void subsecondTimeoutRetainsADeadlineAndInvalidLimitsFail() {
+    void subsecondTimeoutRetainsItsExactDeadlineAndInvalidLimitsFail() {
         ReadSkillToolProperties properties = new ReadSkillToolProperties();
         properties.setTimeout(Duration.ofMillis(100));
         ReadSkillToolAutoConfiguration configuration = new ReadSkillToolAutoConfiguration();
         ReadSkillTool executor = new ReadSkillTool(new ObjectMapper());
-        assertEquals(1L, configuration.readSkillToolDefinition(executor, properties).timeout());
+        assertEquals(100L, configuration.readSkillToolDefinition(executor, properties).timeout());
         properties.setMaxOutput(0);
         assertThrows(IllegalArgumentException.class, () -> configuration.readSkillToolDefinition(executor, properties));
     }

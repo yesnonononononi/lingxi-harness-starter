@@ -8,6 +8,7 @@ import com.summit.core.tool.*;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
 import com.summit.runtime.tool.DefaultToolInterceptor;
+import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -95,7 +96,8 @@ class ReadSkillToolTest {
             assertTrue(result.isSuccess(), result.getToolOutput());
             assertTrue(result.getToolOutput().contains("[OUTPUT_TRUNCATED]"), result.getToolOutput());
             assertTrue(result.getToolOutput().length() < 400, result.getToolOutput());
-            assertFalse(manager.execute(command(root, List.of())).getFirst().isSuccess());
+            assertTrue(manager.execute(command(root, List.of())).getFirst().isSuccess(),
+                    "read_skill is a kernel tool: an empty whitelist must not take it away");
         }
     }
 
@@ -123,7 +125,7 @@ class ReadSkillToolTest {
                 .executionId("test")
                 .attributes(Map.of())
                 .eventMetaData(Map.of())
-                .allowedTools(allowed)
+                .toolSpec(ToolSpec.builder().toolList(allowed).build())
                 .responseId("1234567890123456789")
                 .skillConfig(new SkillConfig(root))
                 .build();

@@ -14,16 +14,40 @@ import java.util.List;
 public interface ConversationManager {
 
     /**
-     * Opens the context of one execution and lays down its leading system message.
+     * Opens the context of one execution: lays down its leading system message and this round's
+     * dynamic context, and reports what it changed.
      *
      * <p>The MCP scope is passed in rather than looked up: it is per-execution request data that
      * only the runtime holds, while this manager is a singleton shared by every execution. The
      * prompt needs it to publish the request's remote tools as résumés — see
-     * {@link com.summit.core.prompt.PromptAssembler#withMcpToolPrompt}. An implementation with no
-     * use for it may ignore the argument; a request without MCP servers passes the shared empty
-     * scope, so the "no remote tools" case needs no special handling.</p>
+     * {@link com.summit.core.mcp.McpToolScope}. An implementation with no use for it may
+     * ignore the argument; a request without MCP servers passes the shared empty scope, so the
+     * "no remote tools" case needs no special handling.</p>
+     *
+     * <p><b>The manager publishes its own context facts.</b> The message list the model is about to
+     * receive <em>is</em> this manager's domain, so the notification that it changed belongs to the
+     * owner of the change: it is delivered here, after the change is applied, through the
+     * {@code ContextEventPublisher} this manager was built with. Returning the event for someone
+     * else to publish made every caller responsible for a decision it had no state to make — and the
+     * one caller that did keep that responsibility dispatched a {@code null} on the common
+     * "nothing changed" round.</p>
+     *
+     * <p><b>{@code checkpoint} is saved before the fact is published.</b> A listener may therefore
+     * read the event as an authoritative fact: the session it describes is already stored, not "will
+     * be stored if the run survives". Persistence itself stays the caller's: this manager never sees
+     * a repository, it just calls the save action it was handed at the one moment that matters. The
+     * saver runs only when there is a fact to publish — a round that changed nothing publishes
+     * nothing and calls nothing — and it must complete synchronously. If it throws, the exception
+     * propagates and no event is published: a fact about a session that failed to save is exactly
+     * what this ordering exists to prevent.</p>
+     *
+     * @param checkpoint the save action that makes this round's context durable; production wiring
+     *                   passes the runtime's repository, an in-process assembly passes
+     *                   {@link CheckpointSaver#NONE} and accepts that its facts have no stored
+     *                   session behind them
      */
-    void startConversation(Execution execution, Workspace workspace, McpToolScope mcpToolScope);
+    void startConversation(Execution execution, Workspace workspace, McpToolScope mcpToolScope,
+                           CheckpointSaver checkpoint);
 
     /** Commits round messages; the runtime accounts for returned model usage before this call. */
     void addMessage(LoopMessages loopMessages);
@@ -33,14 +57,26 @@ public interface ConversationManager {
     TokenUsageEntity tokenUsage(Execution execution);
 
     /**
-     * Rebuilds a session from an already-resolved summary, telling whether the round that
-     * triggered the rebuild was the model's own answer to the trailing user turn.
+     * Rebuilds a session from an already-resolved summary, reporting the rebuild as a context fact.
      *
      * <p>The summary arrives as text: what a compaction produces and how it is parsed belong to
      * the compaction strategy, so a session can be rebuilt from any source of one without this
      * contract adopting one summary layout.</p>
+     *
+     * <p>Like {@link #startConversation}, the fact is published by this manager: a rebuild always
+     * breaks the cached prefix, and the notification that it happened is part of doing it, not a
+     * separate chore for whoever happens to call this method.</p>
+     *
+     * <p>The same ordering holds: the rebuilt message list is saved through {@code checkpoint}
+     * before the rebuild is published, so a consumer of {@code CONTEXT_REBUILT} is reading a session
+     * that already exists in the store. A blank summary rebuilds nothing, publishes nothing and
+     * saves nothing.</p>
+     *
+     * @param summary    the rendered summary to open the rebuilt session with; blank means there is
+     *                   nothing to rebuild and no fact to report
+     * @param checkpoint the save action that makes the rebuilt session durable
      */
-    void rebuildContext(String summary, Execution execution);
+    void rebuildContext(String summary, Execution execution, CheckpointSaver checkpoint);
 
     /**
      * Reads how far the context compaction of {@code execution} has progressed.

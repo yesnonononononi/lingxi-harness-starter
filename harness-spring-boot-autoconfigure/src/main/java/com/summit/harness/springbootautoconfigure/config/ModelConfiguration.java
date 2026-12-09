@@ -1,15 +1,17 @@
 package com.summit.harness.springbootautoconfigure.config;
 
-import com.summit.adapter.langchain4j.codec.token.TokenEstimatorAdapter;
-import com.summit.core.adapter.TokenEstimator;
+import openAi.OpenAiTokenizer;
+import com.summit.core.compact.TokenEstimator;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.ModelProviderRouting;
 import com.summit.core.model.RequestModelInvokerFactory;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.streaming.StreamingChatModel;
+import com.summit.core.model.image.ImageModel;
 import com.summit.harness.springbootautoconfigure.properties.CompactContextModelProperties;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
+import com.summit.runtime.compact.RequestCompactModelResolver;
 import com.summit.runtime.model.DefaultRequestModelInvokerFactory;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -48,28 +50,18 @@ public class ModelConfiguration {
     @ConditionalOnMissingBean(name = "compactContextModelConfig")
     public ModelConfig compactContextModelConfig(CompactContextModelProperties compact,
                                                  AgentChatProperties chat) {
-        if (!compact.isModelConfigured()) {
-            log.info("No dedicated compact model configured; reusing the chat model configuration");
-            return ModelConfig.builder()
-                    .baseUrl(chat.getBaseUrl())
-                    .apiKey(chat.getApiKey())
-                    .modelName(chat.getModelName())
-                    .timeout(chat.getTimeout())
-                    .sendThinking(chat.isSendThinking())
-                    .maxTokens(chat.getMaxTokens())
-                    .reasoningEffort(chat.getReasoningEffort())
-                    .returnThinking(chat.isReturnThinking())
-                    .anthropicOptions(new ModelConfig.AnthropicOptions(
-                            chat.getThinkingType(), chat.getThinkingBudgetTokens(),
-                            chat.isPromptCache(), chat.getPromptCacheTtl(), chat.isPromptCacheConversation()))
-                    .provider(ModelProviderRouting.compactProvider(chat.getProvider(), chat.getModelName()))
-                    .build();
+        // Connection may fall back to the chat model, call semantics never do: the compact profile owns
+        // the output budget and the no-thinking flags, otherwise summaries inherit chat reasoning effort
+        // and spend their budget thinking instead of summarizing.
+        boolean dedicated = compact.isModelConfigured();
+        if (!dedicated) {
+            log.info("No dedicated compact model configured; reusing the chat connection with compact behavior");
         }
         return ModelConfig.builder()
-                .baseUrl(compact.getBaseUrl())
-                .apiKey(compact.getApiKey())
-                .modelName(compact.getModelName())
-                .timeout(compact.getTimeout())
+                .baseUrl(dedicated ? compact.getBaseUrl() : chat.getBaseUrl())
+                .apiKey(dedicated ? compact.getApiKey() : chat.getApiKey())
+                .modelName(dedicated ? compact.getModelName() : chat.getModelName())
+                .timeout(dedicated ? compact.getTimeout() : chat.getTimeout())
                 .sendThinking(compact.isSendThinking())
                 .maxTokens(compact.getMaxTokens())
                 .reasoningEffort(compact.getReasoningEffort())
@@ -77,23 +69,16 @@ public class ModelConfiguration {
                 .anthropicOptions(new ModelConfig.AnthropicOptions(
                         compact.getThinkingType(), compact.getThinkingBudgetTokens(),
                         compact.isPromptCache(), compact.getPromptCacheTtl(), compact.isPromptCacheConversation()))
-                .provider(ModelProviderRouting.compactProvider(compact.getProvider(), compact.getModelName()))
+                .provider(ModelProviderRouting.compactProvider(
+                        dedicated ? compact.getProvider() : chat.getProvider(),
+                        dedicated ? compact.getModelName() : chat.getModelName()))
                 .build();
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public TokenEstimator tokenEstimator(AgentChatProperties agentChatProperties) {
-        String modelName = agentChatProperties.getModelName();
-        if (modelName == null || modelName.isBlank()) {
-            modelName = "gpt-3.5-turbo"; // default cl100k_base
-        }
-        try {
-            return new TokenEstimatorAdapter(modelName);
-        } catch (Exception e) {
-            log.warn("Error creating token count estimator for model {} {}", modelName, e.getMessage());
-            return new TokenEstimatorAdapter("gpt-3.5-turbo");
-        }
+    public TokenEstimator tokenEstimator() {
+        return new OpenAiTokenizer();
     }
 
     @Bean
@@ -101,7 +86,7 @@ public class ModelConfiguration {
     public ChatModel defaultContextCompactModel(
             ModelProviderRegistry<ChatModel> chatModelProviderRegistry,
             @Qualifier("compactContextModelConfig") ModelConfig compactContextModelConfig) {
-        return chatModelProviderRegistry.create(compactContextModelConfig);
+        return RequestCompactModelResolver.createCompactModel(chatModelProviderRegistry, compactContextModelConfig);
     }
 
     @Bean
@@ -110,8 +95,10 @@ public class ModelConfiguration {
             AgentChatProperties properties,
             @Qualifier("chatModelConfig") ModelConfig modelConfig,
             ModelProviderRegistry<ChatModel> chatProviders,
-            ModelProviderRegistry<StreamingChatModel> streamingProviders) {
+            ModelProviderRegistry<StreamingChatModel> streamingProviders,
+            ModelProviderRegistry<ImageModel> imageProviders,
+            @Qualifier("imageModelConfig") ModelConfig imageModelConfig) {
         return new DefaultRequestModelInvokerFactory(properties.getProvider(), modelConfig,
-                chatProviders, streamingProviders);
+                chatProviders, streamingProviders, imageProviders, imageModelConfig);
     }
 }

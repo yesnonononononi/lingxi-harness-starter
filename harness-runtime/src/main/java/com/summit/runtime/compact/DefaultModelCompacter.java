@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.compact.ContextCompacter;
@@ -20,6 +21,7 @@ import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolResultType;
+import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 
@@ -43,6 +45,7 @@ import java.util.function.Function;
  * latch on {@link Execution#getCompactionState()}.</p>
  */
 @Slf4j
+@Builder
 public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private final Function<AgentRequest, ChatModel> models;
@@ -52,21 +55,6 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
     private final ContextUsageReporter usage;
     private final CompactSummaryApplier summaryApplier;
 
-    public DefaultModelCompacter(ChatModel chatModel, ConversationManager conversationManager,
-                                 ContextAttachmentProvider contextAttachmentProvider, ContextUsageReporter usage) {
-        this(ignored -> chatModel, null, conversationManager, contextAttachmentProvider, usage);
-    }
-
-    public DefaultModelCompacter(Function<AgentRequest, ChatModel> models, ExecutionRepository executions,
-                                 ConversationManager conversationManager, ContextAttachmentProvider contextAttachmentProvider,
-                                 ContextUsageReporter usage) {
-        this.models = models;
-        this.executions = executions;
-        this.conversationManager = conversationManager;
-        this.contextAttachmentProvider = contextAttachmentProvider;
-        this.usage = usage;
-        this.summaryApplier = new CompactSummaryApplier(conversationManager);
-    }
 
     @Override
     public boolean compact(ContextCompactRequest request) {
@@ -87,7 +75,10 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
             usage.publish(execution, ContextUpdateEvent.Phase.SQUEEZE_COMPLETED,
                     ContextUpdateEvent.Band.SUMMARY, "Model compaction completed");
             return true;
-        } catch (Exception e) {
+        } catch (Exception | StackOverflowError e) {
+            // StackOverflowError is caught on purpose: it is an Error, so it would otherwise escape and
+            // leave SQUEEZE_STARTED without its COMPLETED pair, keeping every consumer on "in flight".
+            // Failing the squeeze is the correct outcome here; the context simply stays uncompressed.
             log.warn("Model compaction failed: executionId={}", execution.getId(), e);
             usage.publish(execution, ContextUpdateEvent.Phase.SQUEEZE_COMPLETED,
                     ContextUpdateEvent.Band.SUMMARY, "Model compaction failed");
@@ -112,14 +103,32 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
         Optional<String> attachment = contextAttachmentProvider.attachment(executionId);
         String prompt = ContextCompactionPrompt.BASE_COMPACTION_PROMPT
                 + (attachment.isPresent() ? "\nPreserve the attached application state verbatim." : "");
-        String payload = attachment.map(value -> history + "\n\n[PROTECTED APPLICATION STATE]\n" + value)
-                .orElse(history);
-        ChatResponseEntity response = models.apply(request).chat(ChatRequestEntity.builder().messages(List.of(
-                SystemMessageEntity.builder().text(prompt).build(), UserMessageEntity.from(payload))).build());
+        // Header and footer delimit the data. The footer repeats the task on purpose: it is the last
+        // thing the model reads, and the transcript it just went through is full of instructions that
+        // address an agent (goal state, "continue the work from there", tool invocations).
+        StringBuilder payload = new StringBuilder(ContextCompactionPrompt.INPUT_HEADER).append(history);
+        attachment.ifPresent(value -> payload.append("\n\n[PROTECTED APPLICATION STATE]\n").append(value));
+        payload.append(ContextCompactionPrompt.INPUT_FOOTER);
+        ChatResponseEntity response = models.apply(request)
+                .chat(ChatRequestEntity.builder()
+                        .messages(List.of(
+                                SystemMessageEntity.builder()
+                                        .text(prompt)
+                                        .build(),
+                                UserMessageEntity.from(payload.toString()))
+                        )
+                        .build());
         return response.getAiMessageEntity().text();
     }
 
-    /** Renders the session messages into a plain-text history as the compact-model input. */
+    /**
+     * Renders the session messages into a plain-text history as the compact-model input.
+     *
+     * <p>Only the leading system message is skipped; every later one is emitted under a neutral
+     * {@code [SystemNote]} label. Such messages are agent-facing instructions (the rebuilt session
+     * carries "continue the work from there" plus the protected goal state) and reading them verbatim
+     * as {@code [System]} is what made the compact model continue the task instead of summarizing it.</p>
+     */
     private String renderConversation(List<Message> messages) {
         StringBuilder history = new StringBuilder();
         for (int i = 0; i < messages.size(); i++) {
@@ -128,7 +137,7 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
                 continue;
             }
             if (message instanceof SystemMessageEntity systemMessage) {
-                appendLine(history, "[System]", systemMessage.getText());
+                appendLine(history, "[SystemNote]", systemMessage.getText());
             } else if (message instanceof UserMessageEntity userMessage) {
                 appendLine(history, "[User]", userMessage.text());
             } else if (message instanceof AiMessageEntity aiMessage) {

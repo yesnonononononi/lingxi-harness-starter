@@ -216,7 +216,7 @@ class ToolRegistryRegistrationTest {
                 .id(id).name(name).description("Tool " + name)
                 .parametersJsonSchema("{\"type\":\"object\",\"properties\":{}}")
                 .executor(execution -> ToolExecuteResult.success(name))
-                .maxOutput(100).timeout(2L).concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .maxOutput(100).timeout(5_000L).concurrentPolicy(ConcurrentPolicy.READ_ONLY)
                 .build();
     }
 }

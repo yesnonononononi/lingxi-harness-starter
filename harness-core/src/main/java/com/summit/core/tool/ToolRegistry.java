@@ -1,5 +1,6 @@
 package com.summit.core.tool;
 
+import com.summit.core.agent.Execution;
 import lombok.ToString;
 
 import java.io.Serializable;
@@ -84,5 +85,19 @@ public class ToolRegistry {
         }
         tools.put(definition.name(), definition);
         toolDefinitionList.add(definition);
+    }
+
+
+    /**
+     * The static tools this execution's model is served. An empty whitelist means "no application
+     * tool", not "no tool": framework kernel tools are admitted regardless, so the answer here must
+     * match what {@link ToolVisibility} hands the provider.
+     */
+    public List<ToolDefinition<?>> registeredTools(Execution execution) {
+        if (execution == null) {
+            return List.of();
+        }
+        List<String> allowed = execution.getAgentRequest().toolSpecOrDefault().getToolList();
+        return ToolVisibility.select(getToolDefinitionList(), allowed);
     }
 }

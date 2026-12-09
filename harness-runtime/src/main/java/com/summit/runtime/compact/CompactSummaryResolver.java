@@ -1,13 +1,13 @@
 package com.summit.runtime.compact;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.summit.core.json.JsonFieldScanner;
 import com.summit.core.json.LenientJsonReader;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Locale;
 
 /**
  * Parses the raw text returned by the context-compaction model into a {@link ContextSummary}.
@@ -35,13 +35,15 @@ import java.util.regex.Pattern;
  *       unquoted field names, trailing commas and comments;</li>
  *   <li>normalize known key aliases ({@code completed[]}/{@code pending[]} etc.) and the
  *       {@code state} value;</li>
+ *   <li>reject an agent reply before parsing: tool-call syntax means the model continued the
+ *       conversation instead of writing a handoff, and such output usually embeds a JSON argument
+ *       object that the tolerant read would otherwise accept as the summary;</li>
  *   <li>if the model did not return a JSON object at all (e.g. a plain-text summary), fall back to
- *       using the raw text as the summary so that {@code rebuildContext} still runs and the agent
- *       never gets stuck in a compaction loop;</li>
+ *       using the raw text as the summary so that {@code rebuildContext} still runs;</li>
  *   <li>never let an unexpected failure escape: every read is best-effort, and a failure degrades to
- *       the raw-text summary instead of to {@code null}. A {@code null} summary skips the rebuild,
- *       the oversized context stays as it is and the model asks for another compaction — the loop
- *       this class exists to break.</li>
+ *       the raw-text summary instead of to {@code null}. A {@code null} summary skips the rebuild, so
+ *       the caller keeps its context and closes model summarization for the execution — local pruning
+ *       then handles the next checkpoint instead of paying for the same unusable call again.</li>
  * </ol>
  */
 @Slf4j
@@ -66,6 +68,16 @@ public final class CompactSummaryResolver {
             return null;
         }
         String trimmed = stripBom(rawOutput.trim());
+
+        // An agent reply, not a handoff: the model answered the transcript and called tools. Checked
+        // before parsing because such output usually embeds a JSON argument object, which the tolerant
+        // read would happily pick up as the summary. Returning null keeps the history and lets the
+        // caller prune instead of replacing the session with one sentence.
+        if (looksLikeAgentAction(trimmed)) {
+            log.warn("【context-summary】compact model returned agent actions instead of a handoff, "
+                    + "skip context rebuild: {}", preview(trimmed));
+            return null;
+        }
 
         // Tolerant read: the first balanced JSON object (tolerating ```json fences and prose),
         // with the whole text as a fallback.
@@ -96,7 +108,11 @@ public final class CompactSummaryResolver {
                         + "from the raw text");
                 return salvaged;
             }
-        } catch (Exception unexpected) {
+        } catch (Exception | StackOverflowError unexpected) {
+            // StackOverflowError is listed explicitly: it is an Error, so "catch (Exception)" does not
+            // stop it, and a throw here aborts the caller's compaction without closing its telemetry
+            // pair. Salvage runs on model output, which is exactly the kind of input that used to
+            // drive the field patterns into a stack overflow.
             log.warn("【context-summary】failed to salvage the summary fields of the compact output, "
                     + "falling back to the raw text", unexpected);
         }
@@ -107,6 +123,8 @@ public final class CompactSummaryResolver {
         return ContextSummary.builder()
                 .goal("context compaction")
                 .summary(truncate(trimmed))
+                .overturned(List.of())
+                .unresolved(List.of())
                 .completed(List.of())
                 .pending(List.of())
                 .state("DONE")
@@ -119,6 +137,23 @@ public final class CompactSummaryResolver {
 
     /** Maximum length of the raw output preview written to the log. */
     private static final int PREVIEW_LENGTH = 200;
+
+    /**
+     * Markers of an agent-style reply. Cheap and deliberately coarse: a summary of tool usage never
+     * carries the call syntax itself, while a model that continued the conversation emits it.
+     */
+    private static final List<String> AGENT_ACTION_MARKERS = List.of("<tool_call", "<invoke", "<function_calls");
+
+    /** Whether the output is the model acting on the conversation rather than summarizing it. */
+    private static boolean looksLikeAgentAction(String text) {
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String marker : AGENT_ACTION_MARKERS) {
+            if (lower.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /** Parses the first JSON object of the given text; {@code null} when the text holds none. */
     private static ContextSummary object(String text) {
@@ -152,7 +187,9 @@ public final class CompactSummaryResolver {
     }
 
     /**
-     * Reads the summary fields straight out of the raw text with lenient, key-based patterns.
+     * Reads the summary fields straight out of the raw text with a lenient, key-based linear scan
+     * ({@link JsonFieldScanner}: a regex for a JSON string body recurses per character and overflows
+     * the stack on a long value, which is how salvage used to crash the whole request).
      * Used when the output holds no balanced JSON object at all (truncated output, prose
      * around the fields, ...) so the structured parts are still preserved instead of dumping
      * the whole raw text into the rebuilt context.
@@ -168,6 +205,8 @@ public final class CompactSummaryResolver {
         return ContextSummary.builder()
                 .goal(goal)
                 .summary(summary == null ? truncate(text) : summary)
+                .overturned(listField(text, "overturned"))
+                .unresolved(listField(text, "unresolved"))
                 .completed(listField(text, "completed", "completed[]", "completed_tasks"))
                 .pending(listField(text, "pending", "pending[]", "pending_tasks"))
                 .state(normalizeState(firstQuotedField(text, "state")))
@@ -177,11 +216,9 @@ public final class CompactSummaryResolver {
     /** First {@code "key": "value"} occurrence of any of the given keys, unescaped. */
     private static String firstQuotedField(String text, String... names) {
         for (String name : names) {
-            // Pattern.quote: key aliases such as "completed[]" carry regex metacharacters.
-            Matcher matcher = Pattern.compile("\"" + Pattern.quote(name) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-                    .matcher(text);
-            if (matcher.find()) {
-                return unescape(matcher.group(1));
+            String value = JsonFieldScanner.readString(text, name);
+            if (value != null) {
+                return value;
             }
         }
         return null;
@@ -189,46 +226,13 @@ public final class CompactSummaryResolver {
 
     /** First {@code "key": [...]} occurrence of any of the given keys; both quoted and bare items are read. */
     private static List<String> listField(String text, String... names) {
-        List<String> result = new ArrayList<>();
         for (String name : names) {
-            // Pattern.quote: key aliases such as "completed[]" carry regex metacharacters.
-            Matcher array = Pattern.compile("\"" + Pattern.quote(name) + "\"\\s*:\\s*\\[([^]]*)").matcher(text);
-            if (!array.find()) {
-                continue;
-            }
-            Matcher item = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(array.group(1));
-            while (item.find()) {
-                String value = unescape(item.group(1));
-                if (!value.isBlank()) {
-                    result.add(value);
-                }
-            }
-            return result;
-        }
-        return result;
-    }
-
-    /** Resolves the escapes a model writes inside JSON string values (\\n, \\t, \\", \\\\). */
-    private static String unescape(String value) {
-        if (value == null || value.indexOf('\\') < 0) {
-            return value;
-        }
-        StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c != '\\' || i + 1 >= value.length()) {
-                out.append(c);
-                continue;
-            }
-            char next = value.charAt(++i);
-            switch (next) {
-                case 'n' -> out.append('\n');
-                case 't' -> out.append('\t');
-                case 'r' -> out.append('\r');
-                default -> out.append(next);
+            List<String> items = JsonFieldScanner.readStringArray(text, name);
+            if (items != null) {
+                return items.stream().filter(item -> !item.isBlank()).toList();
             }
         }
-        return out.toString();
+        return List.of();
     }
 
     private static String preview(String text) {
@@ -247,6 +251,8 @@ public final class CompactSummaryResolver {
         return ContextSummary.builder()
                 .goal(text(obj, "goal"))
                 .summary(summary)
+                .overturned(textList(obj, "overturned"))
+                .unresolved(textList(obj, "unresolved"))
                 .completed(textList(obj, "completed", "completed[]", "completed_tasks", "tasks_completed"))
                 .pending(textList(obj, "pending", "pending[]", "pending_tasks", "tasks_pending"))
                 .state(normalizeState(text(obj, "state")))

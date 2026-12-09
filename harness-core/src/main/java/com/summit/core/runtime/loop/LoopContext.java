@@ -1,9 +1,11 @@
 package com.summit.core.runtime.loop;
 
 import com.summit.core.agent.Execution;
+import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.conversation.message.Message;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
 
 import java.util.List;
@@ -17,22 +19,54 @@ import java.util.function.Supplier;
  */
 @Data
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
+@Builder
 public class LoopContext {
-        private final LoopMessages loopMessages;
-        private final ExecutionControlSignal signal;
-        private final Supplier<Integer> consecutiveCompactTurns;
-        // It will be put into context as the message of user
-        private final Consumer<List<? extends Message>> appendMessage;
 
-    public LoopContext(LoopMessages loopMessages, ExecutionControlSignal signal,
-                       Integer consecutiveCompactTurns, Consumer<List<? extends Message>> appendMessage) {
-        this(loopMessages, signal, () -> consecutiveCompactTurns, appendMessage);
+    private final LoopMessages loopMessages;
+    private final ExecutionControlSignal signal;
+    private final Supplier<Integer> consecutiveCompactTurns;
+    // It will be put into context as the message of user
+    private final Consumer<List<? extends Message>> appendMessage;
+    private final CompactSummaryApplier compactSummaryApplier;
+
+    /**
+     * Tool failure counts of this run.
+     *
+     * <p>Per-run bookkeeping, exactly like the compaction streak above: created with the context,
+     * discarded when the run ends, never persisted. Kept here rather than inside the loop so every
+     * per-run counter has one owner and the guard that judges it reads live values instead of a
+     * copy. Exposed read-only: writing is the loop's job.</p>
+     */
+    @Builder.Default
+    private final ToolFailureLedger toolFailureLedger = new ToolFailureLedger();
+
+    /** Consecutive failures of one tool in this run, or {@code 0} when it has none. */
+    public int toolFailureStreak(String toolName) {
+        return toolFailureLedger.errorStreak(toolName);
     }
 
-    public static LoopContext withCompactionCounter(LoopMessages loopMessages, ExecutionControlSignal signal,
-                                                    IntSupplier counter, Consumer<List<? extends Message>> appendMessage) {
+    /** Refused tool calls accumulated in this run. */
+    public int rejectedToolCalls() {
+        return toolFailureLedger.rejectedCalls();
+    }
+
+
+
+
+    public static LoopContext withCompactionCounter(LoopMessages loopMessages,
+                                                    ExecutionControlSignal signal,
+                                                    IntSupplier counter,
+                                                    CompactSummaryApplier compactSummaryApplier,
+                                                    Consumer<List<? extends Message>> appendMessage
+    ) {
         Objects.requireNonNull(counter, "counter");
-        return new LoopContext(loopMessages, signal, counter::getAsInt, appendMessage);
+        return LoopContext.builder()
+                .loopMessages(loopMessages)
+                .signal(signal)
+                .appendMessage(appendMessage)
+                .consecutiveCompactTurns(counter::getAsInt)
+                .compactSummaryApplier(compactSummaryApplier)
+                .build();
     }
 
     /**
@@ -40,7 +74,7 @@ public class LoopContext {
      * a committed non-compaction round resets it. A resumed run starts at zero.
      */
     public Integer getConsecutiveCompactTurns() {
-        return consecutiveCompactTurns.get();
+        return consecutiveCompactTurns == null ? null : consecutiveCompactTurns.get();
     }
 
     /**

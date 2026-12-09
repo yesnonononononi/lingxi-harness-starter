@@ -94,10 +94,21 @@ class ShellTypeTest {
             List<String> argv = shell.buildCommand("Write-Output '中文😀'");
             assertEquals("-EncodedCommand", argv.get(3));
             String script = new String(Base64.getDecoder().decode(argv.get(4)), StandardCharsets.UTF_16LE);
-            assertTrue(script.startsWith("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"),
+            // Progress records are silenced first: a redirected host serialises them as CLIXML, and the
+            // caller reads that envelope as noise rather than as the command's output.
+            assertTrue(script.startsWith("$ProgressPreference='SilentlyContinue';"), shell.name() + " -> " + script);
+            assertTrue(script.contains("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"),
                     shell.name() + " -> " + script);
             assertTrue(script.endsWith("Write-Output '中文😀'"), shell.name() + " -> " + script);
         }
+    }
+
+    @Test
+    void powershellScriptKeepsTheUtf8SwitchAheadOfTheUserScript() {
+        List<String> argv = ShellType.POWERSHELL.buildCommand("Get-Date");
+        String script = new String(Base64.getDecoder().decode(argv.get(4)), StandardCharsets.UTF_16LE);
+        // Order matters: the encoding switch has to be in effect before anything the user wrote runs.
+        assertTrue(script.indexOf("OutputEncoding") < script.indexOf("Get-Date"), script);
     }
 
     @Test

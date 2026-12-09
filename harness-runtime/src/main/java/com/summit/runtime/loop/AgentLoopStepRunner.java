@@ -9,6 +9,7 @@ import com.summit.core.conversation.event.AgentMessageEvent;
 import com.summit.core.conversation.event.ContextUpdateEvent;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
+import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.model.ModelInvocationUsage;
 import com.summit.core.runtime.loop.*;
 import com.summit.core.runtime.loop.suspension.ExecutionInterruptedException;
@@ -16,12 +17,10 @@ import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolResultType;
 import com.summit.runtime.agent.AgentConfig;
-import com.summit.runtime.compact.CompactSummaryApplier;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.model.ModelRequestFactory;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletionException;
@@ -40,11 +39,18 @@ public class AgentLoopStepRunner {
     private final RuntimeContext context;
     private final ModelRequestFactory modelRequests;
     private final LoopBoundaryGuard boundaryGuard;
+    private final ToolFailureGuard failureGuard;
+    private final ContextUsageReporter usage;
 
     public AgentLoopStepRunner(RuntimeContext context) {
         this.context = context;
         this.modelRequests = new ModelRequestFactory(context);
-        this.boundaryGuard = new LoopBoundaryGuard(context.getRuntimeBoundaryChecker());
+        this.usage = context.getUsage() == null
+                ? new ContextUsageReporter(context.getTokenizer(), 0, null, 1,
+                        () -> context.getToolExecutionManager() == null ? null
+                                : context.getToolExecutionManager().toolRegistry()) : context.getUsage();
+        this.boundaryGuard = new LoopBoundaryGuard(context.getRuntimeBoundaryChecker(), usage);
+        this.failureGuard = new ToolFailureGuard(context.getToolFailurePolicy());
     }
 
     public LoopResult run(Execution execution, ExecutionControlSignal control) throws Exception {
@@ -85,16 +91,19 @@ public class AgentLoopStepRunner {
         private final LoopInterceptorProcessor interceptor;
         private final LoopContext loopContext;
         private int consecutiveCompactRounds;
+        private final TokenUsageEntity tokenUsageBaseLine;
 
         private Run(Execution execution, ExecutionControlSignal control) {
             this.execution = execution;
             this.control = control;
             this.messages = LoopMessages.builder().execution(execution).build();
+            this.tokenUsageBaseLine = usage.baseline(execution);
             this.interceptor = context.getLoopInterceptorProcessor();
             this.loopContext = LoopContext.withCompactionCounter(
                     messages,
                     control,
                     () -> consecutiveCompactRounds,
+                    context.getCompactSummaryApplier(),
                     appended -> appended.forEach(m -> context.getConversationManager().appendMessage(execution, m))
             );
         }
@@ -132,6 +141,7 @@ public class AgentLoopStepRunner {
             } catch (ExecutionInterruptedException e) {
                 return RoundOutcome.resolveResult(toLoopResult(e));
             }
+            AiMessageEntity aiMessage = response.getAiMessageEntity();
             messages.response(response);
 
             halt = interceptor.onAfterModelInvoke(loopContext, response).loopResult();
@@ -139,13 +149,19 @@ public class AgentLoopStepRunner {
 
             publishAiMessage(response);
 
-            AiMessageEntity aiMessage = response.getAiMessageEntity();
+
             if (hasNoToolCall(aiMessage)) return RoundOutcome.resolveResult(completeWithoutToolCalls());
 
             halt = interceptor.onBeforeToolCall(loopContext).loopResult();
             if (!halt.shouldContinue()) return RoundOutcome.resolveResult(halt);
 
             List<ToolExecuteResult> toolResults = executeTools(aiMessage, response.getResponseId(), control);
+
+            // Counting and output rewriting run before the round is converted, so the model and the
+            // transcript see the same text. The stop decision is acted on after the commit below:
+            // the round the events already announced must keep its messages.
+            LoopResult stop = failureGuard.afterTools(toolResults, loopContext);
+
             messages.toolResults(toolResults);
 
             halt = interceptor.onAfterToolCall(loopContext, toolResults).loopResult();
@@ -162,14 +178,16 @@ public class AgentLoopStepRunner {
             appendMessages();
             consecutiveCompactRounds = 0;
 
-            halt = boundaryGuard.afterTools(execution, control);
+            halt = boundaryGuard.afterTools(tokenUsageBaseLine,messages,execution, control);
             if (!halt.shouldContinue()) return RoundOutcome.resolveResult(halt);
 
             reportCompletedRound();
-            return RoundOutcome.NEXT;
+            return RoundOutcome.resolveResult(stop);
         }
 
-        /** External input callbacks run before budget checks so the model sees only validated input. */
+        /**
+         * External input callbacks run before budget checks so the model sees only validated input.
+         */
         private LoopResult beforeModel() {
             LoopResult halt = interceptor.onLoopStart(loopContext).loopResult();
             if (!halt.shouldContinue()) return halt;
@@ -178,10 +196,12 @@ public class AgentLoopStepRunner {
             if (!halt.shouldContinue()) return halt;
 
             // External input must be present before compaction and budget checks run.
-            return boundaryGuard.beforeModel(execution, control);
+            return boundaryGuard.beforeModel(tokenUsageBaseLine,execution, control);
         }
 
-        /** Commit before the completion decision so an explicit continuation retains this reply. */
+        /**
+         * Commit before the completion decision so an explicit continuation retains this reply.
+         */
         private LoopResult completeWithoutToolCalls() {
             appendMessages();
             consecutiveCompactRounds = 0;
@@ -199,7 +219,9 @@ public class AgentLoopStepRunner {
             return beforeComplete.next() ? LoopResult.completed() : beforeComplete.loopResult();
         }
 
-        /** A tool asked to suspend: commit the round, then suspend. Only a pending cancellation overrides that. */
+        /**
+         * A tool asked to suspend: commit the round, then suspend. Only a pending cancellation overrides that.
+         */
         private LoopResult suspendForPromise() {
             appendMessages();
             consecutiveCompactRounds = 0;
@@ -217,9 +239,11 @@ public class AgentLoopStepRunner {
 
         private @NonNull ChatResponseEntity invokeModel() throws Exception {
             ModelInvocationUsage invocationUsage = new ModelInvocationUsage();
+            ChatResponseEntity response = null;
             try {
-                return context.getInvoker().invoke(modelRequests.buildAttempts(execution, configuredTools(), control,
-                        invocationUsage));
+                response = context.getInvoker().invoke(modelRequests.buildAttempts(execution,
+                        execution.getAgentRequest().toolSpecOrDefault().getToolList(), control, invocationUsage));
+                return response;
             } catch (Exception e) {
                 // A control request reached the streaming handler while the model was still producing
                 // output. The streaming invoker waits on a CompletableFuture, and CompletableFuture.join()
@@ -231,11 +255,14 @@ public class AgentLoopStepRunner {
             } finally {
                 // Usage is incurred even if invocation fails or the round is never committed.
                 execution.getTokenUsage().add(invocationUsage.finish());
+                // Timing rides the same rule: a completed attempt counts even if the round is later
+                // discarded by suspend/cancel. A failed attempt (no response) contributes nothing.
+                if (response != null) execution.recordModelMetrics(response.getMetrics());
             }
         }
 
         private void publishAiMessage(ChatResponseEntity response) {
-            context.getRuntimeEventPublisher().onAiMessage(new AgentMessageEvent(
+            context.getAgentEventPublisher().onAiMessage(new AgentMessageEvent(
                     response,
                     execution.getId(),
                     response.getResponseId(),
@@ -247,7 +274,7 @@ public class AgentLoopStepRunner {
         // Tools
         // -----------------------------------------------------------------------------------
 
-        private List<ToolExecuteResult> executeTools(@NonNull AiMessageEntity aiMessage, String responseId,ExecutionControlSignal signal) {
+        private List<ToolExecuteResult> executeTools(@NonNull AiMessageEntity aiMessage, String responseId, ExecutionControlSignal signal) {
             AgentRequest request = execution.getAgentRequest();
             AgentRuntimeParameters params = request.runtimeParametersOrDefault();
 
@@ -259,17 +286,13 @@ public class AgentLoopStepRunner {
                             .eventMetaData(params.getEventMetaData())
                             .responseId(responseId)
                             .requests(aiMessage.getToolCalls())
-                            .allowedTools(configuredTools())
-                            .allowOutsideWorkspace(params.isAllowOutsideWorkspace())
+                            .toolSpec(request.toolSpecOrDefault())
                             .mcpToolScope(context.getMcpToolScope())
                             .skillConfig(request.getSkillConfig())
+                            .workspaceOptions(request.getWorkspaceOptions())
                             .signal(signal)
                             .build()
             );
-        }
-
-        private @Nullable List<String> configuredTools() {
-            return execution.getAgentRequest().getToolList();
         }
 
         // -----------------------------------------------------------------------------------
@@ -291,8 +314,7 @@ public class AgentLoopStepRunner {
             if (!result.isSuccess() || result.getToolResultType() != ToolResultType.CONTEXT_COMPACT)
                 return false;
 
-            boolean applied = new CompactSummaryApplier(context.getConversationManager())
-                    .apply(result.getToolOutput(), execution);
+            boolean applied = loopContext.getCompactSummaryApplier().apply(result.getToolOutput(), execution);
             if (!applied) return false;
 
             appendCompactRoundToTranscriptOnly();
@@ -315,10 +337,8 @@ public class AgentLoopStepRunner {
         }
 
         private void publishCompactionCompleted() {
-            if (context.getUsage() != null) {
-                context.getUsage().publish(execution,
-                        ContextUpdateEvent.Phase.SQUEEZE_COMPLETED, "Tool compaction completed");
-            }
+            usage.publish(execution,
+                    ContextUpdateEvent.Phase.SQUEEZE_COMPLETED, "Tool compaction completed");
         }
 
         // -----------------------------------------------------------------------------------
@@ -331,7 +351,6 @@ public class AgentLoopStepRunner {
 
         private void reportCompletedRound() {
             if (context.getUsage() != null) context.getUsage().afterRound(execution);
-            if (context.getExecutionRepository() != null) context.getExecutionRepository().save(execution);
         }
     }
 

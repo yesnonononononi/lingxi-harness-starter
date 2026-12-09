@@ -18,6 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,17 +30,18 @@ class StructuredToolSchemaTest {
     private final AnnotationToolDefinitionFactory factory = new AnnotationToolDefinitionFactory(mapper);
 
     @Test
-    void rendersAllSelectedConstraintFamiliesWithoutInventingDefaults() throws Exception {
+    void rendersEveryDeclaredConstraintAndNothingElse() throws Exception {
         JsonNode schema = parse(Complete.class);
         assertEquals(mapper.readTree("""
                 {"type":"object","properties":{
                   "text":{"type":"string","description":"Text","minLength":0,"maxLength":8,
-                    "pattern":"[a-z]*","format":"custom","enum":["","abc"],"default":"","const":"abc"},
-                  "count":{"type":"integer","minimum":0,"maximum":20,"exclusiveMinimum":-1,
-                    "exclusiveMaximum":21,"multipleOf":2,"default":0,"const":2,"enum":[0,2,20]},
-                  "ratio":{"type":"number","minimum":0.0,"maximum":1.0,"exclusiveMinimum":-0.5,
-                    "exclusiveMaximum":1.5,"multipleOf":0.25,"default":0.0,"const":0.5,"enum":[0.0,0.5,1.0]},
-                  "flag":{"type":"boolean","default":false,"const":true},
+                    "enum":["","abc"]},
+                  "fixedText":{"type":"string","const":"abc"},
+                  "count":{"type":"integer","minimum":0,"maximum":20,"enum":[0,2,20]},
+                  "fixedCount":{"type":"integer","const":2},
+                  "ratio":{"type":"number","minimum":0.0,"maximum":1.0,"enum":[0.0,0.5,1.0]},
+                  "fixedRatio":{"type":"number","const":0.5},
+                  "flag":{"type":"boolean","const":true},
                   "items":{"type":"array","items":{"type":"integer"},"minItems":0,"maxItems":3,"uniqueItems":false},
                   "plain":{"type":"string"},"enabled":{"type":"boolean"},
                   "texts":{"type":"array","items":{"type":"string"}},
@@ -48,11 +52,25 @@ class StructuredToolSchemaTest {
                 """), schema);
     }
 
+    /**
+     * The invariant that makes the annotation surface trustworthy: everything the builder can emit is
+     * a keyword the contract enforces. A new annotation property that reaches the schema without a
+     * matching rule fails here rather than reaching a model as an unkept promise.
+     */
+    @Test
+    void everyEmittedKeywordIsEnforced() throws Exception {
+        Set<String> emitted = emittedKeywords(parse(Complete.class));
+
+        assertEquals(new TreeSet<>(emitted), new TreeSet<>(ToolArgumentContract.ENFORCED_KEYWORDS),
+                "the complete fixture must exercise every enforced keyword");
+        assertTrue(ToolArgumentContract.ENFORCED_KEYWORDS.containsAll(emitted),
+                "unregistered keywords were emitted: " + difference(emitted));
+    }
+
     @Test
     void explicitOpenObjectAndBooleanTrueArePreserved() throws Exception {
         JsonNode schema = parse(Open.class);
         assertTrue(schema.path("additionalProperties").booleanValue());
-        assertTrue(schema.at("/properties/flag/default").booleanValue());
         assertFalse(schema.at("/properties/flag/const").booleanValue());
         assertFalse(schema.has("required"));
     }
@@ -64,6 +82,38 @@ class StructuredToolSchemaTest {
         assertTrue(error.getMessage().contains(declaration.getAnnotation(Tool.class).id()));
     }
 
+    /**
+     * Every keyword the builder emitted, with the array's item type folded into {@code items.type}
+     * so one entry in the enforced set covers both. {@code description} is the one member the
+     * framework only shows to the model, and structural containers are walked rather than counted.
+     */
+    private static Set<String> emittedKeywords(JsonNode schema) {
+        Set<String> keywords = new LinkedHashSet<>();
+        schema.fieldNames().forEachRemaining(name -> collect(name, schema.get(name), keywords));
+        schema.path("properties").properties().forEach(property ->
+                property.getValue().fieldNames().forEachRemaining(
+                        name -> collect(name, property.getValue().get(name), keywords)));
+        return keywords;
+    }
+
+    private static void collect(String name, JsonNode value, Set<String> keywords) {
+        switch (name) {
+            case "description", "properties" -> { }
+            case "items" -> value.fieldNames().forEachRemaining(child -> {
+                if (!"description".equals(child)) {
+                    keywords.add("items." + child);
+                }
+            });
+            default -> keywords.add(name);
+        }
+    }
+
+    private static Set<String> difference(Set<String> emitted) {
+        Set<String> unregistered = new LinkedHashSet<>(emitted);
+        unregistered.removeAll(ToolArgumentContract.ENFORCED_KEYWORDS);
+        return unregistered;
+    }
+
     private JsonNode parse(Class<?> declaration) throws Exception {
         ToolDefinition<AnnotationToolDefinitionFactoryTest.TestExecutor> definition = factory.create(
                 declaration.getAnnotation(Tool.class), new AnnotationToolDefinitionFactoryTest.TestExecutor());
@@ -73,16 +123,19 @@ class StructuredToolSchemaTest {
     @Tool(id = "complete", name = "complete", description = "All constraints", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
             parameters = @ObjectValue(properties = {
                     @ToolProperty(key = "text", value = @Value(type = ValueType.STRING, description = "Text",
-                            stringValue = @StringValue(minLength = 0, maxLength = 8, pattern = "[a-z]*", format = "custom",
-                                    enums = {"", "abc"}, defaultValue = "", constValue = "abc"))),
+                            stringValue = @StringValue(minLength = 0, maxLength = 8, enums = {"", "abc"}))),
+                    @ToolProperty(key = "fixedText", value = @Value(type = ValueType.STRING,
+                            stringValue = @StringValue(constValue = "abc"))),
                     @ToolProperty(key = "count", value = @Value(type = ValueType.INTEGER,
-                            integerValue = @IntegerValue(minimum = 0, maximum = 20, exclusiveMinimum = -1,
-                                    exclusiveMaximum = 21, multiple = 2, defaultValue = 0, constValue = 2, enums = {0,2,20}))),
+                            integerValue = @IntegerValue(minimum = 0, maximum = 20, enums = {0,2,20}))),
+                    @ToolProperty(key = "fixedCount", value = @Value(type = ValueType.INTEGER,
+                            integerValue = @IntegerValue(constValue = 2))),
                     @ToolProperty(key = "ratio", value = @Value(type = ValueType.NUMBER,
-                            numberValue = @NumberValue(minimum = 0, maximum = 1, exclusiveMinimum = -0.5,
-                                    exclusiveMaximum = 1.5, multiple = 0.25, defaultValue = 0, constValue = 0.5, enums = {0,0.5,1}))),
+                            numberValue = @NumberValue(minimum = 0, maximum = 1, enums = {0,0.5,1}))),
+                    @ToolProperty(key = "fixedRatio", value = @Value(type = ValueType.NUMBER,
+                            numberValue = @NumberValue(constValue = 0.5))),
                     @ToolProperty(key = "flag", value = @Value(type = ValueType.BOOLEAN,
-                            booleanValue = @BooleanValue(defaultValue = OptionalBoolean.FALSE, constValue = OptionalBoolean.TRUE))),
+                            booleanValue = @BooleanValue(constValue = OptionalBoolean.TRUE))),
                     @ToolProperty(key = "items", value = @Value(type = ValueType.ARRAY,
                             arrayValue = @ArrayValue(itemType = ScalarType.INTEGER, minItems = 0, maxItems = 3, uniqueItems = OptionalBoolean.FALSE))),
                     @ToolProperty(key = "plain", value = @Value(type = ValueType.STRING)),
@@ -98,7 +151,7 @@ class StructuredToolSchemaTest {
 
     @Tool(id = "open", name = "open", description = "Explicit true", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
             parameters = @ObjectValue(properties = @ToolProperty(key = "flag", value = @Value(type = ValueType.BOOLEAN,
-                    booleanValue = @BooleanValue(defaultValue = OptionalBoolean.TRUE, constValue = OptionalBoolean.FALSE))),
+                    booleanValue = @BooleanValue(constValue = OptionalBoolean.FALSE))),
                     additionalProperties = OptionalBoolean.TRUE))
     static class Open { }
 
@@ -131,16 +184,12 @@ class StructuredToolSchemaTest {
     static class InactiveNumber { }
 
     @Tool(id = "InactiveBoolean", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
-            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.STRING, booleanValue = @BooleanValue(defaultValue = OptionalBoolean.FALSE)))))
+            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.STRING, booleanValue = @BooleanValue(constValue = OptionalBoolean.FALSE)))))
     static class InactiveBoolean { }
 
     @Tool(id = "InactiveArray", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
             parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.STRING, arrayValue = @ArrayValue(minItems = 0)))))
     static class InactiveArray { }
-
-    @Tool(id = "StringDefaultMany", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
-            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.STRING, stringValue = @StringValue(defaultValue = {"a","b"})))))
-    static class StringDefaultMany { }
 
     @Tool(id = "StringConstMany", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
             parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.STRING, stringValue = @StringValue(constValue = {"a","b"})))))
@@ -174,21 +223,9 @@ class StructuredToolSchemaTest {
             parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.INTEGER, integerValue = @IntegerValue(minimum = 2, maximum = 1)))))
     static class IntegerRange { }
 
-    @Tool(id = "IntegerExclusive", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
-            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.INTEGER, integerValue = @IntegerValue(exclusiveMinimum = 1, maximum = 1)))))
-    static class IntegerExclusive { }
-
-    @Tool(id = "IntegerMultiple", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
-            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.INTEGER, integerValue = @IntegerValue(multiple = 0)))))
-    static class IntegerMultiple { }
-
     @Tool(id = "IntegerEnumDuplicates", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
             parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.INTEGER, integerValue = @IntegerValue(enums = {1,1})))))
     static class IntegerEnumDuplicates { }
-
-    @Tool(id = "NumberMany", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
-            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.NUMBER, numberValue = @NumberValue(defaultValue = {0,1})))))
-    static class NumberMany { }
 
     @Tool(id = "NumberNaN", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
             parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.NUMBER, numberValue = @NumberValue(minimum = Double.NaN)))))
@@ -202,14 +239,6 @@ class StructuredToolSchemaTest {
             parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.NUMBER, numberValue = @NumberValue(minimum = 2, maximum = 1)))))
     static class NumberRange { }
 
-    @Tool(id = "NumberExclusive", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
-            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.NUMBER, numberValue = @NumberValue(minimum = 1, exclusiveMaximum = 1)))))
-    static class NumberExclusive { }
-
-    @Tool(id = "NumberMultiple", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
-            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.NUMBER, numberValue = @NumberValue(multiple = -1)))))
-    static class NumberMultiple { }
-
     @Tool(id = "NumberEnumDuplicates", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
             parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.NUMBER, numberValue = @NumberValue(enums = {0.0,-0.0})))))
     static class NumberEnumDuplicates { }
@@ -218,7 +247,19 @@ class StructuredToolSchemaTest {
             parametersJsonSchema = "{}", parameters = @ObjectValue(additionalProperties = OptionalBoolean.FALSE))
     static class MixedRaw { }
 
+    @Tool(id = "StringEnumAndConst", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
+            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.STRING, stringValue = @StringValue(enums = {"a"}, constValue = "a")))))
+    static class StringEnumAndConst { }
+
+    @Tool(id = "IntegerEnumAndConst", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
+            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.INTEGER, integerValue = @IntegerValue(enums = {1}, constValue = 1)))))
+    static class IntegerEnumAndConst { }
+
+    @Tool(id = "NumberEnumAndConst", name = "invalid", description = "Invalid declaration", executor = AnnotationToolDefinitionFactoryTest.TestExecutor.class,
+            parameters = @ObjectValue(properties = @ToolProperty(key = "x", value = @Value(type = ValueType.NUMBER, numberValue = @NumberValue(enums = {1.0}, constValue = 1.0)))))
+    static class NumberEnumAndConst { }
+
     static Stream<Class<?>> invalidDeclarations() {
-        return Stream.of(UnknownRequired.class, DuplicateRequired.class, BlankKey.class, DuplicateKey.class, InactiveString.class, InactiveInteger.class, InactiveNumber.class, InactiveBoolean.class, InactiveArray.class, StringDefaultMany.class, StringConstMany.class, StringNegative.class, StringRange.class, StringEnumDuplicates.class, ArrayNegative.class, ArrayRange.class, IntegerMany.class, IntegerRange.class, IntegerExclusive.class, IntegerMultiple.class, IntegerEnumDuplicates.class, NumberMany.class, NumberNaN.class, NumberInfinite.class, NumberRange.class, NumberExclusive.class, NumberMultiple.class, NumberEnumDuplicates.class, MixedRaw.class);
+        return Stream.of(UnknownRequired.class, DuplicateRequired.class, BlankKey.class, DuplicateKey.class, InactiveString.class, InactiveInteger.class, InactiveNumber.class, InactiveBoolean.class, InactiveArray.class, StringConstMany.class, StringNegative.class, StringRange.class, StringEnumDuplicates.class, StringEnumAndConst.class, ArrayNegative.class, ArrayRange.class, IntegerMany.class, IntegerRange.class, IntegerEnumDuplicates.class, IntegerEnumAndConst.class, NumberNaN.class, NumberInfinite.class, NumberRange.class, NumberEnumDuplicates.class, NumberEnumAndConst.class, MixedRaw.class);
     }
 }

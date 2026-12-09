@@ -7,6 +7,8 @@ import com.summit.core.tool.*;
 import com.summit.harness.springbootautoconfigure.properties.tool.ToolProperties;
 import com.summit.harness.springbootautoconfigure.toolHelper.ToolRegister;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
+import com.summit.runtime.tool.ToolArgumentContractPolicy;
+import com.summit.runtime.tool.WorkspaceAccessToolPolicy;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -39,6 +41,23 @@ public class CommonToolAutoConfiguration {
 
 
 
+
+    /**
+     * Rejects a call whose arguments break a contract its own schema declares (required, enum,
+     * collection bounds). A policy, not a tool interceptor: only a policy can turn the violation into
+     * a rejection result without entering the executor, its interceptor chain and its timeout.
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ToolArgumentContractPolicy toolArgumentContractPolicy() {
+        return new ToolArgumentContractPolicy();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public WorkspaceAccessToolPolicy workspaceAccessToolPolicy() {
+        return new WorkspaceAccessToolPolicy();
+    }
 
     @Bean
     @ConditionalOnMissingBean(ToolExecutionManager.class)

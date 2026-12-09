@@ -6,9 +6,11 @@ import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.interceptor.InterceptorProcessor;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
+import com.summit.core.tool.ToolExecutionPolicy;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.toolHelper.ToolRegister;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.DefaultApplicationArguments;
@@ -77,6 +79,17 @@ class ToolRegistrationAutoConfigurationTest {
         }
     }
 
+    @Test
+    void toolAutoConfigurationRegistersBothFrameworkExecutionPolicies() {
+        try (AnnotationConfigApplicationContext context = context()) {
+            context.refresh();
+
+            assertEquals(List.of("toolArgumentContractPolicy", "workspaceAccessToolPolicy"),
+                    context.getBeansOfType(ToolExecutionPolicy.class).keySet().stream().sorted().toList(),
+                    "A policy missing here is enforced nowhere: the manager only runs the policies it is given");
+        }
+    }
+
     private AnnotationConfigApplicationContext context() {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
@@ -91,7 +104,7 @@ class ToolRegistrationAutoConfigurationTest {
             executor = AutoConfiguredExecutor.class)
     static class AutoConfiguredExecutor implements ToolExecutor {
         @Override
-        public ToolExecuteResult execute(ToolExecution execution) {
+        public @NonNull ToolExecuteResult execute(ToolExecution execution) {
             return ToolExecuteResult.success("auto-configured");
         }
     }

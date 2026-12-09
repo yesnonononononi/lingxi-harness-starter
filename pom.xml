@@ -34,25 +34,24 @@
 
     <modules>
         <module>harness-core</module>
-        <module>harness-adapter-langchain4j</module>
         <module>lingxi-harness-spring-boot-starter</module>
         <module>harness-spring-boot-autoconfigure</module>
         <module>harness-runtime</module>
         <module>harness-kernel-tools</module>
-        <module>harness-sandbox-mxc</module>
+        <module>harness-sandbox-windows</module>
+        <module>harness-net</module>
     </modules>
 
 
     <properties>
         <java.version>21</java.version>
         <lingxi-harness.version>1.1.8-SNAPSHOT</lingxi-harness.version>
-        <langchain4j.version>1.22.0</langchain4j.version>
-        <langchain4j-mcp.version>1.22.0-beta32</langchain4j-mcp.version>
         <lombok.version>1.18.46</lombok.version>
         <java-diff-utils.version>4.15</java-diff-utils.version>
         <commonmark-ext-yaml-front-matter.version>0.22.0</commonmark-ext-yaml-front-matter.version>
-        <java-mcp.version>2.0.1</java-mcp.version>
+        <java-mcp.version>2.0.0</java-mcp.version>
         <spring-boot.version>4.1.1</spring-boot.version>
+        <jtokkit.version>1.1.0</jtokkit.version>
     </properties>
 
 
@@ -62,7 +61,7 @@
 
             <dependency>
                 <groupId>io.github.yesnonononononi</groupId>
-                <artifactId>harness-sandbox-mxc</artifactId>
+                <artifactId>harness-sandbox-windows</artifactId>
                 <version>${lingxi-harness.version}</version>
             </dependency>
 
@@ -88,9 +87,10 @@
             </dependency>
             <dependency>
                 <groupId>io.github.yesnonononononi</groupId>
-                <artifactId>harness-adapter-langchain4j</artifactId>
-                <version>${lingxi-harness.version}</version>
+                <artifactId>harness-net</artifactId>
+                <version>1.1.8-SNAPSHOT</version>
             </dependency>
+
             <dependency>
                 <groupId>io.github.yesnonononononi</groupId>
                 <artifactId>harness-spring-boot-autoconfigure</artifactId>
@@ -109,26 +109,16 @@
 
 
 
+            <!-- Core artifact only: the aggregate mcp artifact pulls mcp-json-jackson3 (Jackson 3). -->
             <dependency>
-                <groupId>dev.langchain4j</groupId>
-                <artifactId>langchain4j-core</artifactId>
-                <version>${langchain4j.version}</version>
+                <groupId>io.modelcontextprotocol.sdk</groupId>
+                <artifactId>mcp-core</artifactId>
+                <version>${java-mcp.version}</version>
             </dependency>
             <dependency>
-                <groupId>dev.langchain4j</groupId>
-                <artifactId>langchain4j-open-ai</artifactId>
-                <version>${langchain4j.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.langchain4j</groupId>
-                <artifactId>langchain4j-anthropic</artifactId>
-                <version>${langchain4j.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.langchain4j</groupId>
-                <artifactId>langchain4j-mcp</artifactId>
-                <version>${langchain4j-mcp.version}</version>
-                <scope>compile</scope>
+                <groupId>com.knuddels</groupId>
+                <artifactId>jtokkit</artifactId>
+                <version>${jtokkit.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.projectlombok</groupId>

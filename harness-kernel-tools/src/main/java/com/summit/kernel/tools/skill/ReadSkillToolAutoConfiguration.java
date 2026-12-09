@@ -53,7 +53,7 @@ public class ReadSkillToolAutoConfiguration {
                         }
                         """)
                 .maxOutput(properties.getMaxOutput())
-                .timeout(Math.max(properties.getTimeout().toSeconds(), 1L))
+                .timeout(Math.max(properties.getTimeout().toMillis(), 1L))
                 .build();
     }
 }

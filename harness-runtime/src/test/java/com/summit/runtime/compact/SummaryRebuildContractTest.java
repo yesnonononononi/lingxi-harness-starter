@@ -1,15 +1,18 @@
 package com.summit.runtime.compact;
 
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
+import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.SystemMessageEntity;
+import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.runtime.conversation.DefaultConversationManager;
@@ -18,6 +21,7 @@ import com.summit.runtime.prompt.SystemPromptAssembler;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import com.summit.core.conversation.event.ContextEventPublisher;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.summit.core.conversation.CheckpointSaver;
 
 /**
  * The two non-deletable contracts of a summary rebuild (design §3.4) — cases 10 to 12 of §8.2.
@@ -38,12 +43,37 @@ class SummaryRebuildContractTest {
     private static final double OVER_THRESHOLD = 0.95;
     private static final String SUMMARY_JSON = "{\"summary\":\"SUMMARY-PREVIOUS\",\"goal\":\"goal\"}";
 
-    /** Case 10 (P0-2 regression): every user message survives the rebuild, in original order. */
     @Test
-    void summaryRebuildKeepsAllUserMessages() {
-        DefaultConversationManager conversations = new DefaultConversationManager(ContextAttachmentProvider.NONE);
-        // The trailing assistant messages carry no thinking, so retainableTail() keeps nothing:
-        // without premise B every user message but the newest one disappears here.
+    void consecutiveRebuildsPreservePendingInputUntilALaterReply() {
+        DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
+        AiMessageEntity earlierReply = AiMessageEntity.builder().text("earlier reply").build();
+        UserMessageEntity notification = UserMessageEntity.from("incoming mail").markPendingCompaction();
+        Execution execution = execution(SystemMessageEntity.builder().text("system").build(),
+                UserMessageEntity.from("question"), earlierReply, notification);
+
+        conversations.rebuildContext("first summary", execution, CheckpointSaver.NONE);
+        conversations.rebuildContext("second summary before delivery", execution, CheckpointSaver.NONE);
+
+        assertEquals(List.of("question", "incoming mail"), userTexts(execution));
+        assertEquals(List.of(earlierReply, notification), execution.getMessages().subList(3, 5));
+        assertEquals(false, notification.getAttrs().get(UserMessageEntity.COMPACT));
+
+        execution.getMessages().add(AiMessageEntity.builder().text("mail received").build());
+        conversations.rebuildContext("summary after delivery", execution, CheckpointSaver.NONE);
+
+        UserMessageEntity delivered = execution.getMessages().stream().filter(message -> message.text().equals("incoming mail"))
+                .map(UserMessageEntity.class::cast).findFirst().orElseThrow();
+        assertEquals(true, delivered.getAttrs().get(UserMessageEntity.COMPACT));
+        assertEquals(false, notification.getAttrs().get(UserMessageEntity.COMPACT));
+
+        conversations.rebuildContext("summary of processed mail", execution, CheckpointSaver.NONE);
+        assertEquals(List.of("question"), userTexts(execution));
+    }
+
+    /** Earlier answered user turns are absorbed by the summary; only the latest user turn survives. */
+    @Test
+    void summaryRebuildDropsEarlierAnsweredUserMessages() {
+        DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         Execution execution = execution(
                 SystemMessageEntity.builder().text("LEADING").build(),
                 UserMessageEntity.from("user-one"),
@@ -52,26 +82,27 @@ class SummaryRebuildContractTest {
                 AiMessageEntity.builder().text("answer-two").build(),
                 UserMessageEntity.from("user-three"));
 
-        conversations.rebuildContext("compressed summary", execution);
+        conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
 
-        assertEquals(List.of("user-one", "user-two", "user-three"), userTexts(execution),
-                "a summary rebuild must keep every user message of the compressed context");
+        assertEquals(List.of("user-three"), userTexts(execution),
+                "earlier answered user turns must not be replayed as open user messages");
     }
 
     /** Case 11 (premise A): the second summarize round sees the previous summary. */
     @Test
     void summaryInputIncludesPreviousSummarySystemMessage() {
         List<ChatRequestEntity> requests = new ArrayList<>();
-        DefaultConversationManager conversations = new DefaultConversationManager(ContextAttachmentProvider.NONE);
+        DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         StubContextTokenizer tokenizer = new StubContextTokenizer(OVER_THRESHOLD);
         ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 100_000,
-                new RuntimeEventPublisher(List.of()), 1);
-        DefaultModelCompacter compacter = new DefaultModelCompacter(request -> {
+                new ContextEventPublisher(List.of()), 1);
+        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
             requests.add(request);
             return ChatResponseEntity.builder()
                     .aiMessageEntity(AiMessageEntity.builder().text(SUMMARY_JSON).build())
                     .build();
-        }, conversations, id -> Optional.empty(), usage);
+        }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
         Execution execution = execution(
                 SystemMessageEntity.builder().text("LEADING-SYSTEM-PROMPT").build(),
                 UserMessageEntity.from("history the first round compresses"));
@@ -91,12 +122,12 @@ class SummaryRebuildContractTest {
     @Test
     void summaryRebuildKeepsLeadingSystemAndAttachment() {
         DefaultConversationManager conversations =
-                new DefaultConversationManager(executionId -> Optional.of("ATTACHMENT-STATE-42"));
+                DefaultConversationManager.builder().contextAttachmentProvider(executionId -> Optional.of("ATTACHMENT-STATE-42")).build();
         Execution execution = execution(
                 SystemMessageEntity.builder().text("LEADING").build(),
                 UserMessageEntity.from("user-one"));
 
-        conversations.rebuildContext("compressed summary", execution);
+        conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
 
         List<Message> rebuilt = execution.getMessages();
         assertEquals("LEADING", rebuilt.getFirst().text(),
@@ -126,26 +157,22 @@ class SummaryRebuildContractTest {
     }
 
     /**
-     * Case 10b: premise B survives the answered-trailing-turn path.
-     *
-     * <p>The {@code compact_context} tool rebuild passes {@code answeredTrailingUserTurn=true}, for
-     * which {@code retainableTail()} returns nothing. The old behaviour then dropped <b>every</b>
-     * user message and injected a bare "continue" prompt, losing what the user actually asked for.
-     * Premise B (design §3.4) overrides that: all user messages must still survive the rebuild.</p>
+     * An answered earlier turn is dropped while the latest user message survives without injecting
+     * a redundant continue prompt.
      */
     @Test
-    void summaryRebuildKeepsAllUserMessagesEvenWhenTrailingTurnAnswered() {
-        DefaultConversationManager conversations = new DefaultConversationManager(ContextAttachmentProvider.NONE);
+    void summaryRebuildDropsEarlierTurnEvenWhenTrailingTurnExists() {
+        DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         Execution execution = execution(
                 SystemMessageEntity.builder().text("LEADING").build(),
                 UserMessageEntity.from("user-one"),
                 AiMessageEntity.builder().text("answer-one").build(),
                 UserMessageEntity.from("user-two"));
 
-        conversations.rebuildContext("compressed summary", execution);
+        conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
 
-        assertEquals(List.of("user-one", "user-two"), userTexts(execution),
-                "an answered trailing turn must not drop the earlier user messages");
+        assertEquals(List.of("user-two"), userTexts(execution),
+                "only the latest user message survives the rebuild");
         boolean injectedContinuePrompt = execution.getMessages().stream()
                 .filter(UserMessageEntity.class::isInstance)
                 .map(Message::text)
@@ -162,16 +189,19 @@ class SummaryRebuildContractTest {
     void oversizedTrailingTurnIsShrunkToItsLastAssistantMessage() {
         // Small cap so the trailing turn (everything after the last user message) clearly exceeds
         // TAIL_COMPACT_THRESHOLD (20%) of it.
-        DefaultConversationManager conversations = new DefaultConversationManager(
-                new DefaultTokenizer(), 900, null, ContextAttachmentProvider.NONE,
-                SystemPromptAssembler::new, null);
+        DefaultConversationManager conversations = DefaultConversationManager.builder()
+                .tokenizer(new DefaultTokenizer())
+                .maxTokens(900)
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .promptAssemblerFactory(SystemPromptAssembler::new)
+                .build();
         Execution execution = execution(
                 SystemMessageEntity.builder().text("LEADING").build(),
                 UserMessageEntity.from("do the work"),
                 AiMessageEntity.builder().text("OLDSTEP " + "x".repeat(700)).build(),
                 AiMessageEntity.builder().text("NEWSTEP " + "y".repeat(200)).build());
 
-        conversations.rebuildContext("compressed summary", execution);
+        conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
 
         List<String> texts = execution.getMessages().stream().map(Message::text).toList();
         assertFalse(texts.stream().anyMatch(t -> t != null && t.contains("OLDSTEP")),
@@ -185,14 +215,14 @@ class SummaryRebuildContractTest {
     /** A summary rebuild strips the stale thinking signature from the trailing assistant turn. */
     @Test
     void summaryRebuildStripsTheStaleThinkingSignatureFromTheTrailingTurn() {
-        DefaultConversationManager conversations = new DefaultConversationManager(ContextAttachmentProvider.NONE);
+        DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         Execution execution = execution(
                 SystemMessageEntity.builder().text("LEADING").build(),
                 UserMessageEntity.from("continue"),
                 AiMessageEntity.builder().text("answer").thinking("OLD-THINKING")
                         .attributes(java.util.Map.of("signature", "OLD-SIG")).build());
 
-        conversations.rebuildContext("compressed summary", execution);
+        conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
 
         AiMessageEntity retained = execution.getMessages().stream()
                 .filter(AiMessageEntity.class::isInstance).map(AiMessageEntity.class::cast)
@@ -205,6 +235,44 @@ class SummaryRebuildContractTest {
                 "the stale thinking signature attribute is removed");
     }
 
+    @Test
+    void oversizedToolTrailingTurnKeepsLatestUserAndRecentToolGroupsWithoutDuplicates() {
+        DefaultConversationManager conversations = DefaultConversationManager.builder()
+                .tokenizer(new DefaultTokenizer())
+                .maxTokens(900)
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .promptAssemblerFactory(SystemPromptAssembler::new)
+                .build();
+        AiMessageEntity tc1 = AiMessageEntity.builder().toolCalls(List.of(new ToolCallRequest("c1", "t", 0, "{}"))).build();
+        ToolMessageEntity tr1 = ToolMessageEntity.builder().id("c1").name("t").toolOutput("x".repeat(600)).build();
+        AiMessageEntity tc2 = AiMessageEntity.builder().toolCalls(List.of(new ToolCallRequest("c2", "t", 0, "{}"))).build();
+        ToolMessageEntity tr2 = ToolMessageEntity.builder().id("c2").name("t").toolOutput("out2").build();
+        AiMessageEntity tc3 = AiMessageEntity.builder().toolCalls(List.of(new ToolCallRequest("c3", "t", 0, "{}"))).build();
+        ToolMessageEntity tr3 = ToolMessageEntity.builder().id("c3").name("t").toolOutput("out3").build();
+        AiMessageEntity tc4 = AiMessageEntity.builder().toolCalls(List.of(new ToolCallRequest("c4", "t", 0, "{}"))).build();
+        ToolMessageEntity tr4 = ToolMessageEntity.builder().id("c4").name("t").toolOutput("out4").build();
+        UserMessageEntity earlyNotice = UserMessageEntity.from("early notice").markPendingCompaction();
+        UserMessageEntity lateNotice = UserMessageEntity.from("late notice").markPendingCompaction();
+
+        Execution execution = execution(
+                SystemMessageEntity.builder().text("LEADING").build(),
+                UserMessageEntity.from("old question"),
+                AiMessageEntity.builder().text("old answer").build(),
+                UserMessageEntity.from("current task"),
+                tc1, tr1, earlyNotice, tc2, tr2, tc3, tr3, tc4, tr4, lateNotice);
+
+        conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
+
+        List<Message> rebuilt = execution.getMessages();
+        assertEquals(List.of("current task", "late notice"), userTexts(execution),
+                "latest real user message survives once and early notice before cut point is dropped");
+        assertFalse(rebuilt.contains(tc1), "oldest tool group beyond MAX_GROUP=3 is dropped");
+        assertTrue(rebuilt.contains(tc2) && rebuilt.contains(tc3) && rebuilt.contains(tc4),
+                "last 3 tool-call groups survive in order");
+        assertEquals(1, rebuilt.stream().filter(lateNotice::equals).count(),
+                "trailing compact notification must not be duplicated");
+    }
+
     private static Execution execution(Message... messages) {
         List<Message> copy = new ArrayList<>(List.of(messages));
         String systemPrompt = copy.stream()
@@ -213,7 +281,12 @@ class SummaryRebuildContractTest {
                 .findFirst()
                 .orElse("");
         return Execution.builder().id("execution-1")
-                .agentRequest(AgentRequest.builder().messages(copy).systemPrompt(systemPrompt).build())
+                .agentRequest(AgentRequest.builder()
+                        .contextSpec(ContextSpec.builder()
+                                .context(copy)
+                                .systemPrompt(systemPrompt)
+                                .build())
+                        .build())
                 .messages(copy).build();
     }
 

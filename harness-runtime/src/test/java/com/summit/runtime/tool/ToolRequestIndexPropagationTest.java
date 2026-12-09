@@ -8,6 +8,8 @@ import com.summit.core.conversation.event.ToolCallStartEvent;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.tool.*;
+import com.summit.core.agent.ToolSpec;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -114,7 +116,7 @@ class ToolRequestIndexPropagationTest {
     void timedOutCallRetainsPositionOnItsTerminalEvent() {
         RecordingListener listener = new RecordingListener();
         CountDownLatch neverReleased = new CountDownLatch(1);
-        ToolDefinition<?> tool = tool(1L, execution -> {
+        ToolDefinition<?> tool = tool(1_000L, execution -> {
             await(neverReleased, 30);
             return ToolExecuteResult.success("late");
         });
@@ -144,7 +146,7 @@ class ToolRequestIndexPropagationTest {
     private static ToolDefinition<?> tool(long timeout, ToolExecutor executor) {
         ToolExecutor hostExecutor = new ToolExecutor() {
             @Override
-            public ToolExecuteResult execute(ToolExecution execution) { return executor.execute(execution); }
+            public @NonNull ToolExecuteResult execute(ToolExecution execution) { return executor.execute(execution); }
 
             @Override
             public boolean requiresWorkspace() { return false; }
@@ -176,12 +178,13 @@ class ToolRequestIndexPropagationTest {
                 .requests(requests)
                 .executionId("execution-1")
                 .attributes(Map.of())
-                .allowedTools(allowedTools)
+                .toolSpec(ToolSpec.builder().toolList(allowedTools).build())
                 .responseId(RESPONSE_ID)
                 .build();
     }
 
     private static class RecordingListener implements RuntimeListener {
+        @Override public int order() { return 0; }
         private final List<ToolCallStartEvent> starts = new CopyOnWriteArrayList<>();
         private final List<ToolCallEndEvent> ends = new CopyOnWriteArrayList<>();
 

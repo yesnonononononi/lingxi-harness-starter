@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.conversation.api.ChatResponseEntity;
@@ -337,7 +338,8 @@ class DefaultLoopInterceptorProcessorTest {
 
     @Test
     void aNullRegistryIsRejectedAtConstruction() {
-        assertThrows(NullPointerException.class, () -> new DefaultLoopInterceptorProcessor(null));
+        assertThrows(NullPointerException.class, () -> new DefaultLoopInterceptorProcessor((LoopInterceptorFactory) null));
+        assertThrows(NullPointerException.class, () -> new DefaultLoopInterceptorProcessor((List<LoopInterceptor>) null));
     }
 
     /** {@link LoopInterceptor#NOOP} stays a lambda-compatible default with the lowest order. */
@@ -434,8 +436,8 @@ class DefaultLoopInterceptorProcessorTest {
     @Test
     void loopCountTracksRoundsAcrossTheWholeRun() {
         Execution execution = execution();
-        LoopContext context = new LoopContext(LoopMessages.builder().execution(execution).build(),
-                new ExecutionControlSignal("e-1"), 0, messages -> { });
+        LoopContext context = LoopContext.withCompactionCounter(LoopMessages.builder().execution(execution).build(),
+                new ExecutionControlSignal("e-1"), () -> 0, null, messages -> { });
 
         assertEquals(0, context.loopCount());
         execution.incrementModelAttempts();
@@ -444,24 +446,20 @@ class DefaultLoopInterceptorProcessorTest {
     }
 
     private static LoopContext context() {
-        return new LoopContext(LoopMessages.builder().execution(execution()).build(),
-                new ExecutionControlSignal("e-1"), 0, messages -> { });
+        return LoopContext.withCompactionCounter(LoopMessages.builder().execution(execution()).build(),
+                new ExecutionControlSignal("e-1"), () -> 0, null, messages -> { });
     }
 
     @Test
-    void compactionCounterIsLiveWithoutChangingTheExistingConstructor() {
+    void compactionCounterStaysLiveAndAnOmittedCounterIsNullable() {
         AtomicInteger counter = new AtomicInteger();
-        LoopMessages messages = LoopMessages.builder().execution(execution()).build();
-        ExecutionControlSignal signal = new ExecutionControlSignal("e-1");
-        LoopContext live = LoopContext.withCompactionCounter(messages, signal, counter::get, ignored -> { });
-        LoopContext fixed = new LoopContext(messages, signal, 7, ignored -> { });
-        LoopContext nullable = new LoopContext(messages, signal, null, ignored -> { });
+        LoopContext live = LoopContext.withCompactionCounter(LoopMessages.builder().execution(execution()).build(),
+                new ExecutionControlSignal("e-1"), counter::get, null, ignored -> { });
 
         assertEquals(0, live.getConsecutiveCompactTurns());
         counter.set(2);
         assertEquals(2, live.getConsecutiveCompactTurns());
-        assertEquals(7, fixed.getConsecutiveCompactTurns());
-        assertNull(nullable.getConsecutiveCompactTurns());
+        assertNull(LoopContext.builder().build().getConsecutiveCompactTurns());
     }
 
     private static ChatResponseEntity response() {
@@ -472,7 +470,10 @@ class DefaultLoopInterceptorProcessorTest {
     private static Execution execution() {
         return Execution.builder().id("e-1").agentId("a-1").executionState(ExecutionState.CREATED)
                 .agentRequest(AgentRequest.builder()
-                        .messages(List.of(UserMessageEntity.from("task"))).build())
+                        .contextSpec(ContextSpec.builder()
+                                .context(List.of(UserMessageEntity.from("task")))
+                                .build())
+                        .build())
                 .build();
     }
 }

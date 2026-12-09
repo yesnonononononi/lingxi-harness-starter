@@ -3,10 +3,10 @@ package com.summit.core.agent;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.summit.core.compact.ContextUsageMetric;
-import com.summit.core.conf.McpConfig;
 import com.summit.core.conversation.api.ResponseIdGenerator;
+import com.summit.core.conversation.api.ResponseMetrics;
+import com.summit.core.conversation.event.ExecutionTiming;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.TokenUsageEntity;
@@ -33,14 +33,14 @@ import java.util.*;
  * a legal transition to make, and snapshots persisted while an execution was already terminal must
  * still decode. Ordinary runtime code should use the checked variants.</p>
  *
- * <p>{@code writeToolExecuted} is retired: snapshots written before its removal still carry the
- * key, so it is ignored by name instead of failing snapshot restore.</p>
+ * <p>{@code writeToolExecuted} and {@code mcpConfig} are retired: snapshots written before their
+ * removal still carry the key, so they are ignored by name instead of failing snapshot restore.</p>
  */
 @Builder
 @Jacksonized
 @ToString
 @Data
-@JsonIgnoreProperties("writeToolExecuted")
+@JsonIgnoreProperties({"writeToolExecuted", "mcpConfig"})
 public class Execution {
     /** The unique identifier for the execution. */
     private String id;
@@ -64,16 +64,33 @@ public class Execution {
     /** The token usage for the execution. */
     private TokenUsageEntity tokenUsage;
 
+    /** Accumulated model wall clock across this execution's loop rounds, in milliseconds. */
+    private long modelMillis;
+    /** First loop round's time-to-first-token; {@code null} for a non-streaming execution. */
+    private Long firstTokenMillis;
+    /** Summed pure-generation span across rounds (each round's output minus its own TTFT). */
+    private long generationMillis;
+    /** Loop rounds that contributed timing; the TTFT divisor stays per execution, never per round. */
+    private int modelRoundCount;
+
+    /** Runtime-only context estimate; provider-reported cumulative usage remains in tokenUsage. */
+    @JsonIgnore
+    @ToString.Exclude
+    private transient ContextTokenBaseline contextTokenBaseline;
+
+    /** The counted append-only prefix and tool snapshot; message lists are referenced, never copied. */
+    public record ContextTokenBaseline(TokenUsageEntity usage, List<Message> messages,
+                                       int messageCount, int lastMessageTokens, List<?> tools) { }
+
     /**
-     * Retired copy of {@code agentRequest.mcpConfig}.
+     * Why this execution was cancelled, or {@code null} when nothing recorded a reason.
      *
-     * <p>Kept only so snapshots written before the request became the single source still restore.
-     * It is never written back: {@link Execution#create} no longer fills it, and the run resolves
-     * MCP servers from the request reference.</p>
+     * <p>Separate from {@link #errorMessage} on purpose: a cancellation is not a failure, and the two
+     * outcomes are consumed differently. A stop the loop decided on its own — an exhausted compaction
+     * streak, a tool that kept failing — names its reason here, so "why did this stop" stays
+     * answerable from the snapshot instead of only from the transcript.</p>
      */
-    @Deprecated(forRemoval = true)
-    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-    private McpConfig mcpConfig;
+    private String cancellationReason;
 
     private String errorMessage;
     /** require thinking text or not */
@@ -128,21 +145,57 @@ public class Execution {
         return this.compactionState == null ? CompactionState.none() : this.compactionState;
     }
 
+    /**
+     * How many times this execution's context has been revised, counting from one.
+     *
+     * <p>Same rule as {@link #compactionState}: it is execution history, so it lives in the snapshot
+     * and not in the singleton that produces it. A consumer needs it because the payload cannot
+     * identify a fact — two distinct revisions may carry an identical payload, and a subscriber that
+     * counts deliveries itself loses the count with its process.</p>
+     *
+     * <p>Advanced in the call that revises the context, before the snapshot is stored, so a fact
+     * never announces a number the resumed run would hand out a second time.</p>
+     */
+    private long contextRevision;
+
+    /**
+     * Takes the next context revision.
+     *
+     * <p>Only the code that just revised the context may call this: the number is the fact's
+     * identity, so taking one without publishing a fact leaves a hole nobody can explain.</p>
+     *
+     * @return the revision this change created, starting at one
+     */
+    public long nextContextRevision() {
+        return ++this.contextRevision;
+    }
+
     public void cancel(){
+        cancel(null);
+    }
+
+    /** Cancels and records why, so a self-decided stop stays explicable. */
+    public void cancel(String reason){
         this.executionState = ExecutionState.CANCELLED;
         this.completedAt = Instant.now();
+        this.cancellationReason = reason;
     }
     public static Execution create(AgentRequest request, String agentId) {
         Objects.requireNonNull(request, "agentRequest");
-        if (request.getMessages() == null || request.getMessages().isEmpty()) {
-            throw new IllegalArgumentException("AgentRequest.messages must contain the conversation context");
+
+        List<Message> context = request.getContextSpec().getContext();
+
+        if (context == null || context.isEmpty()) {
+            throw new IllegalArgumentException("AgentRequest.contextSpec.context must contain the conversation context");
         }
+
         return Execution.builder()
                 .id(request.getExecutionId() == null
                         || request.getExecutionId().isBlank()
                         ? UUID.randomUUID().toString() : request.getExecutionId())
-                .agentId(agentId).agentRequest(request)
-                .messages(new ArrayList<>(request.getMessages()))
+                .agentId(agentId)
+                .agentRequest(request)
+                .messages(new ArrayList<>(context))
                 .executionState(ExecutionState.CREATED)
                 .createAt(Instant.now()).build();
     }
@@ -150,6 +203,29 @@ public class Execution {
     public void fillContextUsage(ContextUsageMetric metric){
         if(metric == null)return;
         this.contextUsageMetric = metric;
+    }
+
+    /**
+     * Accumulates one loop round's timing into this execution.
+     *
+     * <p>TTFT is captured from the first round only: a turn's "time to first token" is what the user
+     * waits for, so later tool rounds must not dilute it. The model wall clock is summed across every
+     * round, because that is the compute actually spent on this turn. {@code null} metrics are ignored
+     * so a round that produced no response contributes nothing rather than a bogus zero.</p>
+     */
+    public void recordModelMetrics(ResponseMetrics metrics){
+        if(metrics == null)return;
+        if(this.modelRoundCount == 0){
+            this.firstTokenMillis = metrics.firstTokenMillis();
+        }
+        this.modelRoundCount++;
+        this.modelMillis += metrics.outputMillis();
+        this.generationMillis += metrics.generationMillis();
+    }
+
+    /** Snapshot of accumulated timing for the terminal event. */
+    public ExecutionTiming toTiming(){
+        return new ExecutionTiming(modelMillis, firstTokenMillis, modelRoundCount, generationMillis);
     }
     public void start(){
         this.executionState = ExecutionState.RUNNING;
@@ -231,8 +307,16 @@ public class Execution {
 
     /** Cancels an execution that has not finished yet, whether or not it ever started. */
     public void cancelChecked() {
+        cancelChecked(null);
+    }
+
+    /**
+     * Cancels with the reason the loop reported. Every cancellation path has one — an external stop,
+     * an exhausted compaction streak, a tool that kept failing — so the outcome is never anonymous.
+     */
+    public void cancelChecked(String reason) {
         requireNotTerminal();
-        cancel();
+        cancel(reason);
     }
 
     /**

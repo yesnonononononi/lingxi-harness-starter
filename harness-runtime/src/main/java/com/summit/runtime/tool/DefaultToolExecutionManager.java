@@ -1,10 +1,12 @@
 package com.summit.runtime.tool;
 
+import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.ToolCallEndEvent;
 import com.summit.core.conversation.event.ToolCallStartEvent;
 import com.summit.core.interceptor.InterceptorProcessor;
 import com.summit.core.interceptor.InvocationContext;
+import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
@@ -18,8 +20,6 @@ import java.util.concurrent.*;
 @Slf4j
 @Getter
 public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCloseable {
-    private record ToolExecutionOutcome(ToolExecuteResult result, ToolCallStatus status) {
-    }
 
     private final ToolExecutionContext toolExecutionContext;
     private final InterceptorProcessor<ToolExecution> interceptorProcessor;
@@ -66,7 +66,10 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
      * setting, and a serial batch must not be failed by unboxing a value it never consults.</p>
      */
     @Override
-    public List<ToolExecuteResult> execute(ToolExecuteCommand toolExecuteCommand) {
+    public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
+        // Normalized before anything reads a call: concurrency, resolution, admission, truncation and
+        // events must all see the remote tool a gateway call names, never the gateway itself.
+        ToolExecuteCommand toolExecuteCommand = unwrapGatewayCalls(command);
         List<ToolCallRequest> requests = toolExecuteCommand.requests();
         List<ToolExecuteResult> result = new ArrayList<>();
 
@@ -133,25 +136,24 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         if (signal != null && signal.isCancelRequired()) {
             return publishEndEvent(toolExecuteCommand, request, toolDef,
                     identified(ToolExecuteResult.err("tool execution cancelled"),
-                            request.id(), toolDef, request.requestIndex()),
-                    ToolCallStatus.CANCELLED);
+                            request.id(), toolDef, request.requestIndex(), ToolCallStatus.CANCELLED));
         }
         try {
             if (toolDef == null) {
                 return publishEndEvent(toolExecuteCommand, request, null,
-                        identified(ToolExecuteResult.err("Tool not found"),
+                        identified(ToolExecuteResult.rejected("Tool not found"),
                                 request.id(),
                                 null,
-                                request.requestIndex()
-                        ),
-                        ToolCallStatus.REJECTED);
+                                request.requestIndex(),
+                                ToolCallStatus.REJECTED
+                        ));
             }
 
             if (!admissible(toolDef, toolExecuteCommand)) {
-                return publishEndEvent(toolExecuteCommand, request, toolDef, identified(ToolExecuteResult.err(
+                return publishEndEvent(toolExecuteCommand, request, toolDef, identified(ToolExecuteResult.rejected(
                                 "Tool '" + toolDef.name() + "' is not allowed for this agent request: "
                                         + "it is not part of the tool set this run is confined to"),
-                        request.id(), toolDef, request.requestIndex()), ToolCallStatus.REJECTED);
+                        request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED));
             }
 
             ToolExecution toolExecution = createToolExecution(request, toolDef, toolExecuteCommand);
@@ -159,37 +161,63 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
             ToolExecuteResult result = applyPolicies(toolExecution);
 
             if (result != null) { // tool has not been conducted
-                result = identified(result, request.id(), toolDef, request.requestIndex());
-                ToolCallStatus status = resultStatus(result, ToolCallStatus.REJECTED);
-                return publishEndEvent(toolExecuteCommand, request, toolDef, result, status);
+                result = identified(result, request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED);
+                return publishEndEvent(toolExecuteCommand, request, toolDef, result);
             }
 
-            ToolExecutionOutcome outcome = this.executeTool(toolDef, toolExecution, toolExecuteCommand, request);
+            ToolExecuteResult executed = this.executeTool(toolDef, toolExecution, toolExecuteCommand, request);
 
-            result = identified(outcome.result(), request.id(), toolDef, request.requestIndex());
+            result = identified(executed, request.id(), toolDef, request.requestIndex(), ToolCallStatus.FAILED);
 
-            return publishEndEvent(toolExecuteCommand, request, toolDef, result, outcome.status());
+            return publishEndEvent(toolExecuteCommand, request, toolDef, result);
 
         } catch (Throwable e) {
 
-            ToolExecuteResult err = ToolExecuteResult.err("Tool execution error" + e.getMessage());
+            ToolExecuteResult err = identified(ToolExecuteResult.err("Tool execution error" + e.getMessage()),
+                    request.id(), toolDef, request.requestIndex(), ToolCallStatus.FAILED);
 
-            identified(err, request.id(), toolDef, request.requestIndex());
-
-            publishEndEvent(toolExecuteCommand, request, toolDef, err, ToolCallStatus.FAILED);
-
-            return err;
+            return publishEndEvent(toolExecuteCommand, request, toolDef, err);
         }
     }
 
     /**
-     * Whether a call is admitted under the run's whitelist: either the whitelist names the tool, or
-     * the tool belongs to this request's own {@link com.summit.core.mcp.McpToolScope} — a discovered
-     * name cannot be written into a list authored before the servers were contacted, so scope
-     * membership stands in for that entry. A {@code null} or empty whitelist admits no static tool.
+     * Rewrites each gateway call into the call of the remote tool it names (see {@link McpToolGateway}).
+     * The gate is the same one every static tool goes through: the registry holds the gateway and the
+     * run admits it — which it always does, the gateway being a framework kernel tool. Without a
+     * registered gateway, the call is not a call this run could have made, so it stays as it is and
+     * admission refuses it.
+     */
+    private ToolExecuteCommand unwrapGatewayCalls(ToolExecuteCommand command) {
+        List<ToolCallRequest> requests = command.requests();
+        if (requests == null || requests.stream().noneMatch(request -> McpToolGateway.isGateway(request.name()))) {
+            return command;
+        }
+        ToolRegistry registry = toolExecutionContext.toolRegistry();
+        ToolDefinition<?> gateway = registry.getTool(McpToolGateway.NAME);
+        if (gateway == null || !toolExecutionContext.allowToolExecution(gateway, command.requireToolSpec())) {
+            return command;
+        }
+        ToolSpec spec = command.requireToolSpec();
+        return command.withRequests(requests.stream()
+                .map(request -> McpToolGateway.unwrap(request, command.mcpToolScope(), registry, spec))
+                .toList());
+    }
+
+    /**
+     * Whether a call is admitted under the run's whitelist: either the tool is a framework kernel
+     * tool, the whitelist names it, or the tool belongs to this request's own
+     * {@link com.summit.core.mcp.McpToolScope} — a discovered name cannot be written into a list
+     * authored before the servers were contacted, so scope membership stands in for that entry. A
+     * {@code null} or empty whitelist admits no other static tool. The per-round blacklist is checked
+     * first and applies to remote tools too: it is the caller's only way to switch a tool off without
+     * changing the declarations the prefix cache is built from.
      */
     private boolean admissible(ToolDefinition<?> tool, ToolExecuteCommand command) {
-        return this.toolExecutionContext.allowToolExecution(tool, command.allowedTools())
+        ToolSpec spec = command.requireToolSpec();
+        if (tool.forbiddenBy(spec)) {
+            return false;
+        }
+        return this.toolExecutionContext.allowToolExecution(tool, spec)
                 || command.mcpToolScope().getTool(tool.name()) != null;
     }
 
@@ -207,10 +235,14 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
     private ToolExecuteResult publishEndEvent(ToolExecuteCommand command,
                                               ToolCallRequest request,
                                               ToolDefinition<?> tool,
-                                              ToolExecuteResult result,
-                                              ToolCallStatus status
+                                              ToolExecuteResult result
     ) {
         String toolName = tool == null ? request.name() : tool.name();
+        // Every exit of process() publishes through here, so this is the single place a result gets
+        // the name its failures are grouped by: normally the resolved target tool, and for a call
+        // naming a tool that does not exist, the name the model wrote — inventing names must not all
+        // land in one bucket.
+        result.setToolName(toolName);
         toolExecutionContext.runtimeEventPublisher().onToolCallOutput(new ToolCallEndEvent(
                         request.id(),
                         command.executionId(),
@@ -219,7 +251,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                         request.arguments(),
                         result.getToolOutput(),
                         mergeMetaData(command.eventMetaData(), result.getToolMetaData()),
-                        status,
+                        result.getStatus(),
                         request.requestIndex()
                 )
         );
@@ -235,7 +267,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         Workspace workspace = command.workspace();
         if (workspace == null && tool.executor().requiresWorkspace()) {
             throw new IllegalStateException(
-                    "No workspace provided for tool '" + request.name() + "': AgentRequest.workspace is required");
+                    "No workspace provided for tool '" + request.name() + "': AgentRequest.workspaceSpec is required");
         }
         return ToolExecution.builder()
                 .id(request.id())
@@ -250,16 +282,16 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 .signal(command.signal())
                 .attributes(command.attributes())
                 .eventMetaData(command.eventMetaData())
-                .allowOutsideWorkspace(command.allowOutsideWorkspace())
-                .mcpToolScope(command.mcpToolScope())
+                .accessScope(new ToolAccessScope(command.requireToolSpec(), command.mcpToolScope(),
+                        command.workspaceOptions()))
                 .build();
     }
 
 
-    private ToolExecutionOutcome executeTool(ToolDefinition<?> toolDefinition,
-                                             ToolExecution toolExecution,
-                                             ToolExecuteCommand command,
-                                             ToolCallRequest request
+    private ToolExecuteResult executeTool(ToolDefinition<?> toolDefinition,
+                                          ToolExecution toolExecution,
+                                          ToolExecuteCommand command,
+                                          ToolCallRequest request
     ) throws Throwable {
         InvocationContext<ToolExecution> execute = InvocationContext.<ToolExecution>builder()
                 .method(ToolExecutor.class.getMethod(
@@ -268,10 +300,9 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 .context(toolExecution)
                 .build();
 
-        long timeoutSeconds = toolDefinition.timeout();
-        if (timeoutSeconds <= 0) {
-            ToolExecuteResult result = invokeTool(toolDefinition, toolExecution, command, execute, request);
-            return completedOutcome(result);
+        long timeoutMillis = toolDefinition.timeout();
+        if (timeoutMillis <= 0) {
+            return invokeTool(toolDefinition, toolExecution, command, execute, request);
         }
         Future<ToolExecuteResult> future = toolExecutor.submit(() -> {
             try {
@@ -282,12 +313,11 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         });
 
         try {
-            return waitForOutcome(future, timeoutSeconds, command.signal());
+            return waitForOutcome(future, timeoutMillis, command.signal());
         }  catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            return new ToolExecutionOutcome(
-                    ToolExecuteResult.err("tool execution interrupted"), ToolCallStatus.CANCELLED);
+            return statusError("tool execution interrupted", ToolCallStatus.CANCELLED);
 
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
@@ -319,10 +349,6 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         return (ToolExecuteResult) interceptorProcessor.proceed(invocation);
     }
 
-    private static ToolExecutionOutcome completedOutcome(ToolExecuteResult result) {
-        return new ToolExecutionOutcome(result, resultStatus(result, ToolCallStatus.FAILED));
-    }
-
     /**
      * Waits for the tool in short slices so a cooperative stop request is noticed while it runs.
      *
@@ -334,49 +360,54 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
      * Suspension is deliberately not treated this way: it stays a boundary decision, because
      * killing a command for a pause would destroy work that cannot be resumed.</p>
      */
-    private ToolExecutionOutcome waitForOutcome(Future<ToolExecuteResult> future,
-                                                long timeoutSeconds,
-                                                ExecutionControlSignal signal
+    private ToolExecuteResult waitForOutcome(Future<ToolExecuteResult> future,
+                                             long timeoutMillis,
+                                             ExecutionControlSignal signal
     ) throws ExecutionException, InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
         while (true) {
             long remaining = deadline - System.nanoTime();
             if (remaining <= 0) {
                 future.cancel(true);
-                log.warn("tool execution timed out after {}s", timeoutSeconds);
-                return new ToolExecutionOutcome(ToolExecuteResult.err(
-                        "tool execution timeout after " + timeoutSeconds + "s"), ToolCallStatus.TIMED_OUT);
+                log.warn("tool execution timed out after {}ms", timeoutMillis);
+                return statusError("tool execution timeout after " + timeoutMillis + "ms", ToolCallStatus.TIMED_OUT);
             }
             try {
-                return completedOutcome(future.get(
-                        Math.min(remaining, CANCEL_POLL_NANOS), TimeUnit.NANOSECONDS));
+                return future.get(Math.min(remaining, CANCEL_POLL_NANOS), TimeUnit.NANOSECONDS);
             } catch (TimeoutException slice) {
                 if (signal != null && signal.isCancelRequired()) {
                     future.cancel(true);
-                    return new ToolExecutionOutcome(ToolExecuteResult.err("tool execution cancelled"),
-                            ToolCallStatus.CANCELLED);
+                    return statusError("tool execution cancelled", ToolCallStatus.CANCELLED);
                 }
             }
         }
     }
 
-
-    private static ToolCallStatus resultStatus(ToolExecuteResult result, ToolCallStatus failureStatus) {
-        if (result != null && result.isPromise()) return ToolCallStatus.PROMISED;
-        return (result != null && result.isSuccess()) ? ToolCallStatus.COMPLETED : failureStatus;
+    private static ToolExecuteResult statusError(String message, ToolCallStatus status) {
+        return ToolExecuteResult.builder()
+                .code(0)
+                .toolResultType(ToolResultType.NORMAL)
+                .status(status)
+                .toolOutput(message)
+                .build();
     }
 
-
     /**
-     * Stamps the call identity onto a result: executors report their output only, while the conversation needs the tool-call id and the definition to build a tool message that answers the right call — the manager is where both are known.
+     * Stamps the call identity and resolved status onto a result: executors report their output only,
+     * while the conversation and interceptors need the call id, definition and final status together.
      */
-    private static @NonNull ToolExecuteResult identified(ToolExecuteResult result, String id, ToolDefinition<?> toolDefinition, int requestIndex) {
+    private static @NonNull ToolExecuteResult identified(ToolExecuteResult result,
+                                                         String id,
+                                                         ToolDefinition<?> toolDefinition,
+                                                         int requestIndex,
+                                                         ToolCallStatus defaultFailureStatus) {
         ToolExecuteResult identified = result != null
                 ? result
                 : ToolExecuteResult.err("tool executor returned no result");
         identified.setId(id);
         identified.setToolSpecification(toolDefinition);
         identified.setRequestIndex(requestIndex);
+        identified.setStatus(identified.resolveStatus(defaultFailureStatus));
         return identified;
     }
 

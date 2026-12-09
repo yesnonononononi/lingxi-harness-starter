@@ -8,9 +8,9 @@ import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.*;
 import com.summit.core.conversation.message.content.*;
-import com.summit.core.memory.MemoryConfig;
-import com.summit.core.memory.MemoryManagerMode;
 import com.summit.core.workspace.BasicWorkspaceSpec;
+import com.summit.core.workspace.WorkspaceAccessMode;
+import com.summit.core.workspace.WorkspaceOptions;
 import com.summit.core.workspace.WorkspaceSpec;
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +25,21 @@ class ExecutionJsonTest {
     private final ObjectMapper mapper = ExecutionJson.newObjectMapper();
 
     @Test
+    void restoresCompactionMarkersAndLegacyUserMessages() throws Exception {
+        UserMessageEntity pending = UserMessageEntity.from("pending").markPendingCompaction();
+        Execution original = Execution.builder().agentRequest(AgentRequest.builder().build()).messages(List.of(
+                pending, pending.retainForCompaction(true), UserMessageEntity.from("ordinary"))).build();
+
+        Execution restored = mapper.readValue(mapper.writeValueAsString(original), Execution.class);
+
+        assertEquals(Map.of(UserMessageEntity.COMPACT, false),
+                assertInstanceOf(UserMessageEntity.class, restored.getMessages().get(0)).getAttrs());
+        assertEquals(Map.of(UserMessageEntity.COMPACT, true),
+                assertInstanceOf(UserMessageEntity.class, restored.getMessages().get(1)).getAttrs());
+        assertFalse(assertInstanceOf(UserMessageEntity.class, restored.getMessages().get(2)).hasCompactionMarker());
+    }
+
+    @Test
     void ignoresRetiredWriteTrackingInLegacySnapshots() throws Exception {
         Execution restored = mapper.readValue(
                 "{\"id\":\"legacy\",\"agentRequest\":{},\"writeToolExecuted\":true}", Execution.class);
@@ -34,10 +49,27 @@ class ExecutionJsonTest {
                 () -> mapper.readValue("{\"unexpectedField\":true}", Execution.class));
     }
 
+    /**
+     * Removed request fields still sit in stored snapshots; the mapper runs with unknown-property
+     * detection on, so without an explicit ignore a resume would fail on history it wrote itself.
+     */
+    @Test
+    void ignoresRetiredRequestFieldsInLegacySnapshots() throws Exception {
+        Execution restored = mapper.readValue(
+                "{\"id\":\"legacy\",\"agentRequest\":{\"executionId\":\"e-1\",\"task\":[\"delegated work\"],"
+                        + "\"runtimeParameters\":{\"allowOutsideWorkspace\":true,\"attributes\":{\"a\":1}}}}",
+                Execution.class);
+
+        assertEquals("e-1", restored.getAgentRequest().getExecutionId());
+        assertEquals(Map.of("a", 1), restored.getAgentRequest().runtimeParametersOrDefault().getAttributes());
+        String written = mapper.writeValueAsString(restored);
+        assertFalse(written.contains("task"), "the retired field is not written back: " + written);
+        assertFalse(written.contains("allowOutsideWorkspace"), "the retired flag is not written back: " + written);
+    }
+
     /** Retired per-call fields survive in stored snapshots and must restore without failure. */
     @Test
-    void ignoresRetiredIntentionInLegacyToolCalls() throws Exception {
-        Execution restored = mapper.readValue(
+    void ignoresRetiredIntentionInLegacyToolCalls() throws Exception {        Execution restored = mapper.readValue(
                 "{\"id\":\"legacy\",\"agentRequest\":{},\"aiMessage\":{\"type\":\"AI\",\"text\":\"answer\",\"toolCalls\":"
                         + "[{\"id\":\"c1\",\"name\":\"search\",\"arguments\":\"{}\",\"intention\":\"lookup\"}]}}",
                 Execution.class);
@@ -80,10 +112,15 @@ class ExecutionJsonTest {
                 .tokenUsage(new TokenUsageEntity(12, new TokenUsageEntity.InputTokens(8, 3),
                         new TokenUsageEntity.OutputTokens(4, 2))).thinking(true).streaming(true)
                 .maxSteps(9).errorMessage("example")
-                .agentRequest(AgentRequest.builder().executionId("exec-1").messages(messages)
-                        .systemPrompt("system").task(Collections.singletonList("task")).toolList(List.of("search"))
+                .agentRequest(AgentRequest.builder()
+                        .contextSpec(ContextSpec.builder()
+                                .context(messages)
+                                .systemPrompt("system")
+                                .build())
+                        .executionId("exec-1")
+                        .toolSpec(ToolSpec.builder().toolList(List.of("search")).build())
                         .workspaceSpec(new BasicWorkspaceSpec("local", "/tmp/work", "tenant", Map.of("x", "y")))
-                        .runtimeParameters(AgentRuntimeParameters.builder().allowOutsideWorkspace(true)
+                        .runtimeParameters(AgentRuntimeParameters.builder()
                                 .attributes(Map.of("attempt", 2, "labels", List.of("a", "b"))).build())
                         .modelConfigSpec(SensitiveDataSpec.builder().id(2113133924577333249L).version(7).build())
                         .mcpConfigSpec(SensitiveDataSpec.builder().id(99L).version(3).build())
@@ -111,7 +148,7 @@ class ExecutionJsonTest {
         assertInstanceOf(AudioContent.class, user.getContent().get(2));
         assertInstanceOf(VideoContent.class, user.getContent().get(3));
         assertInstanceOf(PdfFileContent.class, user.getContent().get(4));
-        assertInstanceOf(UserMessageEntity.class, restored.getAgentRequest().getMessages().get(1));
+        assertInstanceOf(UserMessageEntity.class, restored.getAgentRequest().getContextSpec().getContext().get(1));
         assertEquals(original.getAgentRequest().getWorkspaceSpec(), restored.getAgentRequest().getWorkspaceSpec());
         assertEquals(original.getAgentRequest().getModelConfigSpec(), restored.getAgentRequest().getModelConfigSpec());
         assertEquals(99L, restored.getAgentRequest().getMcpConfigSpec().getId().longValue());
@@ -133,7 +170,7 @@ class ExecutionJsonTest {
         Execution execution = mapper.readValue("{\"id\":\"minimal\",\"agentRequest\":{}}", Execution.class);
         assertEquals("minimal", execution.getId());
         assertNull(execution.getMessages());
-        assertEquals(List.of(), execution.getAgentRequest().getMessages());
+        assertEquals(List.of(), execution.getAgentRequest().getContextSpec().getContext());
         assertNotNull(execution.getAgentRequest().getRuntimeParameters());
         assertNull(execution.getAgentRequest().getWorkspaceSpec());
         assertEquals(mapper.valueToTree(execution),
@@ -152,30 +189,30 @@ class ExecutionJsonTest {
     }
 
     @Test
+    void restoresWorkspaceOptions() throws Exception {
+        Execution original = Execution.builder().agentRequest(AgentRequest.builder()
+                .toolSpec(ToolSpec.builder()
+                        .toolList(List.of("read_file", "edit_file"))
+                        .forbiddenTools(List.of("edit_file"))
+                        .build())
+                .workspaceOptions(WorkspaceOptions.builder()
+                        .workDir("/workspace")
+                        .accessMode(WorkspaceAccessMode.READ_ONLY)
+                        .environment(Map.of("FOO", "bar"))
+                        .build())
+                .build()).build();
+
+        Execution restored = mapper.readValue(mapper.writeValueAsString(original), Execution.class);
+        assertEquals(original.getAgentRequest().getToolSpec(), restored.getAgentRequest().getToolSpec());
+        assertEquals(original.getAgentRequest().getWorkspaceOptions(), restored.getAgentRequest().getWorkspaceOptions());
+    }
+
+    @Test
     void rejectsUnknownMessageTypes() {
         assertThrows(InvalidTypeIdException.class, () -> mapper.readValue(
                 "{\"messages\":[{\"type\":\"java.lang.Runtime\"}]}", Execution.class));
     }
 
-    @Test
-    void restoresSuspendedExecutionWithMemoryConfiguration() throws Exception {
-        MemoryConfig memory = MemoryConfig.builder().credential(".agent/MEMORY.md")
-                .mode(MemoryManagerMode.ALLOW_WRITE).maxChars(4096).build();
-        Execution original = Execution.builder().id("memory-execution")
-                .executionState(ExecutionState.SUSPENDED)
-                .messages(List.of(SystemMessageEntity.builder().text("Loaded memory snapshot").build()))
-                .agentRequest(AgentRequest.builder().memoryConfig(memory)
-                        .messages(List.of(UserMessageEntity.from("Continue the task"))).build())
-                .build();
-
-        String json = mapper.writeValueAsString(original);
-        Execution restored = mapper.readValue(json, Execution.class);
-
-        assertEquals(memory, restored.getAgentRequest().getMemoryConfig());
-        assertEquals(ExecutionState.SUSPENDED, restored.getExecutionState());
-        assertEquals("Loaded memory snapshot", restored.getMessages().getFirst().text());
-        assertEquals(mapper.readTree(json), mapper.readTree(mapper.writeValueAsString(restored)));
-    }
 
     public record TestWorkspace(String provider, String workDir, String extra) implements WorkspaceSpec {}
 }

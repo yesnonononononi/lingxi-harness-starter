@@ -100,6 +100,13 @@ public enum RuntimeEventType {
             return "TOOL_CALL";
         }
     },
+    /** A tool is being invoked. */
+    TOOL_CALL_PREPARE{
+        @Override
+        public String type() {
+            return "TOOL_CALL_PREPARE";
+        }
+    },
     /** A tool finished and produced an output. */
     TOOL_COMPLETED{
         @Override
@@ -116,12 +123,35 @@ public enum RuntimeEventType {
         }
     },
 
+    /**
+     * The context of this round was rewritten: the dynamic sections behind the cached prefix, or the
+     * leading system prompt.
+     */
+    CONTEXT_CHANGED{
+        @Override
+        public String type() {
+            return "CONTEXT_CHANGED";
+        }
+    },
+
+    /** The whole context was rebuilt from a summary, which necessarily breaks the cached prefix. */
+    CONTEXT_REBUILT{
+        @Override
+        public String type() {
+            return "CONTEXT_REBUILT";
+        }
+    },
+
     INVOKE_RETRY{
         @Override
         public String type() {
             return "INVOKE_RETRY";
         }
-    };
+    },
+
+    AGENT_TOKEN_AUDIT_RECORDED,
+
+    AGENT_TOKEN_AUDIT_FAILED;
 
 
 

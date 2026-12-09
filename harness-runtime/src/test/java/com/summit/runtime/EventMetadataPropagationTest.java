@@ -1,6 +1,7 @@
 package com.summit.runtime;
 
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.AgentRuntimeParameters;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
@@ -30,6 +31,12 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.util.HashMap;
+import com.summit.core.conversation.event.AgentEventPublisher;
+import com.summit.core.conversation.event.ContextEventPublisher;
+import com.summit.core.conversation.event.ContextListener;
+import com.summit.core.conversation.event.Event;
+import com.summit.core.runtime.AgentStreamListener;
+import com.summit.core.agent.ToolSpec;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -42,6 +49,8 @@ class EventMetadataPropagationTest {
     private static final Map<String, Object> METADATA = Map.of("turnId", "9007199254740995");
     private final CapturingListener listener = new CapturingListener();
     private final RuntimeEventPublisher publisher = new RuntimeEventPublisher(List.of(listener));
+    private final ContextEventPublisher contextPublisher = new ContextEventPublisher(List.of(listener));
+    private final AgentEventPublisher agentPublisher = new AgentEventPublisher(List.of(listener));
 
     /** 本用例不涉及中断，传一个不触碰传输层的空句柄，而不是把 null 当作合法参数。 */
     private static final StreamingHandler NOOP_TRANSPORT = new StreamingHandler() {
@@ -65,7 +74,7 @@ class EventMetadataPropagationTest {
         lifecycle.onComplete(execution);
         lifecycle.onCancel(execution);
         lifecycle.onError(execution, new IllegalStateException("failed"));
-        ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(), 1000, publisher, 1);
+        ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(), 1000, contextPublisher, 1);
         for (ContextUpdateEvent.Phase phase : ContextUpdateEvent.Phase.values()) {
             usage.publish(execution, phase, "");
         }
@@ -83,9 +92,11 @@ class EventMetadataPropagationTest {
             public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
         };
         RuntimeContext context = RuntimeContext.builder()
-                .runtimeEventPublisher(publisher).toolExecutionManager(tools)
-                .conversationManager(new DefaultConversationManager(
-                        (id, ai, toolMessages) -> { }, ContextAttachmentProvider.NONE))
+                .runtimeEventPublisher(publisher).agentEventPublisher(agentPublisher).toolExecutionManager(tools)
+                .conversationManager(DefaultConversationManager.builder()
+                        .conversationTranscriptSink((id, ai, toolMessages, responseId, metadata) -> { })
+                        .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                        .build())
                 .build();
         ModelChatCommand command = new ModelRequestFactory(context).build(execution, List.of(), "1234567890123456789", null);
         command.streamingChatResponseHandler().onPartialResponse("hello", NOOP_TRANSPORT);
@@ -148,27 +159,28 @@ class EventMetadataPropagationTest {
     }
 
     @Test
-    void acceptedModelRoundPassesMetadataToTranscriptSink() {
+    void acceptedModelRoundPassesMetadataAndResponseIdToTranscriptSink() {
         AtomicReference<Map<String, Object>> received = new AtomicReference<>();
-        ConversationTranscriptSink sink = new ConversationTranscriptSink() {
-            public void appendRound(String id, AiMessageEntity ai, List<ToolMessageEntity> tools) {
-                fail("metadata-aware overload must be used");
-            }
-
-            public void appendRound(String id, AiMessageEntity ai, List<ToolMessageEntity> tools,
-                                    Map<String, Object> metadata) {
-                received.set(metadata);
-            }
+        AtomicReference<String> responseId = new AtomicReference<>();
+        ConversationTranscriptSink sink = (id, ai, tools, response, metadata) -> {
+            responseId.set(response);
+            received.set(metadata);
         };
-        DefaultConversationManager conversations = new DefaultConversationManager(sink, ContextAttachmentProvider.NONE);
+        DefaultConversationManager conversations = DefaultConversationManager.builder()
+                .conversationTranscriptSink(sink)
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .build();
         Execution execution = execution("transcript", METADATA);
         execution.setTokenUsage(TokenUsageEntity.empty());
 
         conversations.addMessage(LoopMessages.builder().execution(execution).response(ChatResponseEntity.builder()
+                .responseId("1234567890123456789")
                 .aiMessageEntity(AiMessageEntity.builder().text("answer").build())
                 .tokenUsage(TokenUsageEntity.empty()).build()).toolExecuteResults(List.of()).build());
 
         assertEquals(METADATA, received.get());
+        assertEquals("1234567890123456789", responseId.get(),
+                "The identity of the round must reach the sink unchanged");
     }
 
     @Test
@@ -179,14 +191,17 @@ class EventMetadataPropagationTest {
 
         assertEquals(METADATA, parameters.getEventMetaData());
     }
-    private void assertMetadata(AgentEvent event, Map<String, Object> expected) {
+    private void assertMetadata(Event event, Map<String, Object> expected) {
         assertEquals(expected, event.eventMetaData(), event.type());
         assertFalse(event.eventMetaData().containsKey("private"), event.type());
     }
 
     private Execution execution(String id, Map<String, Object> metadata) {
-        AgentRequest request = AgentRequest.builder().executionId(id)
-                .messages(List.of(UserMessageEntity.from("task")))
+        AgentRequest request = AgentRequest.builder()
+                .contextSpec(ContextSpec.builder()
+                        .context(List.of(UserMessageEntity.from("task")))
+                        .build())
+                .executionId(id)
                 .runtimeParameters(AgentRuntimeParameters.builder()
                         .attributes(Map.of("private", "internal"))
                         .eventMetaData(metadata).build()).build();
@@ -203,7 +218,7 @@ class EventMetadataPropagationTest {
                 .workspace(workspace())
                 .attributes(Map.of("private", "internal"))
                 .eventMetaData(metadata)
-                .allowedTools(List.of("test"))
+                .toolSpec(ToolSpec.builder().toolList(List.of("test")).build())
                 .responseId("1234567890123456789")
                 .build();
     }
@@ -217,8 +232,9 @@ class EventMetadataPropagationTest {
         };
     }
 
-    private static class CapturingListener implements RuntimeListener {
-        private final List<AgentEvent> events = new CopyOnWriteArrayList<>();
+    private static class CapturingListener implements RuntimeListener, AgentStreamListener, ContextListener {
+        @Override public int order() { return 0; }
+        private final List<Event> events = new CopyOnWriteArrayList<>();
         public void onExecutionStart(ExecutionStartEvent event) { events.add(event); }
         public void onExecutionSuspended(ExecutionSuspendedEvent event) { events.add(event); }
         public void onExecutionResumed(ExecutionResumedEvent event) { events.add(event); }
@@ -228,7 +244,7 @@ class EventMetadataPropagationTest {
         public void onPartialText(AgentPartialTextEvent event) { events.add(event); }
         public void onPartialThinking(AgentPartialThinkingEvent event) { events.add(event); }
         public void onCompleteText(AgentCompleteTextEvent event) { events.add(event); }
-        public void onContextUpdate(ContextUpdateEvent event) { events.add(event); }
+        public void onContextUpdated(ContextUpdateEvent event) { events.add(event); }
         public void onToolCall(ToolCallStartEvent event) { events.add(event); }
         public void onToolCallOutput(ToolCallEndEvent event) { events.add(event); }
     }

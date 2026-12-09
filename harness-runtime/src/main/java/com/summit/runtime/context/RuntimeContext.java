@@ -1,9 +1,12 @@
 package com.summit.runtime.context;
 
 
+import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.compact.Tokenizer;
 import com.summit.core.conversation.ConversationManager;
+import com.summit.core.conversation.CheckpointSaver;
 import com.summit.core.conversation.api.ResponseIdGenerator;
+import com.summit.core.conversation.event.AgentEventPublisher;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.model.ModelInvoker;
@@ -11,7 +14,10 @@ import com.summit.core.runtime.loop.*;
 import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.ToolExecutionManager;
+import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
+import com.summit.runtime.compact.DefaultCompactSummaryApplier;
+import com.summit.runtime.agent.AgentConfig;
 import lombok.Getter;
 import lombok.experimental.SuperBuilder;
 
@@ -27,9 +33,13 @@ import java.util.List;
 @Getter
 @SuperBuilder
 public class RuntimeContext {
+    /** Shared empty surface: a run without renderers publishes into nothing, never into a null. */
+    private static final AgentEventPublisher EMPTY_AGENT_EVENTS = new AgentEventPublisher(List.of());
+
     private final RuntimeLifeStyleManager runtimeLifeStyleManager;
     private final List<ExecutionFailureObserver> failureObservers;
     private final RuntimeBoundaryChecker runtimeBoundaryChecker;
+    private final CompactSummaryApplier compactSummaryApplier;
     private final ExecutionRepository executionRepository;
     private final ExecutionControl executionControl;
     private final ModelInvoker invoker;
@@ -37,10 +47,13 @@ public class RuntimeContext {
     private final Workspace workspace;
     private final ConversationManager conversationManager;
     private final RuntimeEventPublisher runtimeEventPublisher;
+    private final AgentEventPublisher agentEventPublisher;
     private final ResponseIdGenerator responseIdGenerator;
     private final ToolExecutionManager toolExecutionManager;
     private final ContextUsageReporter usage;
     private final Tokenizer tokenizer;
+    private final RuntimeTransactionalSupport runtimeTransactionalSupport;
+
     /**
      * MCP tools declared by this request. Request-scoped by construction and closed by the runtime
      * when the execution reaches a terminal state.
@@ -56,8 +69,27 @@ public class RuntimeContext {
      */
     private final Integer maxConsecutiveCompactions;
 
+    /**
+     * Tool failure budgets of this run.
+     *
+     * <p>Same rule as {@link #maxConsecutiveCompactions}: a configuration decision carried on the
+     * context instead of a constant inside the loop, nullable for contexts built outside Spring.</p>
+     */
+    private final AgentConfig.ToolFailurePolicy toolFailurePolicy;
 
 
+
+
+    /**
+     * Direct builder users get a pass-through: nothing to join, nothing to roll back.
+     *
+     * <p>The runtime closes every run through this hook, so it must never be {@code null} — a
+     * context assembled outside Spring would otherwise fail at the one moment it cannot recover:
+     * the finalize step, after the loop's work is already done.</p>
+     */
+    public RuntimeTransactionalSupport getRuntimeTransactionalSupport() {
+        return runtimeTransactionalSupport == null ? RuntimeTransactionalSupport.direct() : runtimeTransactionalSupport;
+    }
 
     /** The MCP tools of this request, never {@code null}. */
     public McpToolScope getMcpToolScope() {
@@ -68,9 +100,36 @@ public class RuntimeContext {
         return failureObservers == null ? List.of() : failureObservers;
     }
 
+    /** Tool failure budgets, never {@code null}: an unconfigured context uses the runtime defaults. */
+    public AgentConfig.ToolFailurePolicy getToolFailurePolicy() {
+        return toolFailurePolicy == null ? AgentConfig.ToolFailurePolicy.DEFAULT : toolFailurePolicy;
+    }
+
     /** Direct builder users share one generator so separate runtimes do not reuse worker sequences. */
     public ResponseIdGenerator getResponseIdGenerator() {
         return responseIdGenerator == null ? SnowflakeResponseIdGenerator.DEFAULT : responseIdGenerator;
+    }
+
+    /** Direct builder users retain the default summary application behavior. */
+    public CompactSummaryApplier getCompactSummaryApplier() {
+        if (compactSummaryApplier != null) return compactSummaryApplier;
+        // The rebuild publishes a fact, so it needs a checkpoint behind that fact. Persistence is the
+        // runtime's, and this context holds the repository: hand its save action over rather than the
+        // repository, so the applier can stay ignorant of where sessions are stored.
+        return new DefaultCompactSummaryApplier(conversationManager,
+                executionRepository == null ? CheckpointSaver.NONE : executionRepository::save);
+    }
+
+    /**
+     * The streaming surface, never {@code null}.
+     *
+     * <p>Same convention as the other collaborators here: a context assembled outside Spring has no
+     * renderer to notify, and "nobody is listening" must not turn into an NPE on the run's own
+     * notification path. The context surface is deliberately absent: those facts belong to the
+     * {@link ConversationManager} that produced them and are published by it.</p>
+     */
+    public AgentEventPublisher getAgentEventPublisher() {
+        return agentEventPublisher == null ? EMPTY_AGENT_EVENTS : agentEventPublisher;
     }
 
 }

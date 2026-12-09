@@ -1,13 +1,19 @@
 package com.summit.harness.springbootautoconfigure.config;
 
-import com.summit.core.adapter.TokenEstimator;
+import com.summit.core.compact.TokenEstimator;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.Tokenizer;
+import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.SensitiveDataProvider;
+import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.api.ConversationTranscriptSink;
+import com.summit.core.conversation.event.AgentEventPublisher;
+import com.summit.core.conversation.event.ContextEventPublisher;
+import com.summit.core.conversation.event.ContextListener;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
+import com.summit.core.runtime.AgentStreamListener;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.prompt.PromptAssembler;
@@ -15,11 +21,10 @@ import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResolver;
+import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
 import com.summit.runtime.agent.AgentConfig;
-import com.summit.runtime.compact.DefaultContextPruner;
-import com.summit.runtime.compact.DefaultModelCompacter;
-import com.summit.runtime.compact.RequestCompactModelResolver;
+import com.summit.runtime.compact.*;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.prompt.SystemPromptAssembler;
@@ -41,10 +46,17 @@ public class ConversationConfig {
      * No prompt is supplied here.
      *
      * <p>The framework holds no system prompt of its own: the text a model is given comes from
-     * {@code AgentRequest.systemPrompt}, which the application fills. A framework-level default was
+     * {@code AgentRequest.contextSpec.systemPrompt}, which the application fills. A framework-level default was
      * the one place the prompt could be changed without the application noticing, and it turned
      * "what prompt is this run using" into a question about configuration files rather than about
      * the request.</p>
+     */
+    /**
+     * The manager is the owner of the message list, so it is also the publisher of the facts about
+     * that list: it is handed the context surface and reports through it. That is why this bean
+     * depends on {@code ContextEventPublisher} — a {@code ContextListener} must not depend on
+     * {@code ConversationManager} in turn, or the two beans form a cycle (put {@code @Lazy} on the
+     * listener's dependency if it genuinely needs the manager).
      */
     @Bean
     @ConditionalOnMissingBean
@@ -53,13 +65,49 @@ public class ConversationConfig {
                                                    ObjectProvider<PromptAssembler> promptAssembler,
                                                    SkillLoader skillLoader,
                                                    Tokenizer tokenizer,
-                                                   AgentConfig agentConfig) {
-        return new DefaultConversationManager(
-                tokenizer, agentConfig.maxTokens(), conversationTranscriptSink.getIfAvailable(),
-                ContextAttachmentProvider.compose(contextAttachmentProviders),
-                () -> promptAssembler.getIfAvailable(SystemPromptAssembler::new),
-                skillLoader
-        );
+                                                   AgentConfig agentConfig,
+                                                   ObjectProvider<ContextEventPublisher> contextEventPublisher) {
+        return DefaultConversationManager.builder()
+                .tokenizer(tokenizer)
+                .maxTokens(agentConfig.maxTokens())
+                .conversationTranscriptSink(conversationTranscriptSink.getIfAvailable())
+                .contextAttachmentProvider(ContextAttachmentProvider.compose(contextAttachmentProviders))
+                .promptAssemblerFactory(() -> promptAssembler.getIfAvailable(SystemPromptAssembler::new))
+                .skillLoader(skillLoader)
+                .contextEventPublisher(contextEventPublisher.getIfAvailable(
+                        () -> new ContextEventPublisher(List.of())))
+                .build();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ContextEventPublisher.class)
+    public ContextEventPublisher contextEventPublisher(List<ContextListener> contextListeners){
+        return new ContextEventPublisher(contextListeners);
+    }
+
+    /**
+     * The streaming surface. Separate from {@link RuntimeEventPublisher} so a renderer subscribes to
+     * per-token events without also receiving every lifecycle fact, and so an auditor is not woken at
+     * token frequency.
+     */
+    @Bean
+    @ConditionalOnMissingBean(AgentEventPublisher.class)
+    public AgentEventPublisher agentEventPublisher(List<AgentStreamListener> agentStreamListeners){
+        return new AgentEventPublisher(agentStreamListeners);
+    }
+
+
+    /**
+     * Applying a summary is "resolve the text, ask the manager to rebuild": the rebuild reports
+     * itself, so the applier needs no second collaborator type — but it does carry the save action.
+     * A rebuild publishes a fact, and that fact must have a stored session behind it; the repository
+     * stays the runtime's business, only its {@code save} is handed over.
+     */
+    @Bean
+    @ConditionalOnMissingBean(CompactSummaryApplier.class)
+    public CompactSummaryApplier compactSummaryApplier(ConversationManager conversationManager,
+                                                       ExecutionRepository executions){
+        return new DefaultCompactSummaryApplier(conversationManager, executions::save);
     }
 
 
@@ -88,13 +136,24 @@ public class ConversationConfig {
         return new DefaultTokenizer(tokenEstimator);
     }
 
+    /**
+     * Tracks how much of the model input budget an execution has consumed.
+     *
+     * <p>The tool registry is passed as an {@link ObjectProvider} and only its resolver is handed to
+     * the reporter: an injection point alone does not defer resolution, and calling
+     * {@code getIfAvailable()} here would build the registry during the creation of this bean. The
+     * registry is assembled from the tool definitions, one of which is the context-compaction tool
+     * whose compacter needs this reporter, so an eager lookup closes a construction cycle and the
+     * application context cannot start. The provider is dereferenced per usage report instead, when
+     * every bean already exists.</p>
+     */
     @Bean
     @ConditionalOnMissingBean
     public ContextUsageReporter contextUsageReporter(
-            Tokenizer tokenizer, AgentConfig config, RuntimeEventPublisher publisher,
-            AgentChatProperties agentChatProperties) {
+            Tokenizer tokenizer, AgentConfig config, ContextEventPublisher publisher,
+            AgentChatProperties agentChatProperties, ObjectProvider<ToolRegistry> toolRegistry) {
         return new ContextUsageReporter(tokenizer, config.maxTokens(), publisher,
-                agentChatProperties.getUsageReportInterval());
+                agentChatProperties.getUsageReportInterval(), toolRegistry::getIfAvailable);
     }
 
     /**
@@ -114,18 +173,26 @@ public class ConversationConfig {
     @Bean
     @ConditionalOnMissingBean(name = "modelCompacter")
     public DefaultModelCompacter modelCompacter(RequestCompactModelResolver models, ExecutionRepository executions,
-            ConversationManager conversations, List<ContextAttachmentProvider> attachments,
-            ContextUsageReporter usage) {
-        return new DefaultModelCompacter(models::resolve, executions, conversations,
-                ContextAttachmentProvider.compose(attachments), usage);
+                                                ConversationManager conversations, List<ContextAttachmentProvider> attachments,
+                                                ContextUsageReporter usage, CompactSummaryApplier compactSummaryApplier) {
+        return DefaultModelCompacter.builder()
+                .contextAttachmentProvider(ContextAttachmentProvider.compose(attachments))
+                .usage(usage)
+                .conversationManager(conversations)
+                .executions(executions)
+                .models(models::resolve)
+                .summaryApplier(compactSummaryApplier)
+                .build();
     }
 
     @Bean
     @ConditionalOnMissingBean
     public RequestCompactModelResolver requestCompactModelResolver(@Qualifier("chatModelConfig") ModelConfig config,
+            @Qualifier("compactContextModelConfig") ModelConfig compactProfile,
             ObjectProvider<SensitiveDataProvider<ModelConfig>> configurations, ModelProviderRegistry<ChatModel> providers,
             @Qualifier("defaultContextCompactModel") ChatModel applicationCompactModel) {
-        return new RequestCompactModelResolver(config, configurations.getIfAvailable(), providers, applicationCompactModel);
+        return new RequestCompactModelResolver(config, ModelBehavior.of(compactProfile),
+                configurations.getIfAvailable(), providers, applicationCompactModel);
     }
 
     @Bean

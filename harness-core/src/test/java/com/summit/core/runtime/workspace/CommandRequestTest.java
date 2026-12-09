@@ -1,0 +1,55 @@
+package com.summit.core.runtime.workspace;
+
+import com.summit.core.runtime.ProcessCommand;
+import com.summit.core.runtime.ProcessOutputListener;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
+class CommandRequestTest {
+    private final ProcessOutputListener listener = text -> { };
+
+    @Test
+    void everyOptionReachesTheProcessCommand() {
+        CommandRequest request = CommandRequest.builder("echo hi")
+                .shell(ShellType.PWSH)
+                .workDir("D:/workspace")
+                .charset(StandardCharsets.UTF_16LE)
+                .timeout(Duration.ofSeconds(7))
+                .maxOutputChars(2048)
+                .outputListener(listener)
+                .build();
+
+        ProcessCommand command = request.toProcessCommand(List.of("pwsh", "-c", "echo hi"));
+
+        assertEquals(List.of("pwsh", "-c", "echo hi"), command.argv());
+        assertEquals("D:/workspace", command.workDir());
+        assertSame(StandardCharsets.UTF_16LE, command.charset());
+        assertEquals(Duration.ofSeconds(7), command.timeout());
+        assertEquals(2048, command.maxOutputChars());
+        assertSame(listener, command.outputListener());
+    }
+
+    @Test
+    void copiedRequestsKeepTheListener() {
+        CommandRequest request = CommandRequest.builder("echo hi").outputListener(listener).build();
+
+        assertSame(listener, request.withWorkDir("D:/elsewhere").outputListener());
+        assertSame(listener, request.withMaxOutputChars(16).toProcessCommand(List.of("echo")).outputListener());
+        assertSame(listener, request.withWorkDir("D:/elsewhere").toProcessCommand(List.of("echo")).outputListener());
+        assertNull(CommandRequest.builder("echo hi").build().withOutputListener(null).outputListener());
+    }
+
+    @Test
+    void aRequestWithoutListenerStreamsNothing() {
+        assertNull(CommandRequest.builder("echo hi").build().toProcessCommand(new ArrayList<>(List.of("echo")))
+                .outputListener());
+    }
+}

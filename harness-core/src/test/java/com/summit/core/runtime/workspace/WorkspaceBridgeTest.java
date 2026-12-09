@@ -11,6 +11,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -29,8 +30,11 @@ class WorkspaceBridgeTest {
     void capabilitiesRemainStableAndLocalBackgroundExecutionIsAvailable() throws Exception {
         assertSame(localBridge.files(), localBridge.files());
         assertSame(localBridge.commands(), localBridge.commands());
-        assertEquals(0, localBridge.commands().startCommand(
-                "echo background", temporary.toString(), StandardCharsets.UTF_8, 5, TimeUnit.SECONDS, 4096).await().exitCode());
+        assertEquals(0, localBridge.commands().startCommand(CommandRequest.builder("echo background")
+                .workDir(temporary.toString())
+                .timeout(Duration.ofSeconds(5))
+                .maxOutputChars(4096)
+                .build()).await().exitCode());
     }
 
     @ParameterizedTest
@@ -49,8 +53,11 @@ class WorkspaceBridgeTest {
             case CMD -> "for %i in (\"A B\") do @echo %~i";
             default -> "value='A B'; printf '%s' \"$value|C D\"";
         };
-        WorkspaceCommands.CommandResult result = workspace.bridge().commands().execute(script, workspace.workDir(),
-                StandardCharsets.UTF_8, 10, TimeUnit.SECONDS, 4096);
+        WorkspaceCommands.CommandResult result = workspace.bridge().commands().execute(CommandRequest.builder(script)
+                .workDir(workspace.workDir())
+                .timeout(Duration.ofSeconds(10))
+                .maxOutputChars(4096)
+                .build());
         assertTrue(result.isSuccess(), result.output());
         assertEquals(shell == ShellType.CMD ? "A B" : "A B|C D", result.output().strip());
     }
@@ -77,6 +84,7 @@ class WorkspaceBridgeTest {
             public void deleteFile(Path path) { throw new UnsupportedOperationException(); }
             public void writeString(Path path, String content, Charset charset) { throw new UnsupportedOperationException(); }
             public byte[] readBytes(Path path) { throw new UnsupportedOperationException(); }
+            public boolean isDirectory(Path path) { throw new UnsupportedOperationException(); }
             public String readString(Path path, Charset charset) {
                 receivedPath.set(path);
                 receivedCharset.set(charset);

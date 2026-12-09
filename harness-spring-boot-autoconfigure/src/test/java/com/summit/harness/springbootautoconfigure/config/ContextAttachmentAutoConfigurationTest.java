@@ -5,6 +5,7 @@ import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.compact.Tokenizer;
+import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.api.ChatRequestEntity;
@@ -33,6 +34,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.summit.core.conversation.CheckpointSaver;
 
 class ContextAttachmentAutoConfigurationTest {
     @Test
@@ -46,7 +48,7 @@ class ContextAttachmentAutoConfigurationTest {
             assertFalse(context.containsBean("contextAttachmentProvider"));
 
             Execution execution = execution();
-            context.getBean(ConversationManager.class).rebuildContext("summary", execution);
+            context.getBean(ConversationManager.class).rebuildContext("summary", execution, CheckpointSaver.NONE);
             assertProtected(execution);
 
             execution = execution();
@@ -68,7 +70,7 @@ class ContextAttachmentAutoConfigurationTest {
             assertEquals(1, context.getBeansOfType(ContextAttachmentProvider.class).size());
             assertSame(ContextAttachmentProvider.NONE, context.getBean(ContextAttachmentProvider.class));
             Execution execution = execution();
-            context.getBean(ConversationManager.class).rebuildContext("summary", execution);
+            context.getBean(ConversationManager.class).rebuildContext("summary", execution, CheckpointSaver.NONE);
             assertTrue(execution.getMessages().stream().noneMatch(message -> message.text().contains("CHECKLIST")));
         }
     }
@@ -81,7 +83,8 @@ class ContextAttachmentAutoConfigurationTest {
         context.registerBean(AgentChatProperties.class, AgentChatProperties::new);
         context.registerBean(ExecutionRepository.class, SnapshotRepository::new);
         context.registerBean(RequestCompactModelResolver.class, () -> new RequestCompactModelResolver(
-                ModelConfig.builder().build(), null, null, request -> {
+                ModelConfig.builder().build(), ModelBehavior.of(ModelConfig.builder().maxTokens(1024).build()),
+                null, null, request -> {
                     compactRequest.set(request);
                     return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
                             .text("A compact summary.").build()).build();

@@ -1,6 +1,7 @@
 package com.summit.runtime;
 
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.compact.ContextAttachmentProvider;
@@ -36,6 +37,10 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import com.summit.core.runtime.AgentStreamListener;
+import com.summit.core.conversation.event.AgentEventPublisher;
+import com.summit.core.conversation.event.ContextEventPublisher;
+import com.summit.core.agent.ToolSpec;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -68,7 +73,7 @@ class ResponseIdentityPropagationTest {
                     .executionControl(new DefaultExecutionController(() -> null, repository, publisher, lifecycle))
                     .loopInterceptorProcessor(fixture.context.getLoopInterceptorProcessor())
                     .boundaryChecker(fixture.context.getRuntimeBoundaryChecker()).tokenizer(tokenizer)
-                    .usage(new ContextUsageReporter(tokenizer, 100000, publisher, 5)).build();
+                    .usage(new ContextUsageReporter(tokenizer, 100000, new ContextEventPublisher(List.of()), 5)).build();
             fixture.execution.setExecutionState(ExecutionState.CREATED);
 
             factory.createRuntime(fixture.context.getInvoker(), workspace(), McpToolScope.EMPTY)
@@ -198,24 +203,14 @@ class ResponseIdentityPropagationTest {
     }
 
     @Test
-    void legacyTranscriptSinksStillReceiveRoundsAndSelectedMetadata() {
-        AtomicInteger legacyCalls = new AtomicInteger();
-        ConversationTranscriptSink legacy = (id, ai, tools) -> legacyCalls.incrementAndGet();
-        String responseId = "1234567890123456789";
-        legacy.appendRound("legacy", AiMessageEntity.builder().text("answer").build(), List.of(), responseId, METADATA);
-        assertEquals(1, legacyCalls.get());
+    void responseIdentityReachesTheTranscriptSink() {
+        AtomicReference<String> responseId = new AtomicReference<>();
+        ConversationTranscriptSink sink = (id, ai, tools, response, metadata) -> responseId.set(response);
+        String expected = "1234567890123456789";
 
-        AtomicReference<Map<String, Object>> metadata = new AtomicReference<>();
-        ConversationTranscriptSink selected = new ConversationTranscriptSink() {
-            public void appendRound(String id, AiMessageEntity ai, List<ToolMessageEntity> tools) {
-                fail("The metadata-aware overload must still be used");
-            }
-            public void appendRound(String id, AiMessageEntity ai, List<ToolMessageEntity> tools, Map<String, Object> value) {
-                metadata.set(value);
-            }
-        };
-        selected.appendRound("selected", AiMessageEntity.builder().text("answer").build(), List.of(), responseId, METADATA);
-        assertEquals(METADATA, metadata.get());
+        sink.appendRound("identity", AiMessageEntity.builder().text("answer").build(), List.of(), expected, METADATA);
+
+        assertEquals(expected, responseId.get());
     }
 
     private static ChatResponseEntity response(boolean tools) {
@@ -234,7 +229,7 @@ class ResponseIdentityPropagationTest {
                 .workspace(workspace())
                 .attributes(Map.of())
                 .eventMetaData(METADATA)
-                .allowedTools(List.of("test"))
+                .toolSpec(ToolSpec.builder().toolList(List.of("test")).build())
                 .responseId(responseId)
                 .build();
     }
@@ -262,7 +257,11 @@ class ResponseIdentityPropagationTest {
 
         private Fixture(ToolExecuteResult result, List<ToolExecutionPolicy> policies, ResponseIdGenerator generator) {
             List<Message> messages = List.of(UserMessageEntity.from("task"));
-            AgentRequest request = AgentRequest.builder().messages(messages).toolList(List.of("test")).build();
+            AgentRequest request = AgentRequest.builder()
+                    .contextSpec(ContextSpec.builder()
+                            .context(messages)
+                            .build())
+                    .toolSpec(com.summit.core.agent.ToolSpec.builder().toolList(List.of("test")).build()).build();
             request.runtimeParametersOrDefault().setEventMetaData(METADATA);
             execution = Execution.builder().id("execution-1").agentId("agent-1").agentRequest(request)
                     .messages(new ArrayList<>(messages)).tokenUsage(TokenUsageEntity.empty()).build();
@@ -276,8 +275,12 @@ class ResponseIdentityPropagationTest {
                     rounds.add(responseId);
                 }
             };
-            DefaultConversationManager conversations = new DefaultConversationManager(sink, ContextAttachmentProvider.NONE);
+            DefaultConversationManager conversations = DefaultConversationManager.builder()
+                    .conversationTranscriptSink(sink)
+                    .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                    .build();
             RuntimeEventPublisher publisher = new RuntimeEventPublisher(List.of(events));
+            AgentEventPublisher agentPublisher = new AgentEventPublisher(List.of(events));
             ToolDefinition<?> definition = ToolDefinition.builder().id("test").name("test").timeout(0L)
                     .maxOutput(1000).concurrentPolicy(ConcurrentPolicy.READ_ONLY).executor(call -> {
                         if ("fail".equals(call.getArgs())) throw new IllegalStateException("tool failed");
@@ -294,11 +297,13 @@ class ResponseIdentityPropagationTest {
             DefaultChatModelInvoker invoker = new DefaultChatModelInvoker(
                     modelRequest -> response(calls.getAndIncrement() == 0));
             context = RuntimeContext.builder().conversationManager(conversations).workspace(workspace())
+                    .tokenizer(new DefaultTokenizer())
                     .responseIdGenerator(generator)
-                    .runtimeEventPublisher(publisher).toolExecutionManager(tools)
+                    .runtimeEventPublisher(publisher).agentEventPublisher(agentPublisher)
+                    .toolExecutionManager(tools)
                     .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
                     .runtimeBoundaryChecker(new BoundaryChecker(AgentConfig.builder().maxIterations(4).build(),
-                            new DefaultTokenizer(), conversations, null, null))
+                            new DefaultTokenizer(), conversations, null, null, null, null))
                     .invoker(commands -> {
                         assertEquals(completedResponseId.get(), execution.getLastResponseId(),
                                 "The loop must not allocate an attempt before the invoker consumes its command");
@@ -315,7 +320,8 @@ class ResponseIdentityPropagationTest {
         public void close() { tools.close(); }
     }
 
-    private static final class Capture implements RuntimeListener {
+    private static final class Capture implements RuntimeListener, AgentStreamListener {
+        @Override public int order() { return 0; }
         private final List<String> streamedIds = new ArrayList<>();
         private final List<AgentMessageEvent> messages = new CopyOnWriteArrayList<>();
         private final List<ToolCallStartEvent> starts = new CopyOnWriteArrayList<>();

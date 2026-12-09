@@ -12,6 +12,10 @@ import java.util.Objects;
 @Builder
 @Data
 public class ToolExecuteResult {
+
+    /** Fallback name when no tool definition is available, so bookkeeping always has a bucket. */
+    public static final String UNKNOWN_TOOL_NAME = "unknown tool";
+
     /** Framework-level outcome: {@code 1} = the framework ran the tool, {@code 0} = it failed. */
     private Integer code;
 
@@ -37,6 +41,19 @@ public class ToolExecuteResult {
     private ToolResultType toolResultType;
 
     private String toolOutput;
+
+    private ToolCallStatus status;
+
+    /**
+     * The tool that actually ran, used to group results per tool.
+     *
+     * <p>Deliberately not {@link #id}: {@code id} identifies <b>one call</b>, so the same tool called
+     * twice has two ids and grouping by it would open a new bucket every time. A call that went
+     * through a gateway records the resolved target tool name, so switching the target lands in a
+     * different bucket. A call naming a tool that does not exist keeps the name the model wrote, so
+     * inventing different tool names is not counted as one tool failing repeatedly.</p>
+     */
+    private String toolName;
 
     /**
      * the field allows the user to carry some extra information to the {@link AgentEvent}
@@ -101,6 +118,39 @@ public class ToolExecuteResult {
     }
 
 
+
+    /** 构造显式被拒绝的结果（如网关/策略拦截），保留 {@link ToolCallStatus#REJECTED} 语义。 */
+    public static ToolExecuteResult rejected(String toolOutput) {
+        return ToolExecuteResult.builder()
+                .code(0)
+                .toolResultType(ToolResultType.NORMAL)
+                .status(ToolCallStatus.REJECTED)
+                .toolOutput(Objects.requireNonNullElse(toolOutput, ""))
+                .build();
+    }
+
+    /** 解析最终状态：已显式声明的状态优先（如 REJECTED / TIMED_OUT / CANCELLED），其次按 promise / success 推导，最后回落默认失败态。 */
+    public ToolCallStatus resolveStatus(ToolCallStatus defaultFailureStatus) {
+        if (this.status != null) {
+            return this.status;
+        }
+        if (isPromise()) {
+            return ToolCallStatus.PROMISED;
+        }
+        return isSuccess() ? ToolCallStatus.COMPLETED : defaultFailureStatus;
+    }
+
+    /**
+     * The name to group and display this result by: the recorded tool name when there is one, the
+     * definition's name otherwise, and {@link #UNKNOWN_TOOL_NAME} as the last resort.
+     *
+     * <p>The single place this question is answered: failure bookkeeping and the tool message
+     * conversion both ask here, so a result is grouped by the same key everywhere.</p>
+     */
+    public String effectiveToolName() {
+        if (this.toolName != null && !this.toolName.isBlank()) return this.toolName;
+        return this.toolSpecification == null ? UNKNOWN_TOOL_NAME : this.toolSpecification.name();
+    }
 
     public boolean isSuccess() {
         return Integer.valueOf(1).equals(this.code);

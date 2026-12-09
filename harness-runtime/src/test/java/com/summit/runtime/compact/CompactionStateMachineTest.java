@@ -1,8 +1,12 @@
 package com.summit.runtime.compact;
 
+import com.summit.core.conversation.message.TokenUsageEntity;
+
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.CompactionState;
 import com.summit.core.agent.Execution;
+import com.summit.core.agent.Image;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
@@ -12,6 +16,7 @@ import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.ToolMessageEntity;
+import com.summit.core.conversation.message.content.ImageContent;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.runtime.agent.AgentConfig;
@@ -19,13 +24,19 @@ import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.loop.BoundaryChecker;
 import org.junit.jupiter.api.Test;
 
+import java.net.URI;
 import java.util.ArrayList;
+import com.summit.core.conversation.event.ContextEventPublisher;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.summit.core.conversation.CheckpointSaver;
 
 /**
  * State machine of the summarize band (design §3.1, §3.3.4, §3.3.5) — cases 1 to 9 of §8.2.
@@ -50,7 +61,93 @@ class CompactionStateMachineTest {
     private final List<ChatRequestEntity> requests = new ArrayList<>();
     private StubContextTokenizer tokenizer = new StubContextTokenizer(OVER_THRESHOLD);
     private DefaultConversationManager conversations =
-            new DefaultConversationManager(ContextAttachmentProvider.NONE);
+            DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
+
+    @Test
+    void imageWindowHonorsConfiguredHighAndLowWatermarks() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        AgentConfig config = AgentConfig.builder().imageWindow(new AgentConfig.ImageWindow(4, 2)).build();
+        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations, null, null, null, null);
+        Execution execution = execution();
+        List<Image> images = IntStream.range(0, 5)
+                .mapToObj(index -> Image.from(URI.create("https://example.test/configured-" + index))).toList();
+        execution.getMessages().add(UserMessageEntity.from("images", images.subList(0, 4)));
+        List<Message> original = execution.getMessages();
+
+        checker.before(TokenUsageEntity.empty(), execution);
+        assertSame(original, execution.getMessages());
+        execution.getMessages().add(UserMessageEntity.from(images.getLast()));
+
+        checker.before(TokenUsageEntity.empty(), execution);
+        assertEquals(images.subList(3, 5), contextImages(execution));
+    }
+
+    @Test
+    void imageWindowDerivesHeadroomAndRejectsInvalidLimits() {
+        assertEquals(3, new AgentConfig.ImageWindow(6, null).retainImages());
+        assertEquals(1, new AgentConfig.ImageWindow(1, null).retainImages());
+        assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(0, null));
+        assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(4, 5));
+    }
+
+    @Test
+    void imageWindowTrimsInOneBatchAndLeavesHeadroomBeforeRewritingAgain() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        BoundaryChecker checker = checker(answeringModel(), 2);
+        Execution execution = execution();
+        List<Image> images = IntStream.range(0, 16)
+                .mapToObj(index -> Image.from(URI.create("https://example.test/image-" + index))).toList();
+        UserMessageEntity early = UserMessageEntity.from("older images", images.subList(1, 12))
+                .markPendingCompaction();
+        execution.getMessages().add(UserMessageEntity.from(images.getFirst()));
+        execution.getMessages().add(early);
+        execution.getMessages().add(UserMessageEntity.from("newer images", images.subList(12, 15)));
+        List<Message> original = execution.getMessages();
+
+        checker.before(TokenUsageEntity.empty(), execution);
+        assertSame(original, execution.getMessages(), "the high watermark itself must leave the prefix intact");
+
+        execution.getMessages().add(UserMessageEntity.from(images.getLast()));
+        checker.before(TokenUsageEntity.empty(), execution);
+
+        assertEquals(images.subList(9, 16), contextImages(execution));
+        UserMessageEntity retained = (UserMessageEntity) execution.getMessages().get(4);
+        assertEquals("older images", retained.text());
+        assertEquals(early.getAttrs(), retained.getAttrs());
+        assertEquals(12, early.getContent().size(), "the request's original message must remain intact");
+        assertTrue(requests.isEmpty(), "images must be trimmed even below the text compaction threshold");
+
+        List<Message> trimmed = execution.getMessages();
+        trimmed.add(UserMessageEntity.from(Image.from(URI.create("https://example.test/next"))));
+        checker.before(TokenUsageEntity.empty(), execution);
+        assertSame(trimmed, execution.getMessages(), "the next image must fit without another prefix rewrite");
+        assertEquals(8, contextImages(execution).size());
+    }
+
+    @Test
+    void imageBytesTriggerTrimmingEvenBelowTheImageCountLimit() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        BoundaryChecker checker = checker(answeringModel(), 2);
+        Execution execution = execution();
+        Image older = Image.from("A".repeat(12 * 1024 * 1024));
+        Image newest = Image.from("B".repeat(13 * 1024 * 1024));
+        execution.getMessages().add(UserMessageEntity.from("image references", List.of(older, newest)));
+
+        checker.before(TokenUsageEntity.empty(), execution);
+
+        List<Image> retained = contextImages(execution);
+        assertEquals(1, retained.size());
+        assertSame(newest, retained.getFirst());
+        assertEquals("image references", execution.getMessages().getLast().text());
+        assertTrue(requests.isEmpty());
+    }
+
+    private static List<Image> contextImages(Execution execution) {
+        return execution.getMessages().stream().filter(UserMessageEntity.class::isInstance)
+                .map(UserMessageEntity.class::cast).flatMap(user -> user.getContent().stream())
+                .filter(ImageContent.class::isInstance).map(ImageContent.class::cast).map(ImageContent::getImage)
+                .toList();
+    }
 
     // ---------------------------------------------------------------- Summary cases 1-9
 
@@ -61,8 +158,8 @@ class CompactionStateMachineTest {
         BoundaryChecker checker = checker(failingModel(), 2);
 
         for (int round = 0; round < 5; round++) {
-            checker.before(execution);
-            checker.after(execution);
+            checker.before(TokenUsageEntity.empty(), execution);
+            checker.after(TokenUsageEntity.empty(), execution);
         }
 
         assertEquals(1, requests.size(),
@@ -78,8 +175,8 @@ class CompactionStateMachineTest {
         Execution execution = execution();
         BoundaryChecker checker = checker(answeringModel(), 3);
 
-        checker.before(execution);
-        checker.before(execution);
+        checker.before(TokenUsageEntity.empty(), execution);
+        checker.before(TokenUsageEntity.empty(), execution);
 
         assertEquals(2, requests.size());
         String firstInput = payloadOf(requests.get(0));
@@ -100,7 +197,7 @@ class CompactionStateMachineTest {
         Execution execution = execution();
         BoundaryChecker checker = checker(answeringModel(), 4);
 
-        checker.before(execution); // first generation: summarize the history and rebuild
+        checker.before(TokenUsageEntity.empty(), execution); // first generation: summarize the history and rebuild
 
         // Work done after the rebuild: it must reach the next summary instead of being dropped.
         execution.getMessages().add(AiMessageEntity.builder().text("NEW-ASSISTANT-WORK").build());
@@ -108,7 +205,7 @@ class CompactionStateMachineTest {
                 .id("new-tool-call").name("manage_command").toolOutput("NEW-TOOL-RESULT-MARKER")
                 .isError(false).build());
 
-        checker.before(execution); // second generation must fold the appended work in
+        checker.before(TokenUsageEntity.empty(), execution); // second generation must fold the appended work in
 
         assertEquals(2, requests.size());
         String secondInput = payloadOf(requests.get(1));
@@ -125,7 +222,7 @@ class CompactionStateMachineTest {
         BoundaryChecker checker = checker(answeringModel(), 2);
 
         for (int round = 0; round < 4; round++) {
-            checker.before(execution);
+            checker.before(TokenUsageEntity.empty(), execution);
         }
 
         assertEquals(2, requests.size(), "the attempt budget caps how often the model is called");
@@ -143,7 +240,7 @@ class CompactionStateMachineTest {
         BoundaryChecker checker = checker(answeringModel(), null);
 
         for (int round = 0; round < 3; round++) {
-            checker.before(execution);
+            checker.before(TokenUsageEntity.empty(), execution);
         }
 
         assertEquals(1, requests.size(), "without a configured budget only one attempt is allowed");
@@ -157,7 +254,7 @@ class CompactionStateMachineTest {
         Execution execution = execution();
         BoundaryChecker checker = checker(answeringModel(), 2);
 
-        checker.before(execution);
+        checker.before(TokenUsageEntity.empty(), execution);
 
         CompactionState afterSafeRebuild = execution.getCompactionState();
         assertEquals(1, afterSafeRebuild.summaryGeneration());
@@ -166,7 +263,8 @@ class CompactionStateMachineTest {
         assertFalse(afterSafeRebuild.summaryUnavailable());
 
         tokenizer.ratio(OVER_THRESHOLD);
-        checker.before(execution);
+        execution.setContextTokenBaseline(null); // The scripted estimator changed independently of the messages.
+        checker.before(TokenUsageEntity.empty(), execution);
 
         assertEquals(2, requests.size(), "a new window may summarize again");
         assertEquals(2, execution.getCompactionState().summaryGeneration());
@@ -177,17 +275,17 @@ class CompactionStateMachineTest {
     void summaryUnavailableStaysTrueForWholeExecution() {
         Execution execution = execution();
         BoundaryChecker checker = checker(failingModel(), 2);
-        checker.before(execution);
+        checker.before(TokenUsageEntity.empty(), execution);
         assertTrue(execution.getCompactionState().summaryUnavailable());
 
-        conversations.rebuildContext("a summary produced by another path", execution);
+        conversations.rebuildContext("a summary produced by another path", execution, CheckpointSaver.NONE);
 
         assertTrue(execution.getCompactionState().summaryUnavailable(),
                 "a rebuild must never clear the unavailable latch");
         assertEquals(1, execution.getCompactionState().summaryAttempts());
 
         tokenizer.ratio(SAFE_RATIO);
-        checker.before(execution);
+        checker.before(TokenUsageEntity.empty(), execution);
         assertTrue(execution.getCompactionState().summaryUnavailable());
         assertEquals(1, requests.size(), "no further model call happens once summarization is closed");
     }
@@ -195,12 +293,12 @@ class CompactionStateMachineTest {
     /** Case 7: a rebuild advances the summary generation and invalidates the current prune. */
     @Test
     void summaryRebuildResetsPruneGeneration() {
-        conversations = new DefaultConversationManager(ContextAttachmentProvider.NONE);
+        conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         Execution execution = execution();
         execution.setCompactionState(
                 CompactionState.none().withSummaryGeneration(2).withPruneGeneration(1));
 
-        conversations.rebuildContext("rebuilt summary", execution);
+        conversations.rebuildContext("rebuilt summary", execution, CheckpointSaver.NONE);
 
         CompactionState state = execution.getCompactionState();
         assertEquals(0, state.pruneGeneration(), "a new generation starts un-pruned");
@@ -210,12 +308,12 @@ class CompactionStateMachineTest {
     /** Case 8 (P0-1 regression): two rebuilds later the attempt counter and the latch are intact. */
     @Test
     void rebuildDoesNotResetAttemptsOrUnavailable() {
-        conversations = new DefaultConversationManager(ContextAttachmentProvider.NONE);
+        conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         Execution execution = execution();
         execution.setCompactionState(new CompactionState(1, 1, true, 1));
 
-        conversations.rebuildContext("first rebuilt summary", execution);
-        conversations.rebuildContext("second rebuilt summary", execution);
+        conversations.rebuildContext("first rebuilt summary", execution, CheckpointSaver.NONE);
+        conversations.rebuildContext("second rebuilt summary", execution, CheckpointSaver.NONE);
 
         CompactionState state = execution.getCompactionState();
         assertEquals(1, state.summaryAttempts(), "a rebuild must never reset the attempt counter");
@@ -235,7 +333,7 @@ class CompactionStateMachineTest {
         };
         BoundaryChecker checker = checker(model, 2);
 
-        checker.before(execution);
+        checker.before(TokenUsageEntity.empty(), execution);
 
         assertEquals(List.of(1), attemptsSeenByModel,
                 "the attempt must already be counted when the compact model is invoked");
@@ -248,11 +346,16 @@ class CompactionStateMachineTest {
 
     /** A checker wired exactly like the runtime does, with the scripted tokenizer. */
     private BoundaryChecker checker(ChatModel model, Integer maxSummaryAttempts) {
-        conversations = new DefaultConversationManager(ContextAttachmentProvider.NONE);
+        conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 100_000,
-                new RuntimeEventPublisher(List.of()), 1);
-        DefaultModelCompacter modelCompacter = new DefaultModelCompacter(model, conversations,
-                id -> Optional.empty(), usage);
+                new ContextEventPublisher(List.of()), 1) {
+            @Override public int countInput(Execution execution, List<Message> messages) {
+                return 0; // These state-machine cases script the trigger; pruning size is tested separately.
+            }
+        };
+        DefaultModelCompacter modelCompacter = DefaultModelCompacter.builder().models(ignored -> model)
+                .conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
         AgentConfig agentConfig = AgentConfig.builder()
                 .maxTokens(100_000)
                 .maxSummaryAttempts(maxSummaryAttempts)
@@ -262,7 +365,7 @@ class CompactionStateMachineTest {
         // The prune band backs the summarize band up: once summarization is closed the checkpoint
         // prunes, which these cases exercise indirectly through the execution state.
         DefaultContextPruner contextPruner = new DefaultContextPruner(agentConfig, usage);
-        return new BoundaryChecker(agentConfig, tokenizer, conversations, contextPruner, modelCompacter);
+        return new BoundaryChecker(agentConfig, tokenizer, conversations, contextPruner, modelCompacter, usage, null);
     }
 
     /** Compact model that always answers with an acceptable summary and records every request. */
@@ -291,8 +394,12 @@ class CompactionStateMachineTest {
                 AiMessageEntity.builder().text("first answer").build(),
                 UserMessageEntity.from(HISTORY_MARKER + " second user request")));
         return Execution.builder().id("execution-1")
-                .agentRequest(AgentRequest.builder().messages(messages)
-                        .systemPrompt("LEADING-SYSTEM-PROMPT").build())
+                .agentRequest(AgentRequest.builder()
+                        .contextSpec(ContextSpec.builder()
+                                .context(messages)
+                                .systemPrompt("LEADING-SYSTEM-PROMPT")
+                                .build())
+                        .build())
                 .messages(messages).build();
     }
 

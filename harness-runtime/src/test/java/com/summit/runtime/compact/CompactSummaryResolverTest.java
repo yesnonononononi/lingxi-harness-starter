@@ -5,9 +5,11 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import com.summit.core.conversation.event.ContextEventPublisher;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.summit.core.conversation.CheckpointSaver;
 
 class CompactSummaryResolverTest {
 
@@ -70,6 +72,21 @@ class CompactSummaryResolverTest {
         assertEquals("A plain-text summary without structured fields", summary.getSummary());
     }
 
+    /**
+     * A compact model that answers the transcript instead of summarizing it must not become the
+     * summary: the rebuilt session would carry only that sentence and lose the whole history.
+     */
+    @Test
+    void agentActionsAreRejectedInsteadOfUsedAsTheSummary() {
+        String output = """
+                I'll investigate the bookmark blank-page bug. First let me check the current state of the page-preview code.
+                <tool_call>
+                <invoke name="execute_command">{"command":"dir"}</invoke>
+                """;
+
+        assertNull(CompactSummaryResolver.resolve(output));
+    }
+
     @Test
     void blankOutputResolvesToNull() {
         assertNull(CompactSummaryResolver.resolve(null));
@@ -86,7 +103,7 @@ class CompactSummaryResolverTest {
         List<String> rebuilt = new ArrayList<>();
         ConversationManager manager = stubManager(rebuilt);
 
-        assertFalse(new CompactSummaryApplier(manager).apply("   ", null));
+        assertFalse(new DefaultCompactSummaryApplier(manager, CheckpointSaver.NONE).apply("   ", null));
         assertTrue(rebuilt.isEmpty());
     }
 
@@ -96,10 +113,66 @@ class CompactSummaryResolverTest {
         ConversationManager manager = stubManager(rebuilt);
         String raw = "{\"goal\":\"g\",\"summary\":\"s\",\"completed\":[\"c\"],\"pending\":[],\"state\":\"DONE\"}";
 
-        assertTrue(new CompactSummaryApplier(manager).apply(raw, null));
+        assertTrue(new DefaultCompactSummaryApplier(manager, CheckpointSaver.NONE).apply(raw, null));
         assertEquals(1, rebuilt.size());
         assertTrue(rebuilt.getFirst().contains("summary:\ns"), rebuilt.getFirst());
+        assertTrue(rebuilt.getFirst().contains("overturned:\n[]"), rebuilt.getFirst());
+        assertTrue(rebuilt.getFirst().contains("unresolved:\n[]"), rebuilt.getFirst());
         assertTrue(rebuilt.getFirst().contains("completed task:\n[c]"), rebuilt.getFirst());
+    }
+
+    @Test
+    void overturnedAndUnresolvedFieldsAreParsedAndRendered() {
+        String raw = """
+                {
+                  "goal": "g",
+                  "summary": "s",
+                  "overturned": ["ContextPrefixChangedEvent was merged into ContextChangedEvent"],
+                  "unresolved": ["verify downstream listener"],
+                  "completed": ["c"],
+                  "pending": [],
+                  "state": "DONE"
+                }
+                """;
+        ContextSummary parsed = CompactSummaryResolver.resolve(raw);
+        assertNotNull(parsed);
+        assertEquals(List.of("ContextPrefixChangedEvent was merged into ContextChangedEvent"), parsed.getOverturned());
+        assertEquals(List.of("verify downstream listener"), parsed.getUnresolved());
+
+        List<String> rebuilt = new ArrayList<>();
+        ConversationManager manager = stubManager(rebuilt);
+        assertTrue(new DefaultCompactSummaryApplier(manager, CheckpointSaver.NONE).apply(raw, null));
+        assertTrue(rebuilt.getFirst().contains("overturned:\n[ContextPrefixChangedEvent was merged into ContextChangedEvent]"));
+        assertTrue(rebuilt.getFirst().contains("unresolved:\n[verify downstream listener]"));
+    }
+
+    /**
+     * Long field values used to take the whole request down with a {@link StackOverflowError}: salvage
+     * read the fields with {@code ((?:[^"\\]|\\.)*)}, a quantified alternation the JDK engine recurses
+     * per repetition, so a few thousand characters of value were enough to exhaust the thread stack
+     * (measured: safe at 1000, fatal at 3000 characters on a 1 MB stack). Every shape below is real
+     * compact-model output: a value cut mid-string, a closed value inside an output whose tail was cut,
+     * and an escape-dense value.
+     */
+    @Test
+    void longFieldValuesAreSalvagedInsteadOfOverflowingTheStack() {
+        String body = "x".repeat(40_000);
+
+        ContextSummary cutMidValue = CompactSummaryResolver.resolve("{\"goal\": \"g\", \"summary\": \"" + body);
+        assertNotNull(cutMidValue);
+        assertEquals("g", cutMidValue.getGoal());
+        assertTrue(cutMidValue.getSummary().length() <= 20_000, "fallback keeps its length cap");
+
+        ContextSummary closedLongValue = CompactSummaryResolver.resolve(
+                "{\"goal\": \"g\", \"summary\": \"" + body + "\", \"pending\": [\"task-");
+        assertNotNull(closedLongValue);
+        assertEquals(body, closedLongValue.getSummary());
+
+        String escapeDense = "a\\\"b".repeat(10_000);
+        ContextSummary escapedValue = CompactSummaryResolver.resolve(
+                "{\"summary\": \"" + escapeDense + "\", \"pending\": [\"task-");
+        assertNotNull(escapedValue);
+        assertEquals("a\"b".repeat(10_000), escapedValue.getSummary());
     }
 
     private static ConversationManager stubManager(List<String> rebuilt) {

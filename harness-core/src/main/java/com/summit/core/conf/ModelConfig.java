@@ -59,9 +59,16 @@ public class ModelConfig {
     public record ImageOptions(
             String quality,
             String size,
-            Map<String, String> customHeaders
+            Map<String, String> customHeaders,
+            Integer count
     ) {
+        /** Compatibility constructor for existing model configurations. */
+        public ImageOptions(String quality, String size, Map<String, String> customHeaders) {
+            this(quality, size, customHeaders, null);
+        }
+
         public ImageOptions {
+            if (count != null && count <= 0) throw new IllegalArgumentException("Image count must be positive");
             customHeaders = customHeaders == null ? Map.of() : Map.copyOf(customHeaders);
         }
     }
@@ -77,6 +84,8 @@ public class ModelConfig {
     private String provider;
     private Duration timeout;
     private Integer maxTokens;
+    @Builder.Default
+    private boolean stream = false;
     private String reasoningEffort;
     private boolean returnThinking;
     private boolean sendThinking;
