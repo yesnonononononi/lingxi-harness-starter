@@ -18,6 +18,23 @@ import java.util.List;
  * and surface as a failed execution instead of a rejected call.</p>
  */
 public class ToolArgumentContractPolicy implements ToolExecutionPolicy {
+
+    /**
+     * Answered before every other policy in the chain.
+     *
+     * <p>A malformed call is not a decision anyone should be asked to make: application policies
+     * typically spend the user's attention — an approval card for an out-of-workspace write, for
+     * instance — while a call that breaks its own schema can be refused outright. Running last made
+     * that card appear and then, once approved, the call fail on arguments that were already
+     * invalid, so the user approved something that could never run. Sorting is ascending and the
+     * first policy that answers ends the admission, which is why the earliest possible order is the
+     * correct one rather than a numbered band an application policy might also pick.</p>
+     */
+    @Override
+    public int order() {
+        return Integer.MIN_VALUE;
+    }
+
     @Override
     public ToolExecuteResult beforeExecution(ToolExecution execution) {
         ToolDefinition<? extends ToolExecutor> tool = execution.getToolDefinition();

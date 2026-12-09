@@ -11,6 +11,8 @@ import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutionContext;
+import com.summit.core.tool.ToolExecution;
+import com.summit.core.tool.ToolExecutionPolicy;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.runtime.workspace.LocalWorkspace;
 import org.junit.jupiter.api.Test;
@@ -97,6 +99,37 @@ class ToolArgumentContractPolicyTest {
         assertTrue(ends.getFirst().getOutput().contains("undeclared names [extra]"), ends.getFirst().getOutput());
     }
 
+    @Test
+    void aMalformedCallIsRefusedBeforeAnyPolicyThatWouldAskTheUser() {
+        AtomicBoolean executed = new AtomicBoolean(false);
+        AtomicBoolean approvalConsulted = new AtomicBoolean(false);
+
+        // Stands in for an application policy that spends the user's attention on a decision card.
+        // Its order is the band a real approval policy uses, so this proves the contract is settled
+        // before that band rather than after it.
+        ToolExecutionPolicy attentionSpendingPolicy = new ToolExecutionPolicy() {
+            @Override
+            public int order() {
+                return -800;
+            }
+
+            @Override
+            public ToolExecuteResult beforeExecution(ToolExecution execution) {
+                approvalConsulted.set(true);
+                return ToolExecuteResult.promise("awaiting approval");
+            }
+        };
+
+        List<ToolExecuteResult> results = manager(executed, new ArrayList<>(), new ArrayList<>(),
+                List.of(attentionSpendingPolicy))
+                .execute(command("{\"mode\":\"append\"}"));
+
+        assertFalse(results.getFirst().isSuccess());
+        assertFalse(approvalConsulted.get(),
+                "a call that breaks its own schema must be refused before the user is asked anything");
+        assertFalse(executed.get());
+    }
+
     private static ToolExecuteCommand command(String args) {
         return ToolExecuteCommand.builder()
                 .executionId("exec-1")
@@ -116,6 +149,21 @@ class ToolArgumentContractPolicyTest {
                                                        List<ToolCallStartEvent> starts,
                                                        List<ToolCallEndEvent> ends,
                                                        String schema) {
+        return manager(executed, starts, ends, schema, List.of());
+    }
+
+    private static DefaultToolExecutionManager manager(AtomicBoolean executed,
+                                                       List<ToolCallStartEvent> starts,
+                                                       List<ToolCallEndEvent> ends,
+                                                       List<ToolExecutionPolicy> others) {
+        return manager(executed, starts, ends, SCHEMA, others);
+    }
+
+    private static DefaultToolExecutionManager manager(AtomicBoolean executed,
+                                                       List<ToolCallStartEvent> starts,
+                                                       List<ToolCallEndEvent> ends,
+                                                       String schema,
+                                                       List<ToolExecutionPolicy> others) {
         ToolDefinition<?> tool = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(1000).timeout(5L)
                 .parametersJsonSchema(schema)
@@ -144,6 +192,9 @@ class ToolArgumentContractPolicyTest {
                         .runtimeEventPublisher(publisher)
                         .build(),
                 invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of(new ToolArgumentContractPolicy()));
+                java.util.stream.Stream.concat(
+                                java.util.stream.Stream.of(new ToolArgumentContractPolicy()),
+                                others.stream())
+                        .toList());
     }
 }
