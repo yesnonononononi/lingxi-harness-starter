@@ -8,6 +8,8 @@ import com.summit.core.anno.Tool;
 import com.summit.core.anno.type.ObjectValue;
 import com.summit.core.anno.type.OptionalBoolean;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 public final class AnnotationToolDefinitionFactory {
@@ -19,12 +21,30 @@ public final class AnnotationToolDefinitionFactory {
 
     public <T extends ToolExecutor> ToolDefinition<T> create(Tool tool, T executor) {
         Objects.requireNonNull(tool, "tool annotation cannot be null");
+        JsonNode schema = buildSchema(tool);
         return ToolDefinition.<T>builder()
                 .id(tool.id()).name(tool.name()).description(tool.description())
                 .executor(executor).timeout(tool.timeout()).maxOutput(tool.maxOutput())
                 .concurrentPolicy(tool.concurrentPolicy())
-                .parametersJsonSchema(buildSchema(tool).toString())
+                .parametersJsonSchema(schema.toString())
+                .requiredArgs(requiredNames(schema))
                 .build();
+    }
+
+    /**
+     * The emitted schema's top-level {@code required} names — read back from the schema rather than
+     * from the annotation, so a tool declared through {@code parametersJsonSchema} is validated by
+     * the same rule as one declared through {@code parameters}. The model is shown this schema, so
+     * exactly what it was told is required is what pre-execution validation enforces.
+     */
+    private static String[] requiredNames(JsonNode schema) {
+        JsonNode required = schema.path("required");
+        if (!required.isArray() || required.isEmpty()) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        required.forEach(node -> names.add(node.asText()));
+        return names.toArray(String[]::new);
     }
 
     private JsonNode buildSchema(Tool tool) {

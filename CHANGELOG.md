@@ -48,6 +48,16 @@ itself wrote. `AgentRequest` therefore ignores `task`, and `AgentRuntimeParamete
 back. Covered by `ExecutionJsonTest#ignoresRetiredRequestFieldsInLegacySnapshots`, which fails if
 either ignore is dropped.
 
+### Added
+
+- Declared-required tool arguments are enforced before execution: a call that omits one, or supplies
+  it as `null`, an empty string or whitespace, is rejected with an error result naming the missing
+  arguments, without entering the executor, its interceptor chain or its timeout
+  (`ToolArgumentValidatorPolicy`). The names are read back from the emitted parameter schema, so a
+  tool declared through `parameters` and one declaring `required` in `parametersJsonSchema` are
+  validated alike. The judgement itself is `ToolDefinition.missingRequiredArgs(String)`, and it is a
+  policy rather than a tool interceptor because a `pre` hook cannot return a result.
+
 ### Fixed
 
 - The "no workspace" tool error named a field that does not exist (`AgentRequest.workspace`); it now
@@ -67,4 +77,5 @@ either ignore is dropped.
 
 - README: the workspace section no longer describes `allowOutsideWorkspace`, the tool-authorization
   example uses `toolSpec` instead of a non-existent `toolList` builder method, and the prompt-assembly
-  note no longer lists a task section.
+  note no longer lists a task section. The tool section now documents `timeout` in milliseconds, which
+  is what `@Tool.timeout()` and the execution manager actually read, instead of seconds.

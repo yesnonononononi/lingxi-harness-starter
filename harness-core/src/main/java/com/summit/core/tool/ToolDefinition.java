@@ -1,12 +1,15 @@
 package com.summit.core.tool;
 
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.summit.core.agent.ToolSpec;
+import com.summit.core.json.LenientJsonReader;
 import com.summit.core.workspace.WorkspaceAccessMode;
 import lombok.Builder;
 import lombok.NonNull;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.List;
 
 
@@ -18,6 +21,7 @@ public record ToolDefinition<T extends ToolExecutor>(
         @NonNull T executor,
         @NonNull Serializable id,
         @NonNull String name,
+        String[] requiredArgs,
         String description,
         String parametersJsonSchema,
         ConcurrentPolicy concurrentPolicy
@@ -28,6 +32,32 @@ public record ToolDefinition<T extends ToolExecutor>(
         return concurrentPolicy == ConcurrentPolicy.READ_ONLY
                 || concurrentPolicy == ConcurrentPolicy.ISOLATED_MUTATION;
     }
+
+    /**
+     * Required parameters this call failed to supply. A key that is present but holds {@code null},
+     * an empty string or whitespace counts as missing: JSON Schema's {@code required} only guarantees
+     * the key exists, while a blank value is just as unusable to the executor.
+     */
+    public List<String> missingRequiredArgs(String args) {
+        if (requiredArgs == null || requiredArgs.length == 0) {
+            return List.of();
+        }
+        JsonNode root = LenientJsonReader.readFirstObject(args);
+        if (root == null || !root.isObject()) {
+            return List.of(requiredArgs);
+        }
+        List<String> missing = new ArrayList<>();
+        for (String name : requiredArgs) {
+            JsonNode value = root.get(name);
+            if (value == null || value.isNull() || (value.isValueNode() && value.asText().isBlank())) {
+                missing.add(name);
+            }
+        }
+        return missing;
+    }
+
+
+
     public boolean readOnly(){
         return concurrentPolicy != null &&  concurrentPolicy.equals(ConcurrentPolicy.READ_ONLY);
     }

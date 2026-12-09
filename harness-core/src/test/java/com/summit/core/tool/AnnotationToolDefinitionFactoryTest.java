@@ -37,6 +37,18 @@ class AnnotationToolDefinitionFactoryTest {
     }
 
     @Test
+    void requiredNamesAreReadBackFromTheEmittedSchemaWhicheverWayItWasDeclared() {
+        ToolDefinition<TestExecutor> structured = factory.create(StructuredRequired.class.getAnnotation(Tool.class), new TestExecutor());
+        assertArrayEquals(new String[]{"path"}, structured.requiredArgs());
+
+        ToolDefinition<TestExecutor> raw = factory.create(RawSchema.class.getAnnotation(Tool.class), new TestExecutor());
+        assertArrayEquals(new String[]{"action", "paths"}, raw.requiredArgs());
+
+        ToolDefinition<TestExecutor> none = factory.create(DefaultSchema.class.getAnnotation(Tool.class), new TestExecutor());
+        assertNull(none.requiredArgs());
+    }
+
+    @Test
     void malformedSchemaReportsTheToolIdAndRetainsTheParserFailure() {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> factory.create(MalformedSchema.class.getAnnotation(Tool.class), new TestExecutor()));
@@ -122,6 +134,13 @@ class AnnotationToolDefinitionFactoryTest {
                     },"required":["action","paths"],"additionalProperties":false}
                     """)
     static class RawSchema {
+    }
+
+    @Tool(id = "structured-required", name = "structured_required", description = "Structured required",
+            executor = TestExecutor.class,
+            parameters = @ObjectValue(required = "path",
+                    properties = @ToolProperty(key = "path", value = @Value(type = ValueType.STRING))))
+    static class StructuredRequired {
     }
 
     @Tool(id = "malformed-id", name = "malformed", description = "Malformed schema",

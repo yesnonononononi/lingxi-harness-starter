@@ -14,7 +14,6 @@ public class DefaultToolInterceptor implements ToolInterceptor {
 
     @Override
     public void pre(InvocationContext<ToolExecution> invocationContext) {
-
     }
 
     @Override

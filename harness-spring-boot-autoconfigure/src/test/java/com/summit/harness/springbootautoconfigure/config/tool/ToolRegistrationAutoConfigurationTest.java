@@ -6,6 +6,7 @@ import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.interceptor.InterceptorProcessor;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
+import com.summit.core.tool.ToolExecutionPolicy;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.toolHelper.ToolRegister;
@@ -75,6 +76,17 @@ class ToolRegistrationAutoConfigurationTest {
             assertNotNull(registry.getTool("auto_configured_tool"));
             assertSame(context.getBean(AutoConfiguredExecutor.class),
                     registry.getTool("auto_configured_tool").executor());
+        }
+    }
+
+    @Test
+    void toolAutoConfigurationRegistersBothFrameworkExecutionPolicies() {
+        try (AnnotationConfigApplicationContext context = context()) {
+            context.refresh();
+
+            assertEquals(List.of("toolArgumentValidatorPolicy", "workspaceAccessToolPolicy"),
+                    context.getBeansOfType(ToolExecutionPolicy.class).keySet().stream().sorted().toList(),
+                    "A policy missing here is enforced nowhere: the manager only runs the policies it is given");
         }
     }
 
