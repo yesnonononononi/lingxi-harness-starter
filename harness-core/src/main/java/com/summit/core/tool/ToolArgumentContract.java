@@ -155,14 +155,17 @@ public record ToolArgumentContract(
     /**
      * What this call broke against the contract, phrased so the model can correct it. Empty when the
      * value complies, including when an optional argument is absent.
+     *
+     * <p>{@code required} judges presence only: the key must be there and must not be {@code null}.
+     * An explicitly empty string satisfies it, because that is what the keyword has always meant in
+     * JSON Schema and some arguments carry it as a real value — a tool that writes a new file may
+     * legitimately be asked to write no content at all. Emptiness is a separate promise: a tool that
+     * refuses a blank value declares {@code minLength}, and that bound is what reports it.</p>
      */
     public List<String> violationsIn(JsonNode arguments) {
         JsonNode value = arguments.get(name);
         if (value == null || value.isNull()) {
-            return required ? List.of(name + " is required and must not be empty") : List.of();
-        }
-        if (required && value.isTextual() && value.asText().isBlank()) {
-            return List.of(name + " is required and must not be empty");
+            return required ? List.of(name + " is required") : List.of();
         }
         if (type != null && !matchesType(value, type)) {
             // One decisive message: a value of the wrong shape also breaks every enum, length and

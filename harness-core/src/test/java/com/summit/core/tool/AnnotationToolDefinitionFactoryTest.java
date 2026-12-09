@@ -50,7 +50,7 @@ class AnnotationToolDefinitionFactoryTest {
                 "a structured enum declaration is enforced, not merely shown to the model");
 
         ToolDefinition<TestExecutor> raw = factory.create(RawSchema.class.getAnnotation(Tool.class), new TestExecutor());
-        assertEquals(List.of("action is required and must not be empty", "paths is required and must not be empty"),
+        assertEquals(List.of("action is required", "paths is required"),
                 raw.argumentViolations("{}"),
                 "a raw schema declaration is enforced by the same rule");
 

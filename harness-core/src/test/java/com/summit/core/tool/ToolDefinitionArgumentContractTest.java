@@ -22,15 +22,28 @@ class ToolDefinitionArgumentContractTest {
     }
 
     @Test
-    void absentBlankAndNullValuesBreakARequiredContract() {
+    void absentAndNullValuesBreakARequiredContract() {
         ToolDefinition<?> tool = definition(SCHEMA);
 
-        assertEquals(List.of("path is required and must not be empty", "mode is required and must not be empty"),
+        assertEquals(List.of("path is required", "mode is required"),
                 tool.argumentViolations("{}"));
-        assertEquals(List.of("path is required and must not be empty"),
-                tool.argumentViolations("{\"path\":\"  \",\"mode\":\"read\"}"));
-        assertEquals(List.of("path is required and must not be empty", "mode is required and must not be empty"),
+        assertEquals(List.of("path is required", "mode is required"),
                 tool.argumentViolations("{\"path\":null,\"mode\":null}"));
+    }
+
+    @Test
+    void anExplicitlyEmptyStringSatisfiesRequiredBecauseEmptinessIsASeparatePromise() {
+        ToolDefinition<?> tool = definition(SCHEMA);
+
+        assertTrue(tool.argumentViolations("{\"path\":\"\",\"mode\":\"read\"}").isEmpty(),
+                "a required argument may legitimately carry an empty string");
+        // The same value is still refused by a tool that promised non-emptiness through minLength.
+        ToolDefinition<?> nonEmpty = definition("""
+                {"type":"object","properties":{"content":{"type":"string","minLength":1}},"required":["content"]}
+                """);
+        assertEquals(List.of("content must be at least 1 character(s) long"),
+                nonEmpty.argumentViolations("{\"content\":\"\"}"));
+        assertTrue(nonEmpty.argumentViolations("{\"content\":\"x\"}").isEmpty());
     }
 
     @Test
