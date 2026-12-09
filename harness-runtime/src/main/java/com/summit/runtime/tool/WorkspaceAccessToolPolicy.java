@@ -16,6 +16,21 @@ import com.summit.core.workspace.WorkspaceOptions;
  * this policy admits.</p>
  */
 public class WorkspaceAccessToolPolicy implements ToolExecutionPolicy {
+
+    /**
+     * Answered before any policy that spends the user's attention, right after the argument contract.
+     *
+     * <p>Refusing a tool the access mode never allows is not a decision to delegate: running this
+     * after an approval policy meant a READ_ONLY call to a mutating tool raised its approval card
+     * first, and the user could approve something the mode forbids outright. The argument contract
+     * runs ahead of it because that check is purely syntactic and needs no scope lookup; the rest of
+     * the chain only decides what to ask the model or the user, which a refusal here makes moot.</p>
+     */
+    @Override
+    public int order() {
+        return Integer.MIN_VALUE + 1;
+    }
+
     @Override
     public ToolExecuteResult beforeExecution(ToolExecution execution) {
         ToolDefinition<?> tool = execution.getToolDefinition();

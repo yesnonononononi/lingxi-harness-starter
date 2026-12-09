@@ -11,6 +11,8 @@ import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutionContext;
+import com.summit.core.tool.ToolExecution;
+import com.summit.core.tool.ToolExecutionPolicy;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.core.workspace.WorkspaceAccessMode;
 import com.summit.core.workspace.WorkspaceOptions;
@@ -107,5 +109,56 @@ class WorkspaceAccessToolPolicyTest {
         assertFalse(blacklistedResults.getFirst().isSuccess());
         assertFalse(writeInvoked.get(), "blacklisted tool must be rejected before execution");
         assertEquals(ToolCallStatus.REJECTED, endEvents.getFirst().getResultStatus());
+    }
+
+    @Test
+    void aModeRefusalHappensBeforeAnyPolicyThatWouldAskTheUser() {
+        AtomicBoolean approvalConsulted = new AtomicBoolean(false);
+        AtomicBoolean writeInvoked = new AtomicBoolean(false);
+        ToolDefinition<?> writeTool = ToolDefinition.builder()
+                .id("edit_file").name("edit_file").maxOutput(1000).timeout(5L)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .executor(exec -> {
+                    writeInvoked.set(true);
+                    return ToolExecuteResult.success("write-ok");
+                })
+                .build();
+
+        // Stands in for an application policy that spends the user's attention on a decision card.
+        // Its order is the band a real approval policy uses, so this proves the refusal is settled
+        // before that band rather than after it.
+        ToolExecutionPolicy attentionSpendingPolicy = new ToolExecutionPolicy() {
+            @Override
+            public int order() {
+                return -800;
+            }
+
+            @Override
+            public ToolExecuteResult beforeExecution(ToolExecution execution) {
+                approvalConsulted.set(true);
+                return ToolExecuteResult.promise("awaiting approval");
+            }
+        };
+
+        DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
+                ToolExecutionContext.builder()
+                        .toolRegistry(new ToolRegistry(List.of(writeTool)))
+                        .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
+                        .build(),
+                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
+                List.of(new WorkspaceAccessToolPolicy(), attentionSpendingPolicy));
+
+        List<ToolExecuteResult> results = manager.execute(ToolExecuteCommand.builder()
+                .executionId("exec-ro")
+                .workspace(new LocalWorkspace("ws-1", "."))
+                .toolSpec(ToolSpec.builder().toolList(List.of("edit_file")).build())
+                .workspaceOptions(WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build())
+                .requests(List.of(new ToolCallRequest("c1", "edit_file", 0, "{}")))
+                .build());
+
+        assertFalse(results.getFirst().isSuccess());
+        assertFalse(approvalConsulted.get(),
+                "a tool the access mode forbids must be refused before the user is asked anything");
+        assertFalse(writeInvoked.get());
     }
 }
