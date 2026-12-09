@@ -25,7 +25,7 @@ public record ToolArgumentContract(
         String name,
         boolean required,
         String type,
-        List<JsonNode> allowedValues,
+        AllowedValues allowedValues,
         Bounds bounds
 ) {
 
@@ -45,7 +45,36 @@ public record ToolArgumentContract(
             "items.type", "minItems", "maxItems", "uniqueItems");
 
     public ToolArgumentContract {
-        allowedValues = allowedValues == null ? List.of() : List.copyOf(allowedValues);
+        allowedValues = allowedValues == null ? AllowedValues.NONE : allowedValues;
+    }
+
+    /**
+     * Value constraints declared by {@code enum} and/or {@code const}. Kept separate so declaring
+     * both enforces their intersection rather than widening {@code const} to the enum list.
+     */
+    public record AllowedValues(List<JsonNode> enumValues, JsonNode constant) {
+        public static final AllowedValues NONE = new AllowedValues(List.of(), null);
+
+        public AllowedValues {
+            enumValues = enumValues == null ? List.of() : List.copyOf(enumValues);
+        }
+
+        private static AllowedValues declaredBy(JsonNode property) {
+            List<JsonNode> enumValues = new ArrayList<>();
+            JsonNode declared = property.path("enum");
+            if (declared.isArray()) {
+                declared.forEach(value -> {
+                    if (enumValues.stream().noneMatch(existing -> sameValue(existing, value))) {
+                        enumValues.add(value);
+                    }
+                });
+            }
+            JsonNode constantNode = property.path("const");
+            JsonNode constant = !constantNode.isMissingNode() && !constantNode.isNull() ? constantNode : null;
+            return enumValues.isEmpty() && constant == null
+                    ? NONE
+                    : new AllowedValues(enumValues, constant);
+        }
     }
 
     /**
@@ -110,14 +139,14 @@ public record ToolArgumentContract(
                     property.getKey(),
                     requiredNames.contains(property.getKey()),
                     textualOrNull(property.getValue().path("type")),
-                    allowedValuesOf(property.getValue()),
+                    AllowedValues.declaredBy(property.getValue()),
                     Bounds.declaredBy(property.getValue())));
         }
         // A required name without a property declaration is still a promise the call must keep;
         // appending it after the declared properties keeps the reported order stable.
         for (String name : requiredNames) {
             if (!declared.contains(name)) {
-                contracts.add(new ToolArgumentContract(name, true, null, List.of(), null));
+                contracts.add(new ToolArgumentContract(name, true, null, AllowedValues.NONE, null));
             }
         }
         return contracts;
@@ -141,8 +170,12 @@ public record ToolArgumentContract(
             return List.of(name + " must be of type " + type);
         }
         List<String> violations = new ArrayList<>();
-        if (!allowedValues.isEmpty() && allowedValues.stream().noneMatch(allowed -> sameValue(allowed, value))) {
-            violations.add(name + " must be one of " + renderList(allowedValues) + " but was " + render(value));
+        if (!allowedValues.enumValues().isEmpty()
+                && allowedValues.enumValues().stream().noneMatch(allowed -> sameValue(allowed, value))) {
+            violations.add(name + " must be one of " + renderList(allowedValues.enumValues()) + " but was " + render(value));
+        }
+        if (allowedValues.constant() != null && !sameValue(allowedValues.constant(), value)) {
+            violations.add(name + " must be " + render(allowedValues.constant()) + " but was " + render(value));
         }
         if (bounds != null) {
             addBoundViolations(violations, value);
@@ -222,25 +255,6 @@ public record ToolArgumentContract(
         return allowed.equals(value);
     }
 
-    /** {@code enum} values, or the single {@code const} value, in declaration order. */
-    private static List<JsonNode> allowedValuesOf(JsonNode property) {
-        List<JsonNode> values = new ArrayList<>();
-        Set<JsonNode> seen = new LinkedHashSet<>();
-        JsonNode declared = property.path("enum");
-        if (declared.isArray()) {
-            declared.forEach(value -> {
-                if (seen.add(value)) {
-                    values.add(value);
-                }
-            });
-        }
-        JsonNode constant = property.path("const");
-        if (!constant.isMissingNode() && !constant.isNull() && seen.add(constant)) {
-            values.add(constant);
-        }
-        return values;
-    }
-
     private static String renderList(List<JsonNode> values) {
         return values.stream().map(ToolArgumentContract::render).toList().toString();
     }
@@ -267,12 +281,20 @@ public record ToolArgumentContract(
     }
 
     private static boolean hasRepeatedItems(JsonNode array) {
-        Set<JsonNode> seen = new HashSet<>();
+        Set<Object> seen = new HashSet<>();
         for (JsonNode item : array) {
-            if (!seen.add(item)) {
+            if (!seen.add(normalizedItem(item))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static Object normalizedItem(JsonNode item) {
+        if (item.isNumber()) {
+            BigDecimal value = item.decimalValue();
+            return value.signum() == 0 ? BigDecimal.ZERO : value.stripTrailingZeros();
+        }
+        return item;
     }
 }

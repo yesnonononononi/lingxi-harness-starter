@@ -54,6 +54,27 @@ class ToolDefinitionArgumentContractTest {
     }
 
     @Test
+    void constAndEnumCombineAsAnIntersectionRatherThanAUnion() {
+        ToolDefinition<?> fixed = definition("""
+                {"type":"object","properties":{"flag":{"type":"boolean","const":true}}}
+                """);
+        assertTrue(fixed.argumentViolations("{\"flag\":true}").isEmpty());
+        assertEquals(List.of("flag must be true but was false"), fixed.argumentViolations("{\"flag\":false}"));
+
+        ToolDefinition<?> narrowed = definition("""
+                {"type":"object","properties":{"count":{"type":"integer","enum":[0,2,20],"const":2}}}
+                """);
+        assertTrue(narrowed.argumentViolations("{\"count\":2}").isEmpty());
+        assertEquals(List.of("count must be 2 but was 20"), narrowed.argumentViolations("{\"count\":20}"));
+
+        ToolDefinition<?> contradictory = definition("""
+                {"type":"object","properties":{"mode":{"type":"string","enum":["a"],"const":"b"}}}
+                """);
+        assertEquals(List.of("mode must be b but was a"), contradictory.argumentViolations("{\"mode\":\"a\"}"));
+        assertEquals(List.of("mode must be one of [a] but was b"), contradictory.argumentViolations("{\"mode\":\"b\"}"));
+    }
+
+    @Test
     void collectionBoundsUniquenessAndItemTypesAreEnforced() {
         ToolDefinition<?> tool = definition(SCHEMA);
 
@@ -64,6 +85,13 @@ class ToolDefinitionArgumentContractTest {
         assertEquals(List.of("paths[1] must be of type string"),
                 tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":[\"a\",1]}"));
         assertTrue(tool.argumentViolations("{\"path\":\"a.txt\",\"mode\":\"read\",\"paths\":[\"a\",\"b\"]}").isEmpty());
+
+        ToolDefinition<?> numericSet = definition("""
+                {"type":"object","properties":{"values":{"type":"array","items":{"type":"number"},"uniqueItems":true}}}
+                """);
+        assertEquals(List.of("values must not repeat items"), numericSet.argumentViolations("{\"values\":[1,1.0]}"));
+        assertEquals(List.of("values must not repeat items"), numericSet.argumentViolations("{\"values\":[0,-0.0]}"));
+        assertTrue(numericSet.argumentViolations("{\"values\":[1,1.5]}").isEmpty());
     }
 
     @Test

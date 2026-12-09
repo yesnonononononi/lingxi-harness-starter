@@ -100,6 +100,7 @@ final class ToolParameterSchemaBuilder {
     private void buildString(ObjectNode schema, StringValue value, String path) {
         putLimits(schema, "minLength", value.minLength(), "maxLength", value.maxLength(), path);
         check(value.constValue().length <= 1, path, "const accepts at most one value");
+        check(value.enums().length == 0 || value.constValue().length == 0, path, "cannot combine enum with const");
         if (value.constValue().length == 1) {
             schema.put("const", value.constValue()[0]);
         }
@@ -114,6 +115,7 @@ final class ToolParameterSchemaBuilder {
     }
 
     private void buildInteger(ObjectNode schema, IntegerValue value, String path) {
+        check(value.enums().length == 0 || value.constValue().length == 0, path, "cannot combine enum with const");
         putLong(schema, "minimum", value.minimum(), path);
         putLong(schema, "maximum", value.maximum(), path);
         putLong(schema, "const", value.constValue(), path);
@@ -129,6 +131,7 @@ final class ToolParameterSchemaBuilder {
     }
 
     private void buildNumber(ObjectNode schema, NumberValue value, String path) {
+        check(value.enums().length == 0 || value.constValue().length == 0, path, "cannot combine enum with const");
         putDouble(schema, "minimum", value.minimum(), path);
         putDouble(schema, "maximum", value.maximum(), path);
         putDouble(schema, "const", value.constValue(), path);
