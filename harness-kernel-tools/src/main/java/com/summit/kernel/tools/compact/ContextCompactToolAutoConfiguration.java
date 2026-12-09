@@ -83,7 +83,8 @@ public class ContextCompactToolAutoConfiguration {
                           "type": "object",
                           "properties": {
                             "context": {"type": "string", "description": "The full conversation history to compress, as a JSON string. Required parameter."}
-                          }
+                          },
+                          "required": ["context"]
                         }
                         """)
                 .maxOutput(500)
