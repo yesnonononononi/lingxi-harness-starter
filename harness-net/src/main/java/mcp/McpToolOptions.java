@@ -20,9 +20,16 @@ import com.summit.core.tool.ConcurrentPolicy;
  * @param runtimeTimeoutMillis   runtime timeout of one tool call, in milliseconds
  * @param namePrefix             prefix of the published tool name; never null
  * @param concurrentPolicy       concurrency policy of the published tools; never null
+ * @param allowImages            whether image contents of this server reach the model
  */
 public record McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String namePrefix,
-                             ConcurrentPolicy concurrentPolicy) {
+                             ConcurrentPolicy concurrentPolicy, boolean allowImages) {
+
+    /** Keeps call sites written before image forwarding existed on the same shape. */
+    public McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String namePrefix,
+                          ConcurrentPolicy concurrentPolicy) {
+        this(maxOutput, runtimeTimeoutMillis, namePrefix, concurrentPolicy, false);
+    }
 
     /** Slack added to the execution timeout so the server's own error wins the race. */
     private static final long RUNTIME_TIMEOUT_GRACE_MILLIS = 5_000L;
@@ -51,6 +58,7 @@ public record McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String na
                     "MCP server '" + server.name() + "': execution timeout is missing");
         }
         long runtimeTimeout = server.executionTimeout().toMillis() + RUNTIME_TIMEOUT_GRACE_MILLIS;
-        return new McpToolOptions(server.maxOutput(), runtimeTimeout, namePrefix, ConcurrentPolicy.SERIAL_MUTATION);
+        return new McpToolOptions(server.maxOutput(), runtimeTimeout, namePrefix,
+                ConcurrentPolicy.SERIAL_MUTATION, server.imagesAllowed());
     }
 }

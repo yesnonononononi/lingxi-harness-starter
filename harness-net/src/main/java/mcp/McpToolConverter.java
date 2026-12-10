@@ -55,7 +55,7 @@ public final class McpToolConverter {
                 .name(publishedName)
                 .description(tool.description())
                 .parametersJsonSchema(resolveParametersJsonSchema(tool))
-                .executor(new McpToolInvoker(connection, tool.name()))
+                .executor(new McpToolInvoker(connection, tool.name(), options.allowImages()))
                 .maxOutput(options.maxOutput())
                 .timeout(options.runtimeTimeoutMillis())
                 .concurrentPolicy(options.concurrentPolicy())

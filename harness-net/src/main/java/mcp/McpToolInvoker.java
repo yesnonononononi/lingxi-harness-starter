@@ -3,15 +3,18 @@ package mcp;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.summit.core.agent.Image;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.mcp.McpToolExecutor;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
+import com.summit.core.tool.ToolImage;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,6 +49,13 @@ public final class McpToolInvoker implements McpToolExecutor {
     private final McpResilientConnection connection;
     private final String remoteToolName;
     private final ObjectMapper json;
+    /**
+     * Whether image contents of this server are forwarded to the model.
+     *
+     * <p>Decided per server at publication time: the injection step never has to ask where a result
+     * came from, and a server nobody trusted with the token bill simply returns text.</p>
+     */
+    private final boolean allowImages;
 
     /**
      * @param connection     connection the tool belongs to; the current client is read on every call
@@ -62,9 +72,23 @@ public final class McpToolInvoker implements McpToolExecutor {
      *                       keeps that decoding consistent with the rest of the runtime
      */
     McpToolInvoker(McpResilientConnection connection, String remoteToolName, ObjectMapper json) {
+        this(connection, remoteToolName, json, false);
+    }
+
+    /**
+     * Publication path of one server: carries the server's own decision about image results.
+     *
+     * @param allowImages whether images returned by this server reach the model
+     */
+    McpToolInvoker(McpResilientConnection connection, String remoteToolName, boolean allowImages) {
+        this(connection, remoteToolName, ExecutionJson.newObjectMapper(), allowImages);
+    }
+
+    McpToolInvoker(McpResilientConnection connection, String remoteToolName, ObjectMapper json, boolean allowImages) {
         this.connection = Objects.requireNonNull(connection, "connection must not be null");
         this.remoteToolName = remoteToolName;
         this.json = json == null ? ExecutionJson.newObjectMapper() : json;
+        this.allowImages = allowImages;
     }
 
     @Override
@@ -114,19 +138,56 @@ public final class McpToolInvoker implements McpToolExecutor {
             return ToolExecuteResult.err(FAILURE_MESSAGE + "empty result returned by MCP server");
         }
         String text = resolveText(result);
+        List<ToolImage> images = resolveImages(result);
+        if (!images.isEmpty() && !allowImages) {
+            // Reported instead of dropped: a silent empty answer would have the model believe the
+            // server returned nothing at all.
+            text = (text.isEmpty() ? "" : text + "\n") + "Skipped " + images.size()
+                    + " image(s): this MCP server does not forward image results.";
+            images = List.of();
+        }
         if (Boolean.TRUE.equals(result.isError())) {
             // The server's own message is the only diagnosis worth surfacing; wrapping it would only
             // add the class name of a transport exception.
             log.warn("【ToolCall】 mcp server returned an error :{}", text);
             return ToolExecuteResult.err(text);
         }
-        if (result.structuredContent() != null) {
-            return ToolExecuteResult.success(resolveStructured(result.structuredContent()));
+        // Structured content and images can arrive together: returning the structure early used to
+        // drop the pictures of exactly those servers.
+        String rendered = result.structuredContent() == null
+                ? text
+                : resolveStructured(result.structuredContent());
+        if (rendered.isEmpty()) {
+            if (images.isEmpty()) {
+                return ToolExecuteResult.err(FAILURE_MESSAGE + "empty result returned by MCP server");
+            }
+            // An image-only answer is a success, and a tool message cannot be empty everywhere.
+            rendered = "Returned " + images.size() + " image(s).";
         }
-        if (text.isEmpty()) {
-            return ToolExecuteResult.err(FAILURE_MESSAGE + "empty result returned by MCP server");
+        return ToolExecuteResult.success(rendered).withImages(images);
+    }
+
+    /**
+     * Image contents of one answer, in server order.
+     *
+     * <p>Each gets a short caption rather than the answer's text: that text already travelled through
+     * {@code toolOutput}, and copying a multi-kilobyte payload into the injected turn would pay for it
+     * twice.</p>
+     */
+    static List<ToolImage> resolveImages(McpSchema.CallToolResult result) {
+        List<McpSchema.Content> content = result.content();
+        if (content == null || content.isEmpty()) {
+            return List.of();
         }
-        return ToolExecuteResult.success(text);
+        List<ToolImage> images = new ArrayList<>();
+        for (McpSchema.Content item : content) {
+            if (item instanceof McpSchema.ImageContent image && image.data() != null && !image.data().isBlank()) {
+                images.add(ToolImage.of(Image.from(image.data(),
+                                Objects.requireNonNullElse(image.mimeType(), Image.DEFAULT_MIME_TYPE)),
+                        "mcp image " + (images.size() + 1)));
+            }
+        }
+        return images;
     }
 
     /** @return the text blocks of one answer joined by newlines; never null */

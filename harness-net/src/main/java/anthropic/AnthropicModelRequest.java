@@ -75,34 +75,47 @@ public class AnthropicModelRequest {
         String thinkingBinding = AnthropicThinkingBinding.fingerprint(config.getModelName(), tools);
         ArrayNode system = mapper.createArrayNode();
         List<Message> messages = new ArrayList<>();
-        ArrayNode toolResults = null;
+        // Content of the user-side message currently open for appending, or null when the next
+        // user-side turn has to open one. Two kinds of turn land in the same message this way: the
+        // tool results of a batch and the tool images the runtime injects right after them (a tool
+        // message cannot carry pixels on any provider), and any user turn following another user
+        // turn. This protocol takes exactly one message per role in a row, so they share the buffer.
+        ArrayNode openUser = null;
         for (var message : request.getMessages()) {
             if (message instanceof ToolMessageEntity tool) {
-                if (toolResults == null) {
-                    toolResults = mapper.createArrayNode();
-                    messages.add(new Message("user", toolResults));
+                if (openUser == null) {
+                    openUser = mapper.createArrayNode();
+                    messages.add(new Message("user", openUser));
                 }
-                ObjectNode block = toolResults.addObject().put("type", "tool_result")
+                ObjectNode block = openUser.addObject().put("type", "tool_result")
                         .put("tool_use_id", String.valueOf(tool.getId())).put("is_error", tool.isError());
                 if (tool.getToolOutput() != null) block.put("content", tool.getToolOutput());
                 continue;
             }
-            toolResults = null;
             if (message instanceof SystemMessageEntity instruction) {
+                // Nothing is consumed here: a system instruction opens no message of its own, and the
+                // user turn that follows still belongs to whatever buffer is open.
                 addText(system, instruction.text());
-            } else if (message instanceof UserMessageEntity user) {
-                ArrayNode blocks = mapper.createArrayNode();
+                continue;
+            }
+            if (message instanceof UserMessageEntity user) {
+                if (openUser == null) {
+                    openUser = mapper.createArrayNode();
+                    messages.add(new Message("user", openUser));
+                }
                 for (var content : user.getContent()) {
                     if (content instanceof TextContent text) {
-                        addText(blocks, text.getText());
+                        addText(openUser, text.getText());
                     } else if (content instanceof ImageContent image) {
-                        addImage(blocks, image.getImage());
+                        addImage(openUser, image.getImage());
                     } else {
                         throw new NonRetriableModelException("Unsupported Anthropic user content", null);
                     }
                 }
-                if (!blocks.isEmpty()) messages.add(new Message("user", blocks));
-            } else if (message instanceof AiMessageEntity assistant) {
+                continue;
+            }
+            openUser = null;
+            if (message instanceof AiMessageEntity assistant) {
                 Object saved = assistant.getAttributes() == null ? null
                         : assistant.getAttributes().get(ResponseSerializer.NATIVE_CONTENT_ATTRIBUTE);
                 if (replayThinking && saved != null
@@ -125,6 +138,9 @@ public class AnthropicModelRequest {
         if (messages.isEmpty()) {
             throw new NonRetriableModelException("Anthropic requires at least one conversation message", null);
         }
+        // A user-side turn whose every block was blank must not travel as an empty message: this
+        // protocol rejects a content array with nothing in it.
+        messages.removeIf(added -> "user".equals(added.getRole()) && added.getContent().isEmpty());
         if (settings.cachePrefix()) markCacheBoundary(system, mapper, settings.cacheTtl());
         return builder().model(config.getModelName()).maxTokens(settings.maxTokens())
                 .system(system.isEmpty() ? null : system).messages(messages).tools(tools).thinking(thinking)
