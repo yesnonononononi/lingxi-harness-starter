@@ -97,8 +97,9 @@ either ignore is dropped.
   `ToolCallEndEvent`. A tool executor attaches them after building its text result, so
   `success`/`err`/`promise` keep their signatures. On the framework side, `AgentLoopStepRunner.commitToolRound()`
   delivers them as one runtime-authored user turn right after the tool batch — through
-  `ToolImageInjection`, which enforces the per-round budget of `AgentConfig.ImageWindow.retainImages`,
-  de-duplicates against images the model already sees, refuses a payload above 8 MB of base64, and
+  `ToolImageInjection`, which enforces the per-round budget of `AgentConfig.ImageWindow.roundInjectLimit`,
+  de-duplicates against images the model already sees, refuses a payload above
+  `Image.MAX_INLINE_BASE64_LENGTH` of base64, and
   writes one line per dropped image so the model is never told less than what happened. A model whose
   `ModelConfig.supportsVision` is `false` gets that line instead of pixels. MCP servers forward image
   contents only when their `McpConfig.MCP.allowImages` is `true`; a server that did not opt in still
@@ -116,6 +117,19 @@ either ignore is dropped.
 - Anthropic requests merge consecutive user-side turns into a single message. Tool images arrive right
   after the tool results, which used to produce two messages with the same role in a row — a shape this
   protocol does not accept.
+- The per-round image budget became its own setting. `AgentConfig.ImageWindow` gained the
+  `roundInjectLimit` component (default `7`), so how many images one tool round may deliver no longer
+  borrows `retainImages`, which only decides how many images survive a context trim. The two were
+  coupled because the first implementation had one number at hand, but they answer different
+  questions: holding fewer images in context is a cost decision, delivering fewer is about what one
+  round should attempt. A caller that tuned one used to move the other. Two-component construction
+  still compiles and takes the default.
+- One hard ceiling for a single inline image: `Image.MAX_INLINE_BASE64_LENGTH`, 10 MB of base64
+  (roughly 7.5 MB decoded). `ToolImageInjection` refuses a payload above it with a written line, and
+  `ImageWindowTrimmer` drops a context image above it, so the two paths can no longer disagree about
+  what "too large" means — previously the number lived inside the injection step while the trimmer
+  only bounded the total. Base64 length is counted rather than decoded bytes on purpose: decoding a
+  payload just to reject it pays the cost twice.
 
 - Interceptor ordering is documented once, on `RuntimeInterceptor.order()`, as a single ascending
   sort used by both hooks: a smaller order is closer to the outside of the call, so `pre` runs in
@@ -148,3 +162,17 @@ either ignore is dropped.
   example uses `toolSpec` instead of a non-existent `toolList` builder method, and the prompt-assembly
   note no longer lists a task section. The tool section now documents `timeout` in milliseconds, which
   is what `@Tool.timeout()` and the execution manager actually read, instead of seconds.
+
+### Known issues
+
+- `ModelConfig.supportsVision` reads "unstated means supported" (`null` counts as supported), and that
+  default is the only one safe for existing deployments: treating unstated as unsupported would
+  silently switch the feature off for every configuration written before the field existed. The cost
+  is that a deployment pointing at a text-only model without stating `supportsVision: false` now
+  receives an image turn, and the provider fails the whole round with a 4xx instead of the framework
+  degrading. Stating the field on text-only models is the fix; flipping the default is deliberately
+  not done in this release because it would break every current vision deployment.
+- `ModelConfig.supportsVision` and `McpConfig.MCP.allowImages` are one-way compatible: a configuration
+  file written by this version is rejected by an older one, because config parsing detects unknown
+  properties. Same policy as the existing `authMode` field — a rollback needs `ignoreUnknown` on the
+  reader.
