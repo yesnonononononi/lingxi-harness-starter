@@ -387,7 +387,9 @@ The caption is the only text the model gets about an image, so keep it short —
 - **Ceiling** — a payload above 8 MB of base64 is refused rather than decoded.
 - **Degradation** — every dropped image gets a written line saying why, because a silently missing image makes the model answer from imagination instead of refusing.
 
-A model that does not accept image input (`ModelConfig.supportsVision`, where unstated means supported) gets those lines instead of pixels. MCP servers forward image contents only when their own switch is on — `McpConfig.MCP.allowImages(true)`, off by default, since one screenshot costs tens of thousands of tokens and an unnamed external server must not be able to bill the application for them. A server that did not opt in still gets a line saying how many images were skipped.
+A model that does not accept image input (`ModelConfig.supportsVision`, where unstated means supported) gets those lines instead of pixels. MCP servers forward image contents only when their own switch is on — the `allowImages` field of the `McpConfig.MCP` entry, off by default, since one screenshot costs tens of thousands of tokens and an unnamed external server must not be able to bill the application for them. A server that did not opt in still gets a line saying how many images were skipped.
+
+An application that refuses image input earlier (a `read_image` tool that fails before reading the file, say) must make that decision from the same fact as `supportsVision`; two sources would let the tool refuse input the runtime happily injects, or the other way round.
 
 The injected turn is part of the conversation, so its images travel in checkpoints and snapshots as base64. That is the cost of keeping a resumed execution's context identical to what the model saw.
 

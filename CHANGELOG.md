@@ -9,13 +9,6 @@ release that has any.
 
 ### Breaking changes
 
-- **`McpToolInvoker` lost two constructors**: `(connection, remoteToolName)` and
-  `(connection, remoteToolName, ObjectMapper)`. Both implied "this server's images do not reach the
-  model", so any construction site outside `McpToolConverter` silently dropped them. Construction is
-  now `(connection, remoteToolName, boolean allowImages)` or
-  `(connection, remoteToolName, ObjectMapper, boolean allowImages)`; a caller that used either removed
-  shape passes `false` to keep its old behaviour.
-
 Five dead paths were removed from the request and tool-admission types. Each of them was a second
 source of truth or a parameter nothing read, so a caller that set one was silently relying on
 behaviour that did not exist. Code that merely *reads* `AgentRequest` is unaffected; code that
@@ -53,6 +46,17 @@ constructed these types must be updated as listed.
   not do. Declarations that used them must either state the rule in `@Value(description = ...)` for
   the model, or move the whole schema to a raw `@Tool(parametersJsonSchema = ...)` and enforce it in
   the executor. The remaining properties are all paid out before the executor runs.
+- **`McpToolInvoker` lost two constructors** — `(connection, remoteToolName)` and
+  `(connection, remoteToolName, ObjectMapper)`. Both implied "this server's images do not reach the
+  model", so any construction site outside `McpToolConverter` silently dropped them. Construction is
+  now `(connection, remoteToolName, boolean allowImages)` or
+  `(connection, remoteToolName, ObjectMapper, boolean allowImages)`; a caller that used either removed
+  shape passes `false` to keep its old behaviour.
+- **`McpToolOptions` lost its four-component constructor.** The record gained `allowImages`, so a
+  compatible overload would have been the released call shape with the image switch silently `false` —
+  the same second source of truth removed from `McpToolInvoker`. Construction is the five-component
+  canonical form, normally through `McpToolOptions.withPrefix(prefix, server)`, which reads the
+  server's own switch; a caller that used the old shape passes the server's `imagesAllowed()` value.
 
 ### Compatibility with stored snapshots
 

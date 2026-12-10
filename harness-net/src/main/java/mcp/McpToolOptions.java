@@ -25,16 +25,16 @@ import com.summit.core.tool.ConcurrentPolicy;
 public record McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String namePrefix,
                              ConcurrentPolicy concurrentPolicy, boolean allowImages) {
 
-    /** Keeps call sites written before image forwarding existed on the same shape. */
-    public McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String namePrefix,
-                          ConcurrentPolicy concurrentPolicy) {
-        this(maxOutput, runtimeTimeoutMillis, namePrefix, concurrentPolicy, false);
-    }
-
     /** Slack added to the execution timeout so the server's own error wins the race. */
     private static final long RUNTIME_TIMEOUT_GRACE_MILLIS = 5_000L;
 
-    /** Normalizes the prefix and the policy so no call site has to null-check them. */
+    /**
+     * Normalizes the prefix and the policy so no call site has to null-check them.
+     *
+     * <p>There is deliberately no overload that fills the image switch in: the same silent {@code
+     * false} was removed from {@link McpToolInvoker}, and a switch with a default value is a second
+     * source of truth for a decision the server configuration already made.</p>
+     */
     public McpToolOptions {
         namePrefix = namePrefix == null ? "" : namePrefix;
         runtimeTimeoutMillis = Math.max(1L, runtimeTimeoutMillis);
