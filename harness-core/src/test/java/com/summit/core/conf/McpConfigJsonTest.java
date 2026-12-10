@@ -73,7 +73,29 @@ class McpConfigJsonTest {
         assertNull(stdio.reconnectInterval());
     }
 
-    /** A fully configured entry must survive serialization unchanged, tuning fields included. */
+    /**
+     * The image switch is optional and off unless declared: a stored entry that predates it must load
+     * and keep forwarding no pixels, because one screenshot costs tens of thousands of tokens.
+     */
+    @Test
+    void theImageSwitchDefaultsToOffForStoredEntries() throws Exception {
+        McpConfig config = mapper.readValue("""
+                {"mcp":[
+                  {"name":"github","description":null,"transport":"STREAMABLE_HTTP","maxOutput":1000,
+                   "conf":{"type":"streamable-http","url":"https://api.githubcopilot.com/mcp/","headers":{},
+                   "initializationTimeout":"PT3S","executionTimeout":"PT4S"}},
+                  {"name":"reviewed","description":null,"transport":"STREAMABLE_HTTP","maxOutput":1000,
+                   "allowImages":true,
+                   "conf":{"type":"streamable-http","url":"https://example.com/mcp","headers":{},
+                   "initializationTimeout":"PT3S","executionTimeout":"PT4S"}}]}
+                """, McpConfig.class);
+
+        assertNull(config.getMcp().get(0).allowImages());
+        assertFalse(config.getMcp().get(0).imagesAllowed(), "an unstated switch must not bill the application");
+        assertTrue(config.getMcp().get(1).imagesAllowed());
+    }
+
+    /** A fully configured entry must survive serialization unchanged, tuning fields included. */    /** A fully configured entry must survive serialization unchanged, tuning fields included. */
     @Test
     void clientTuningSurvivesARoundTrip() throws Exception {
         McpConfig.StreamableHttp http = new McpConfig.StreamableHttp("https://mcp.context7.com/mcp",

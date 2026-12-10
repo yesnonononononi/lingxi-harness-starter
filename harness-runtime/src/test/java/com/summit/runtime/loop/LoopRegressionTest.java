@@ -1615,6 +1615,29 @@ class LoopRegressionTest {
     }
 
     /**
+     * A compaction round swaps the context out from under the messages it records, so it commits to
+     * the transcript only and must never carry an image turn: that turn would be lost with the view it
+     * was appended to. This guards the ordering — moving the commit ahead of the compaction check would
+     * make the image disappear silently, which is the one place in the chain where nothing is reported.
+     */
+    @Test
+    void aCompactionRoundDoesNotInjectImages() {
+        AtomicInteger calls = new AtomicInteger();
+        Execution execution = execution();
+
+        runtime(command -> response(calls.getAndIncrement() == 0),
+                List.of(ToolExecuteResult.success("{\"summary\":\"finished earlier work\"}", ToolResultType.CONTEXT_COMPACT)
+                        .withImages(List.of(ToolImage.of(Image.from("iVBORw0KGgo=", "image/png"), "chart")))),
+                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
+
+        assertTrue(execution.getMessages().stream()
+                        .filter(UserMessageEntity.class::isInstance).map(UserMessageEntity.class::cast)
+                        .noneMatch(user -> user.getAttrs().containsKey(UserMessageEntity.TOOL_IMAGE)),
+                "a compaction round keeps no round messages: " + execution.getMessages());
+    }
+
+    /**
+     * Same fixture as the other tests, except the repository keeps after-commit notifications until    /**
      * Same fixture as the other tests, except the repository keeps after-commit notifications until
      * {@link DeferredCommitRepository#commit()} — which is what a transactional repository does.
      */

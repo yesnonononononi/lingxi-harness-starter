@@ -166,6 +166,27 @@ class ToolImageInjectionTest {
         assertTrue(injected.text().contains("does not accept image input"));
     }
 
+    /**
+     * The ceiling is the only thing standing between a 12MB payload and every request of the run, so
+     * it is asserted from both sides: one byte over is refused, exactly at the limit is sent.
+     */
+    @Test
+    void aPayloadOverTheCeilingIsRefusedAndOneAtTheCeilingIsSent() {
+        String limit = "A".repeat(8 * 1024 * 1024);
+
+        Execution oversized = execution();
+        injection(15, 7, true).inject(oversized, List.of(ToolExecuteResult.success("read")
+                .withImages(List.of(image("huge.png", limit + "A")))), CONVERSATIONS);
+        UserMessageEntity refused = (UserMessageEntity) oversized.getMessages().getFirst();
+        assertEquals(0, images(refused));
+        assertTrue(refused.text().contains("huge.png: larger than 8MB"), refused.text());
+
+        Execution atLimit = execution();
+        injection(15, 7, true).inject(atLimit, List.of(ToolExecuteResult.success("read")
+                .withImages(List.of(image("big.png", limit)))), CONVERSATIONS);
+        assertEquals(1, images((UserMessageEntity) atLimit.getMessages().getFirst()));
+    }
+
     @Test
     void aBatchWithoutImagesTouchesNothing() {
         Execution execution = execution();
