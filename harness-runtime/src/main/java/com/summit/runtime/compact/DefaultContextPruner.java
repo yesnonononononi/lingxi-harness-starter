@@ -120,7 +120,7 @@ public class DefaultContextPruner implements ContextCompacter {
         int latestAssistant = -1;
 
         for (int index = 0; index < messages.size(); index++) {
-            if (messages.get(index) instanceof UserMessageEntity user && !user.hasCompactionMarker()) latestUser = index;
+            if (messages.get(index) instanceof UserMessageEntity user && user.authoredByUser()) latestUser = index;
             if (!(messages.get(index) instanceof AiMessageEntity ai)) continue;
 
             latestAssistant = index;
@@ -228,7 +228,7 @@ public class DefaultContextPruner implements ContextCompacter {
 
     private List<Message> latestTurn(List<Message> messages) {
         for (int index = messages.size() - 1; index >= 0; index--) {
-            if (messages.get(index) instanceof UserMessageEntity user && !user.hasCompactionMarker()) {
+            if (messages.get(index) instanceof UserMessageEntity user && user.authoredByUser()) {
                 return messages.subList(index, messages.size());
             }
         }

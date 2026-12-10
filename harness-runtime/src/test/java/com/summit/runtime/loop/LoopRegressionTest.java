@@ -4,6 +4,7 @@ import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
+import com.summit.core.agent.Image;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.mcp.McpToolScope;
@@ -12,6 +13,8 @@ import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.*;
 import com.summit.core.conversation.message.*;
+import com.summit.core.conversation.message.content.Content;
+import com.summit.core.conversation.message.content.ImageContent;
 import com.summit.core.exception.MaxStepsExceededException;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.ModelInvoker;
@@ -1531,6 +1534,84 @@ class LoopRegressionTest {
         assertEquals("test", lastToolResult.getName());
         assertTrue(lastToolResult.getToolOutput().contains("terminated"),
                 "the model sees why its last attempt ended the run");
+    }
+
+    /**
+     * A tool result carrying images reaches the model as a user turn right after the tool batch.
+     *
+     * <p>No provider lets a tool message hold pixels, so the position — after the batch, before the
+     * next model call — is the only place the image can be delivered without breaking the tool-call
+     * pairing. The turn is marked as runtime-authored so nobody mistakes it for something the user
+     * said.
+     */
+    @Test
+    void toolRoundImagesArriveAsAUserTurnRightAfterTheToolBatch() {
+        Image picture = Image.from("iVBORw0KGgo=", "image/png");
+        Execution execution = execution();
+        AtomicInteger rounds = new AtomicInteger();
+
+        runtime(command -> response(rounds.getAndIncrement() == 0), List.of(ToolExecuteResult.success("captured")
+                .withImages(List.of(ToolImage.of(picture, "screenshot")))),
+                LoopInterceptor.NOOP, 4, () -> 0).execute(execution);
+
+        List<Message> messages = execution.getMessages();
+        int toolIndex = lastIndexOf(messages, ToolMessageEntity.class);
+        UserMessageEntity injected = messages.stream()
+                .filter(UserMessageEntity.class::isInstance).map(UserMessageEntity.class::cast)
+                .filter(user -> user.getAttrs().containsKey(UserMessageEntity.TOOL_IMAGE))
+                .reduce((first, second) -> second).orElseThrow();
+
+        assertEquals(toolIndex + 1, messages.indexOf(injected),
+                "the image turn must sit directly behind the tool batch: " + messages);
+        assertTrue(injected.runtimeAuthored(), "the runtime wrote it, the user did not");
+        assertFalse(injected.authoredByUser());
+        assertTrue(injected.text().contains("screenshot"), injected.text());
+        assertEquals(List.of(picture), imagesOf(injected), "the model must get the very bytes the tool produced");
+    }
+
+    /** A reply without tool calls has nothing to deliver, so no empty image turn is invented. */
+    @Test
+    void aPlainReplyInjectsNoImageTurn() {
+        Execution execution = execution();
+
+        runtime(command -> response(false), List.of(), LoopInterceptor.NOOP, 4, () -> 0).execute(execution);
+
+        assertTrue(execution.getMessages().stream()
+                        .filter(UserMessageEntity.class::isInstance).map(UserMessageEntity.class::cast)
+                        .noneMatch(user -> user.getAttrs().containsKey(UserMessageEntity.TOOL_IMAGE)),
+                "nothing was produced, so nothing may be announced: " + execution.getMessages());
+    }
+
+    /** A suspended tool round keeps its images: the snapshot the caller resumes from carries them. */
+    @Test
+    void aPromiseRoundDeliversItsImagesBeforeSuspending() {
+        Image picture = Image.from("iVBORw0KGgo=", "image/png");
+        Execution execution = execution();
+
+        runtime(command -> response(true), List.of(ToolExecuteResult.promise("pending")
+                .withImages(List.of(ToolImage.of(picture, "screenshot")))),
+                LoopInterceptor.NOOP, 1, () -> 0).execute(execution);
+
+        assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
+        assertEquals(List.of(picture), execution.getMessages().stream()
+                        .filter(UserMessageEntity.class::isInstance).map(UserMessageEntity.class::cast)
+                        .filter(user -> user.getAttrs().containsKey(UserMessageEntity.TOOL_IMAGE))
+                        .flatMap(user -> imagesOf(user).stream()).toList(),
+                "the image must already be in the suspended context");
+    }
+
+    private static int lastIndexOf(List<Message> messages, Class<? extends Message> type) {
+        for (int index = messages.size() - 1; index >= 0; index--) {
+            if (type.isInstance(messages.get(index))) return index;
+        }
+        fail("no " + type.getSimpleName() + " in " + messages);
+        return -1;
+    }
+
+    private static List<Image> imagesOf(UserMessageEntity message) {
+        return message.getContent().stream()
+                .filter(ImageContent.class::isInstance).map(ImageContent.class::cast)
+                .map(ImageContent::getImage).toList();
     }
 
     /**

@@ -77,6 +77,23 @@ public class RuntimeContext {
      */
     private final AgentConfig.ToolFailurePolicy toolFailurePolicy;
 
+    /**
+     * Inline image budget of this run.
+     *
+     * <p>Same rule as the budgets above: the trimming policy is a configuration decision, so the loop
+     * receives it instead of reading a constant. {@code null} means the caller wired none and the
+     * defaults apply.</p>
+     */
+    private final AgentConfig.ImageWindow imageWindow;
+
+    /**
+     * Whether the model of this run accepts image input; {@code null} means unstated.
+     *
+     * <p>Carried here because only the layer that resolved the model configuration knows it, and the
+     * loop must not inject images a model cannot read.</p>
+     */
+    private final Boolean modelSupportsVision;
+
 
 
 
@@ -103,6 +120,21 @@ public class RuntimeContext {
     /** Tool failure budgets, never {@code null}: an unconfigured context uses the runtime defaults. */
     public AgentConfig.ToolFailurePolicy getToolFailurePolicy() {
         return toolFailurePolicy == null ? AgentConfig.ToolFailurePolicy.DEFAULT : toolFailurePolicy;
+    }
+
+    /** The inline image budget of this run, never {@code null}. */
+    public AgentConfig.ImageWindow getImageWindow() {
+        return imageWindow == null ? new AgentConfig.ImageWindow(null, null) : imageWindow;
+    }
+
+    /**
+     * Whether this run's model accepts image input, never ambiguous.
+     *
+     * <p>Unstated reads as supported: rejecting images on a guess would silently drop the one thing the
+     * model was asked to look at.</p>
+     */
+    public boolean modelVisionSupported() {
+        return !Boolean.FALSE.equals(modelSupportsVision);
     }
 
     /** Direct builder users share one generator so separate runtimes do not reuse worker sequences. */

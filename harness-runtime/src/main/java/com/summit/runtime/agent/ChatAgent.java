@@ -132,7 +132,8 @@ public abstract class ChatAgent implements Agent {
         return defaultRuntimeFactory.createRuntime(
                 model.invoker(),
                 workspace,
-                mcpToolScope
+                mcpToolScope,
+                model.supportsVision()
         );
     }
 

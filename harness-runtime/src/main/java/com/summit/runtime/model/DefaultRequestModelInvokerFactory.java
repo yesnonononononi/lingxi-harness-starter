@@ -101,15 +101,16 @@ public final class DefaultRequestModelInvokerFactory implements RequestModelInvo
         if ((chat ? 1 : 0) + (streaming ? 1 : 0) + (image ? 1 : 0) > 1) {
             throw new IllegalArgumentException("Ambiguous model provider registered in multiple channels: " + name);
         }
-        if (image) return new Selection(name, new DefaultImageModelInvoker(imageProviders.create(modelConfig)), false);
+        if (image) return new Selection(name, new DefaultImageModelInvoker(imageProviders.create(modelConfig)), false,
+                modelConfig.visionSupported());
         if (streaming) {
             StreamingChatModel model = streamingProviders.create(modelConfig);
-            return new Selection(name, new DefaultStreamingModelInvoker(model), true);
+            return new Selection(name, new DefaultStreamingModelInvoker(model), true, modelConfig.visionSupported());
         }
         if (chat) {
             ChatModel model = chatProviders.create(modelConfig);
             ModelInvoker invoker = new DefaultChatModelInvoker(model);
-            return new Selection(name, invoker, false);
+            return new Selection(name, invoker, false, modelConfig.visionSupported());
         }
         throw new NoSuchModelProviderException("No such model provider: " + name);
     }

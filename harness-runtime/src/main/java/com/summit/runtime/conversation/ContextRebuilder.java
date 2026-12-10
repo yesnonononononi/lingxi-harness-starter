@@ -144,9 +144,7 @@ public final class ContextRebuilder {
     private List<Message> retainableTail(List<Message> messages) {
         int lastUserMessageIndex = -1;
         for (int i = messages.size() - 1; i >= 0; i--) {
-            if (messages.get(i) instanceof UserMessageEntity user
-                    && !user.hasCompactionMarker()
-                    && !user.hasContextContract()) {
+            if (messages.get(i) instanceof UserMessageEntity user && user.authoredByUser()) {
                 lastUserMessageIndex = i;
                 break;
             }
@@ -175,7 +173,7 @@ public final class ContextRebuilder {
         List<Message> furtherResult = new ArrayList<>();
         UserMessageEntity anchorUser = !result.isEmpty()
                 && result.getFirst() instanceof UserMessageEntity user
-                && !user.hasCompactionMarker()
+                && user.authoredByUser()
                 ? user
                 : null;
         if (anchorUser != null) {

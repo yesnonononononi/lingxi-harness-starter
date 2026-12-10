@@ -97,7 +97,7 @@ public final class ContextChangeDiscover {
      */
     private static int insertIndexOf(List<Message> messages) {
         for (int i = messages.size() - 1; i >= 0; i--) {
-            if (messages.get(i) instanceof UserMessageEntity user && !user.hasContextContract()) {
+            if (messages.get(i) instanceof UserMessageEntity user && user.authoredByUser()) {
                 return i;
             }
         }

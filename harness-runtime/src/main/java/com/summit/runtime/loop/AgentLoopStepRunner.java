@@ -40,11 +40,13 @@ public class AgentLoopStepRunner {
     private final ModelRequestFactory modelRequests;
     private final LoopBoundaryGuard boundaryGuard;
     private final ToolFailureGuard failureGuard;
+    private final ToolImageInjection toolImageInjection;
     private final ContextUsageReporter usage;
 
     public AgentLoopStepRunner(RuntimeContext context) {
         this.context = context;
         this.modelRequests = new ModelRequestFactory(context);
+        this.toolImageInjection = new ToolImageInjection(context.getImageWindow(), context.modelVisionSupported());
         this.usage = context.getUsage() == null
                 ? new ContextUsageReporter(context.getTokenizer(), 0, null, 1,
                         () -> context.getToolExecutionManager() == null ? null
@@ -175,7 +177,7 @@ public class AgentLoopStepRunner {
                 return RoundOutcome.COMPACTED;
             }
 
-            appendMessages();
+            commitToolRound();
             consecutiveCompactRounds = 0;
 
             halt = boundaryGuard.afterTools(tokenUsageBaseLine,messages,execution, control);
@@ -223,7 +225,7 @@ public class AgentLoopStepRunner {
          * A tool asked to suspend: commit the round, then suspend. Only a pending cancellation overrides that.
          */
         private LoopResult suspendForPromise() {
-            appendMessages();
+            commitToolRound();
             consecutiveCompactRounds = 0;
             reportCompletedRound();
 
@@ -347,6 +349,18 @@ public class AgentLoopStepRunner {
 
         private void appendMessages() {
             context.getConversationManager().addMessage(messages);
+        }
+
+        /**
+         * Commits a round that owns tool results and delivers the images they carry.
+         *
+         * <p>The only two callers are the ordinary tool round and the promise round: a reply without
+         * tool calls has nothing to deliver, and the compact round is recorded to the transcript only
+         * — it swaps the message list out from under any append made here.</p>
+         */
+        private void commitToolRound() {
+            appendMessages();
+            toolImageInjection.inject(execution, messages.getToolExecuteResults(), context.getConversationManager());
         }
 
         private void reportCompletedRound() {

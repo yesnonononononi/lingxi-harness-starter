@@ -629,6 +629,32 @@ class DefaultContextPrunerTest {
                 "a second pass has nothing left to drop, so the prune reports no change");
     }
 
+    /**
+     * The image turn the runtime injects after a tool batch sits after the tools, so searching the
+     * history from the end finds it first. It must not become the anchor: everything the real user
+     * question asked for — the assistant call and its result — would then be one round too old and
+     * pruned away.
+     */
+    @Test
+    void anInjectedImageTurnDoesNotBecomeTheUserAnchor() {
+        Execution execution = execution(system("system"),
+                user("earlier question"),
+                AiMessageEntity.builder().text("earlier finding")
+                        .toolCalls(List.of(call("old", "x".repeat(10_000)))).build(),
+                tool("old", "old output", false, 0),
+                user("question"),
+                AiMessageEntity.builder().text("work").toolCalls(List.of(call("lookup", "{}"))).build(),
+                tool("lookup", "result", false, 0),
+                UserMessageEntity.from("image").markRuntimeAuthored(UserMessageEntity.TOOL_IMAGE));
+
+        assertTrue(pruner(1_000).compact(new ContextCompactRequest(execution)));
+
+        assertTrue(hasTool(execution, "lookup"), "the tool round of the real question must survive");
+        assertFalse(hasTool(execution, "old"), "the earlier round is the one that gets pruned");
+        assertEquals(List.of("earlier question", "question", "image"), execution.getMessages().stream()
+                .filter(UserMessageEntity.class::isInstance).map(Message::text).toList());
+    }
+
     private DefaultContextPruner pruner(int budget) {
         return new DefaultContextPruner(AgentConfig.builder().maxTokens(budget).build(), reporter(budget));
     }

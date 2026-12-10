@@ -61,6 +61,12 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
 
     @Override
     public ExecutionRuntime createRuntime(ModelInvoker modelInvoker, Workspace workspace, McpToolScope mcpToolScope) {
+        return createRuntime(modelInvoker, workspace, mcpToolScope, null);
+    }
+
+    @Override
+    public ExecutionRuntime createRuntime(ModelInvoker modelInvoker, Workspace workspace, McpToolScope mcpToolScope,
+                                         Boolean supportsVision) {
         return new RuntimeProcessorTemplate(
                 RuntimeContext.builder()
                         .workspace(workspace)
@@ -82,6 +88,8 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
                         .mcpToolScope(mcpToolScope)
                         .maxConsecutiveCompactions(agentConfig.maxConsecutiveCompactions())
                         .toolFailurePolicy(agentConfig.toolFailurePolicy())
+                        .imageWindow(agentConfig.imageWindow())
+                        .modelSupportsVision(supportsVision)
                         .runtimeBoundaryChecker(boundaryCheckerOrDefault())
                         .build()
         );
