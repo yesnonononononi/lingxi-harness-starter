@@ -3,6 +3,7 @@ package com.summit.runtime.context;
 
 import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.compact.Tokenizer;
+import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.CheckpointSaver;
 import com.summit.core.conversation.api.ResponseIdGenerator;
@@ -131,10 +132,11 @@ public class RuntimeContext {
      * Whether this run's model accepts image input, never ambiguous.
      *
      * <p>Unstated reads as supported: rejecting images on a guess would silently drop the one thing the
-     * model was asked to look at.</p>
+     * model was asked to look at. The rule itself lives in {@link ModelConfig#visionSupported(Boolean)},
+     * so this end and the layer that resolved the configuration cannot drift apart.</p>
      */
     public boolean modelVisionSupported() {
-        return !Boolean.FALSE.equals(modelSupportsVision);
+        return ModelConfig.visionSupported(modelSupportsVision);
     }
 
     /** Direct builder users share one generator so separate runtimes do not reuse worker sequences. */

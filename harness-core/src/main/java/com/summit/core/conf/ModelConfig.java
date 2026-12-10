@@ -116,7 +116,21 @@ public class ModelConfig {
      * {@code Boolean.FALSE.equals(...)}.</p>
      */
     public boolean visionSupported() {
-        return !Boolean.FALSE.equals(supportsVision);
+        return visionSupported(supportsVision);
+    }
+
+    /**
+     * The unstated-means-supported rule itself, for the callers that carry the raw {@code Boolean}.
+     *
+     * <p>A runtime context receives the model's capability from the layer that resolved the
+     * configuration, so it holds the same nullable flag and must decide the null case the same way.
+     * Spelling the rule twice is how the two ends would drift apart the day it changes.</p>
+     *
+     * @param declared declared capability, {@code null} when the configuration did not say
+     * @return whether image input is allowed
+     */
+    public static boolean visionSupported(Boolean declared) {
+        return !Boolean.FALSE.equals(declared);
     }
 
 }

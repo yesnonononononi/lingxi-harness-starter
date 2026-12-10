@@ -37,6 +37,22 @@ class ModelConfigJsonTest {
         assertTrue(mapper.readValue("{\"imageOptions\":{}}", ModelConfig.class).getImageOptions().customHeaders().isEmpty());
     }
 
+    /**
+     * Three states, one meaning each: a configuration that never mentioned vision, one that allowed
+     * it, and one that ruled it out. The unstated case reads as supported, and a stored entry written
+     * before the field existed must land in it rather than silently losing the model's ability.
+     */
+    @Test
+    void theVisionFlagReadsItsThreeStatesTheSameWayEverywhere() throws Exception {
+        assertTrue(ModelConfig.builder().build().visionSupported(), "unstated must not mean blind");
+        assertEquals(true, ExecutionJson.newObjectMapper().readValue("{}", ModelConfig.class).visionSupported());
+        assertTrue(ModelConfig.builder().supportsVision(true).build().visionSupported());
+        assertFalse(ModelConfig.builder().supportsVision(false).build().visionSupported());
+
+        assertTrue(ModelConfig.visionSupported(null), "the rule the runtime reads too");
+        assertFalse(ModelConfig.visionSupported(Boolean.FALSE));
+    }
+
     @Test
     void headersAreAnImmutableSnapshot() {
         Map<String, String> headers = new HashMap<>(Map.of("X-Route", "images"));
