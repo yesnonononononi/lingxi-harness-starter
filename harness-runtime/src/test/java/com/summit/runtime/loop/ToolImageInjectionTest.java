@@ -131,14 +131,31 @@ class ToolImageInjectionTest {
     void theRoundBudgetIsSpentInCallOrderAndTheDropsAreStated() {
         Execution execution = execution();
 
-        injection(1, 1, true).inject(execution, List.of(
+        injection(15, 7, 1, true).inject(execution, List.of(
                 ToolExecuteResult.success("read").withImages(List.of(image("first.png", "AAAA"), image("second.png", "BBBB")))),
                 CONVERSATIONS);
 
         UserMessageEntity injected = (UserMessageEntity) execution.getMessages().getFirst();
         assertEquals(1, images(injected));
         assertTrue(injected.text().contains("first.png"));
-        assertTrue(injected.text().contains("second.png: over this round's limit"));
+        assertTrue(injected.text().contains("second.png: over this round's limit of 1 images"));
+    }
+
+    /**
+     * The per-round budget and the context window answer different questions, so one must not move the
+     * other: a context that retains twenty images still delivers at most the round's limit.
+     */
+    @Test
+    void theRoundBudgetIgnoresHowManyImagesTheContextRetains() {
+        Execution execution = execution();
+
+        injection(20, 20, 2, true).inject(execution, List.of(ToolExecuteResult.success("read")
+                .withImages(List.of(image("one.png", "AAAA"), image("two.png", "BBBB"), image("three.png", "CCCC")))),
+                CONVERSATIONS);
+
+        UserMessageEntity injected = (UserMessageEntity) execution.getMessages().getFirst();
+        assertEquals(2, images(injected));
+        assertTrue(injected.text().contains("three.png: over this round's limit of 2 images"), injected.text());
     }
 
     @Test
@@ -172,14 +189,15 @@ class ToolImageInjectionTest {
      */
     @Test
     void aPayloadOverTheCeilingIsRefusedAndOneAtTheCeilingIsSent() {
-        String limit = "A".repeat(8 * 1024 * 1024);
+        String limit = "A".repeat((int) Image.MAX_INLINE_BASE64_LENGTH);
+        String ceilingInMb = String.valueOf(Image.MAX_INLINE_BASE64_LENGTH >> 20);
 
         Execution oversized = execution();
         injection(15, 7, true).inject(oversized, List.of(ToolExecuteResult.success("read")
                 .withImages(List.of(image("huge.png", limit + "A")))), CONVERSATIONS);
         UserMessageEntity refused = (UserMessageEntity) oversized.getMessages().getFirst();
         assertEquals(0, images(refused));
-        assertTrue(refused.text().contains("huge.png: larger than 8MB"), refused.text());
+        assertTrue(refused.text().contains("huge.png: larger than " + ceilingInMb + "MB"), refused.text());
 
         Execution atLimit = execution();
         injection(15, 7, true).inject(atLimit, List.of(ToolExecuteResult.success("read")
@@ -203,6 +221,12 @@ class ToolImageInjectionTest {
 
     private static ToolImageInjection injection(int maxImages, int retainImages, boolean visionSupported) {
         return new ToolImageInjection(new AgentConfig.ImageWindow(maxImages, retainImages), visionSupported);
+    }
+
+    private static ToolImageInjection injection(int maxImages, int retainImages, int roundInjectLimit,
+                                                boolean visionSupported) {
+        return new ToolImageInjection(new AgentConfig.ImageWindow(maxImages, retainImages, roundInjectLimit),
+                visionSupported);
     }
 
     private static Execution execution() {

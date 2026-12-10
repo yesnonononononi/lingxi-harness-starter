@@ -35,12 +35,6 @@ import java.util.Set;
 @Slf4j
 final class ToolImageInjection {
 
-    /**
-     * Hard limit of one image, counted the way {@link ImageWindowTrimmer} counts: base64 length, not
-     * decoded bytes. Recomputing the decoded size would mean decoding a payload just to reject it.
-     */
-    private static final long MAX_IMAGE_BASE64_LENGTH = 8L * 1024 * 1024;
-
     private final AgentConfig.ImageWindow window;
     private final boolean modelVisionSupported;
 
@@ -89,16 +83,17 @@ final class ToolImageInjection {
                 lines.add("- " + label + ": no readable payload, not injected");
                 continue;
             }
-            if (base64Length(image) > MAX_IMAGE_BASE64_LENGTH) {
+            if (base64Length(image) > Image.MAX_INLINE_BASE64_LENGTH) {
                 oversized++;
-                lines.add("- " + label + ": larger than " + (MAX_IMAGE_BASE64_LENGTH >> 20) + "MB, not injected");
+                lines.add("- " + label + ": larger than " + (Image.MAX_INLINE_BASE64_LENGTH >> 20)
+                        + "MB, not injected");
                 continue;
             }
-            if (injectable.size() >= window.retainImages()) {
-                // The budget is spent in call order: everything past the first N is dropped, so a
-                // result list is trimmed from its tail instead of guessing which image matters.
+            if (injectable.size() >= window.roundInjectLimit()) {
+                // The round's budget is separate from the context window: how many images stay in
+                // context is a cost decision, how many one round may deliver is a different one.
                 overLimit++;
-                lines.add("- " + label + ": over this round's limit of " + window.retainImages()
+                lines.add("- " + label + ": over this round's limit of " + window.roundInjectLimit()
                         + " images, not injected");
                 continue;
             }

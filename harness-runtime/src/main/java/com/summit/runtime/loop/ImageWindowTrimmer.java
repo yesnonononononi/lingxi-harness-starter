@@ -1,6 +1,7 @@
 package com.summit.runtime.loop;
 
 import com.summit.core.agent.Execution;
+import com.summit.core.agent.Image;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.content.Content;
@@ -12,6 +13,7 @@ import java.util.List;
 
 /** Bounds inline image payload independently of the text token budget. */
 final class ImageWindowTrimmer {
+    /** Ceiling of all inline images together; {@link Image#MAX_INLINE_BASE64_LENGTH} caps one image. */
     private static final long MAX_INLINE_BYTES = 24L * 1024 * 1024;
     private static final long TARGET_INLINE_BYTES = 12L * 1024 * 1024;
 
@@ -38,8 +40,9 @@ final class ImageWindowTrimmer {
                     int inlineBytes = inlineBytes(image);
                     // Preserve a fresh image that fits the hard budget even if it exceeds the target.
                     long allowedBytes = remainingImages == window.retainImages() ? MAX_INLINE_BYTES : remainingBytes;
-                    if (remainingImages == 0 || inlineBytes > allowedBytes) {
-                        // Keep a contiguous window of the newest images.
+                    if (remainingImages == 0 || inlineBytes > allowedBytes
+                            || inlineBytes > Image.MAX_INLINE_BASE64_LENGTH) {
+                        // Keep a contiguous window of the newest images the providers accept.
                         remainingImages = 0;
                         continue;
                     }

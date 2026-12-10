@@ -64,14 +64,35 @@ public record AgentConfig(
     public record CompactionTuning(Integer maxSummaryAttempts) {
     }
 
-    /** Keep headroom after trimming so adding one image rarely rewrites the cached prefix again. */
-    public record ImageWindow(Integer maxImages, Integer retainImages) {
+    /**
+     * Keep headroom after trimming so adding one image rarely rewrites the cached prefix again.
+     *
+     * @param maxImages        how many images the context may hold before a trim runs
+     * @param retainImages     how many of the newest images survive a trim
+     * @param roundInjectLimit how many images one tool round may deliver; independent of the two
+     *                         above, because keeping fewer images in context is a cost decision while
+     *                         injecting fewer is a different question about the round
+     */
+    public record ImageWindow(Integer maxImages, Integer retainImages, Integer roundInjectLimit) {
+
+        /** Default of the per-round injection budget: one screenshot-heavy round rarely needs more. */
+        public static final int DEFAULT_ROUND_INJECT_LIMIT = 7;
+
         public ImageWindow {
             maxImages = maxImages == null ? 15 : maxImages;
             retainImages = retainImages == null ? Math.max(1, maxImages / 2) : retainImages;
+            roundInjectLimit = roundInjectLimit == null ? DEFAULT_ROUND_INJECT_LIMIT : roundInjectLimit;
             if (maxImages <= 0 || retainImages <= 0 || retainImages > maxImages) {
                 throw new IllegalArgumentException("Image window requires 1 <= retainImages <= maxImages");
             }
+            if (roundInjectLimit <= 0) {
+                throw new IllegalArgumentException("Image window requires a positive roundInjectLimit");
+            }
+        }
+
+        /** Keeps call sites written before the per-round budget existed on the same shape. */
+        public ImageWindow(Integer maxImages, Integer retainImages) {
+            this(maxImages, retainImages, null);
         }
     }
 

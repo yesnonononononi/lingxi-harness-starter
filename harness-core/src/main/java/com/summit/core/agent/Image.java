@@ -59,6 +59,20 @@ public class Image {
     }
     public static final String DEFAULT_MIME_TYPE = "image/png";
 
+    /**
+     * Hard ceiling of one inline image, counted in base64 characters, not decoded bytes.
+     *
+     * <p>The single number every layer asks about a single payload: a tool result above it is dropped
+     * with a written reason instead of being sent, and a context image above it is dropped when the
+     * window is trimmed. Counting the encoded form is deliberate — decoding a payload just to reject it
+     * would pay the cost twice.</p>
+     *
+     * <p>{@code 10MB} of base64 is roughly 7.5MB of image data, which is above what the strictest
+     * provider accepts for one image, so a payload that passes here is not guaranteed to be accepted
+     * there; the degradation text is what keeps that from becoming a failed round.</p>
+     */
+    public static final long MAX_INLINE_BASE64_LENGTH = 10L * 1024 * 1024;
+
     public static Image from(@NonNull URI url){
         return new Image(url, null, DEFAULT_MIME_TYPE, null, DetailLevel.AUTO);
     }

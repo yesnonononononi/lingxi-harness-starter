@@ -86,8 +86,12 @@ class CompactionStateMachineTest {
     void imageWindowDerivesHeadroomAndRejectsInvalidLimits() {
         assertEquals(3, new AgentConfig.ImageWindow(6, null).retainImages());
         assertEquals(1, new AgentConfig.ImageWindow(1, null).retainImages());
+        assertEquals(AgentConfig.ImageWindow.DEFAULT_ROUND_INJECT_LIMIT,
+                new AgentConfig.ImageWindow(6, null).roundInjectLimit(),
+                "the per-round budget must not be derived from the context window");
         assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(0, null));
         assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(4, 5));
+        assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(4, 2, 0));
     }
 
     @Test
@@ -129,9 +133,11 @@ class CompactionStateMachineTest {
         tokenizer = new StubContextTokenizer(SAFE_RATIO);
         BoundaryChecker checker = checker(answeringModel(), 2);
         Execution execution = execution();
-        Image older = Image.from("A".repeat(12 * 1024 * 1024));
-        Image newest = Image.from("B".repeat(13 * 1024 * 1024));
-        execution.getMessages().add(UserMessageEntity.from("image references", List.of(older, newest)));
+        // Three images below the per-image ceiling but well above the combined one.
+        Image oldest = Image.from("A".repeat(9 * 1024 * 1024));
+        Image middle = Image.from("B".repeat(9 * 1024 * 1024));
+        Image newest = Image.from("C".repeat(9 * 1024 * 1024));
+        execution.getMessages().add(UserMessageEntity.from("image references", List.of(oldest, middle, newest)));
 
         checker.before(TokenUsageEntity.empty(), execution);
 
@@ -140,6 +146,23 @@ class CompactionStateMachineTest {
         assertSame(newest, retained.getFirst());
         assertEquals("image references", execution.getMessages().getLast().text());
         assertTrue(requests.isEmpty());
+    }
+
+    /** A single payload above the shared ceiling is dropped even when it is the freshest image. */
+    @Test
+    void anImageAboveThePerImageCeilingIsDroppedDuringATrim() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        AgentConfig config = AgentConfig.builder().imageWindow(new AgentConfig.ImageWindow(1, 1)).build();
+        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations, null, null, null, null);
+        Execution execution = execution();
+        execution.getMessages().add(UserMessageEntity.from("image references", List.of(
+                Image.from("A".repeat(1024)),
+                Image.from("B".repeat((int) Image.MAX_INLINE_BASE64_LENGTH + 1)))));
+
+        checker.before(TokenUsageEntity.empty(), execution);
+
+        assertTrue(contextImages(execution).isEmpty());
+        assertEquals("image references", execution.getMessages().getLast().text());
     }
 
     private static List<Image> contextImages(Execution execution) {
