@@ -11,4 +11,18 @@ public interface RuntimeFactory {
     default ExecutionRuntime createRuntime(ModelInvoker invoker, Workspace workspace) {
         return createRuntime(invoker, workspace, McpToolScope.EMPTY);
     }
+
+    /**
+     * Form that also carries the vision capability of the selected model.
+     *
+     * <p>Defaulted to the three-argument form so an existing implementation keeps working and simply
+     * loses the capability (which reads as "supported" downstream) instead of failing to compile.</p>
+     *
+     * @param supportsVision whether the model of this request accepts image input; {@code null} means
+     *                       unstated and reads as supported
+     */
+    default ExecutionRuntime createRuntime(ModelInvoker invoker, Workspace workspace, McpToolScope mcpToolScope,
+                                          Boolean supportsVision) {
+        return createRuntime(invoker, workspace, mcpToolScope);
+    }
 }

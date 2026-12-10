@@ -23,6 +23,13 @@ import java.util.Map;
 public class UserMessageEntity implements Message{
     public static final String COMPACT = "COMPACT";
     public static final String CONTEXT_CONTRACT = "CONTEXT_CONTRACT";
+    /**
+     * Marks a turn the runtime injected on behalf of a tool, carrying the images of its result.
+     *
+     * <p>Never authored by the user: it exists because a tool message cannot carry pixels on any
+     * provider, so the runtime has to deliver them as a user turn of its own.
+     */
+    public static final String TOOL_IMAGE = "TOOL_IMAGE";
 
     private List<Content> content;
     @Builder.Default
@@ -39,24 +46,63 @@ public class UserMessageEntity implements Message{
     }
 
     public UserMessageEntity markContextContract(){
-        Map<String, Boolean> updated = attrs == null ? new HashMap<>() : new HashMap<>(attrs);
-        updated.putIfAbsent(CONTEXT_CONTRACT,false);
-        attrs = updated;
-        return this;
+        return markRuntimeAuthored(CONTEXT_CONTRACT);
     }
 
     public UserMessageEntity markPendingCompaction() {
+        return markRuntimeAuthored(COMPACT);
+    }
+
+    /**
+     * Records that the runtime, not the user, wrote this turn.
+     *
+     * <p>One entry point for every runtime marker: the stored value is the marker's own state, not a
+     * flag of its own, so a marker added later cannot be spelled differently from these two. A turn
+     * without any marker is what the user actually said.</p>
+     *
+     * @param kind one of {@link #COMPACT}, {@link #CONTEXT_CONTRACT}, {@link #TOOL_IMAGE}
+     */
+    public UserMessageEntity markRuntimeAuthored(String kind) {
         Map<String, Boolean> updated = attrs == null ? new HashMap<>() : new HashMap<>(attrs);
-        updated.putIfAbsent(COMPACT, false);
+        updated.putIfAbsent(kind, false);
         attrs = updated;
         return this;
     }
 
     public boolean hasCompactionMarker() {
-        return attrs != null && attrs.containsKey(COMPACT);
+        return hasMarker(COMPACT);
     }
+
     public boolean hasContextContract() {
-        return attrs != null && attrs.containsKey(CONTEXT_CONTRACT);
+        return hasMarker(CONTEXT_CONTRACT);
+    }
+
+    /**
+     * Whether the runtime wrote this turn rather than the user.
+     *
+     * <p>The single judgement consumers ask: a turn is runtime-authored when it carries any of the
+     * runtime's markers — the compaction prompt, this round's rendered dynamic context, or the images
+     * injected on behalf of a tool result. Searching the history for "the last thing the user said"
+     * must skip all of them; listing markers at each call site is how a newly added marker gets
+     * mistaken for a real question (and silently summarized away).</p>
+     */
+    public boolean runtimeAuthored() {
+        return hasCompactionMarker() || hasContextContract() || hasMarker(TOOL_IMAGE);
+    }
+
+    /**
+     * Conversational counterpart of {@link #runtimeAuthored()}: this turn is what the user said.
+     *
+     * <p>Deliberately not named {@code isXxx}: the snapshot mapper treats every {@code get}/{@code is}
+     * accessor as a property, so a bean-style name would be written into every stored execution and
+     * break the versions that read it.</p>
+     */
+    public boolean authoredByUser() {
+        return !runtimeAuthored();
+    }
+
+    private boolean hasMarker(String kind) {
+        return attrs != null && attrs.containsKey(kind);
     }
 
     public UserMessageEntity withContextSections(List<ContextSectionMark> marks) {

@@ -1,10 +1,15 @@
 package com.summit.core.tool;
 
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.summit.core.conversation.event.AgentEvent;
+import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Data;
+import lombok.Getter;
+import lombok.ToString;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -59,6 +64,47 @@ public class ToolExecuteResult {
      * the field allows the user to carry some extra information to the {@link AgentEvent}
      */
     private Map<String, Object> toolMetaData;
+
+    /**
+     * Images the tool produced for the model to see.
+     *
+     * <p>The runtime injects them as one user turn after the tool batch commits, because a tool
+     * message cannot carry pixels on any provider. A result without images is the common case and
+     * stays untouched.
+     *
+     * <p>Deliberately outside {@link #toolMetaData}: that map is published through
+     * {@code ToolCallEndEvent} and rendered into logs, where a base64 payload would flood both. The
+     * same reason keeps it out of {@link #toString()} and out of every JSON rendering of this
+     * class.</p>
+     */
+    @Getter(AccessLevel.NONE)
+    @ToString.Exclude
+    @JsonIgnore
+    private List<ToolImage> images;
+
+    /**
+     * Attaches the images this result carries. Executors build the text result first and attach the
+     * payload afterwards, so no existing {@code success} overload had to grow another parameter.
+     */
+    public ToolExecuteResult withImages(List<ToolImage> images) {
+        this.images = images == null || images.isEmpty() ? null : List.copyOf(images);
+        return this;
+    }
+
+    /**
+     * The images this result carries, never {@code null}.
+     *
+     * <p>The only accessor: every consumer — the injection step, the transcript writer, tests —
+     * asks here, so "no images" is spelled once instead of as a null check at each call site.</p>
+     */
+    public List<ToolImage> getImages() {
+        return images == null ? List.of() : List.copyOf(images);
+    }
+
+    /** Whether this result carries any image for the model. */
+    public boolean hasImages() {
+        return images != null && !images.isEmpty();
+    }
 
     public static ToolExecuteResult success(String toolOutput) {
         return ToolExecuteResult.builder()

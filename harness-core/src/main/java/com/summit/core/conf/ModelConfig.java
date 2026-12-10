@@ -99,4 +99,24 @@ public class ModelConfig {
     /** Independent request-level connection; absent settings retain the application's compact model. */
     private CompactModelConfig compactModel;
 
+    /**
+     * Whether the selected model accepts image input.
+     *
+     * <p>Nullable on purpose: every configuration written before this field existed must keep
+     * working, and a boxed flag read as {@code null} is the only way to tell "unstated" from
+     * "declared false". Unstated means supported, because a model that cannot see images rejects the
+     * request loudly anyway.</p>
+     */
+    private Boolean supportsVision;
+
+    /**
+     * Effective vision capability of this selection.
+     *
+     * <p>The single place the null case is decided; consumers ask here instead of repeating
+     * {@code Boolean.FALSE.equals(...)}.</p>
+     */
+    public boolean visionSupported() {
+        return !Boolean.FALSE.equals(supportsVision);
+    }
+
 }

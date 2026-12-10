@@ -8,6 +8,11 @@ public interface RequestModelInvokerFactory {
 
     Selection select(ModelConfig config);
 
-    record Selection(String providerName, ModelInvoker invoker, boolean streaming) {
+    record Selection(String providerName, ModelInvoker invoker, boolean streaming, Boolean supportsVision) {
+
+        /** Keeps call sites written before the vision capability was carried here on the same shape. */
+        public Selection(String providerName, ModelInvoker invoker, boolean streaming) {
+            this(providerName, invoker, streaming, null);
+        }
     }
 }

@@ -101,6 +101,8 @@ public class McpConfig {
      * @param authMode how the credential is obtained; {@code null} is treated as
      *                 {@link McpAuthMode#NONE}, which keeps every configuration written before the
      *                 field existed behaving exactly as it did
+     * @param allowImages whether image contents this server returns reach the model; {@code null} means
+     *                    no, see {@link #imagesAllowed()}
      */
     public record MCP(
             String name,
@@ -108,17 +110,35 @@ public class McpConfig {
             McpTransport transport,
             Conf conf,
             int maxOutput,
-            McpAuthMode authMode
+            McpAuthMode authMode,
+            Boolean allowImages
     ) {
 
         /** Keeps call sites written before the authorization mode existed on the same shape. */
         public MCP(String name, String description, McpTransport transport, Conf conf, int maxOutput) {
-            this(name, description, transport, conf, maxOutput, McpAuthMode.NONE);
+            this(name, description, transport, conf, maxOutput, McpAuthMode.NONE, null);
+        }
+
+        /** Keeps call sites written before image results were forwarded on the same shape. */
+        public MCP(String name, String description, McpTransport transport, Conf conf, int maxOutput,
+                   McpAuthMode authMode) {
+            this(name, description, transport, conf, maxOutput, authMode, null);
         }
 
         /** @return the effective mode, never null */
         public McpAuthMode resolveAuthMode() {
             return authMode == null ? McpAuthMode.NONE : authMode;
+        }
+
+        /**
+         * Whether image contents returned by this server reach the model.
+         *
+         * <p>Off unless declared: a server is external input, one screenshot costs tens of thousands of
+         * tokens, and an unnamed server must not be able to bill the application for them. Publishing
+         * them tool by tool would rebuild the same judgement everywhere, so the switch is per server.</p>
+         */
+        public boolean imagesAllowed() {
+            return Boolean.TRUE.equals(allowImages);
         }
 
         public Duration initializationTimeout() {
