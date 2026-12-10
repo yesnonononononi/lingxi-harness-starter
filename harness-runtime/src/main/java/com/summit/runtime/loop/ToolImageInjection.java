@@ -178,7 +178,10 @@ final class ToolImageInjection {
     /** The identity used for de-duplication: the bytes or the URL, never both at once. */
     private static String payloadOf(Image image) {
         String base64 = image.getBase64Data();
-        if (base64 != null && !base64.isBlank()) return "base64:" + base64;
+        // The payload itself, not a decorated copy: prefixing it would duplicate a string that can be
+        // megabytes long, once per image, for the whole round. The base64 alphabet has no ':', so a
+        // URL key can never collide with a payload key.
+        if (base64 != null && !base64.isBlank()) return base64;
         return image.getUrl() == null ? "" : "url:" + image.getUrl();
     }
 
