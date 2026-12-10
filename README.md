@@ -369,6 +369,28 @@ AgentRequest request = AgentRequest.builder()
 
 The default `SkillResolver` depends on CommonMark; when that parsing dependency is missing, ordinary requests can still start, while Skills requests need a custom resolver/loader or the dependency added. `read_skill` is enabled by default in the kernel tools module and can be disabled via `lingxi.agent.runtime.tool.read-skill.enabled`. The default reader accesses the Skills host directory independently of the request workspace and does not execute Skill scripts automatically.
 
+### Tool images
+
+A tool result may carry images for the model to look at. The executor builds its text result first and attaches the payload afterwards, so no `success` / `err` / `promise` overload grew another parameter:
+
+```java
+return ToolExecuteResult.success("captured 1280x720")
+        .withImages(List.of(ToolImage.of(Image.from(base64, "image/png"), "desktop screenshot")));
+```
+
+No provider lets a tool message hold pixels, so the runtime delivers them as **one user turn right after the tool batch** (`commitToolRound`). That turn is marked `UserMessageEntity.TOOL_IMAGE` and reads as runtime-authored, so the history search for "the last thing the user said" skips it instead of summarizing the user's real question away. `ToolExecuteResult.getImages()` is deliberately outside `toolMetaData`, `toString()` and every JSON rendering: the events and logs that read those would be flooded by a base64 payload.
+
+The caption is the only text the model gets about an image, so keep it short — the tool's own output already travelled through `toolOutput`. What the injection step decides, once, is:
+
+- **Budget** — `AgentConfig.ImageWindow.retainImages` per round, spent in call order; the surplus is dropped.
+- **De-duplication** — an image already in context is not paid for twice.
+- **Ceiling** — a payload above 8 MB of base64 is refused rather than decoded.
+- **Degradation** — every dropped image gets a written line saying why, because a silently missing image makes the model answer from imagination instead of refusing.
+
+A model that does not accept image input (`ModelConfig.supportsVision`, where unstated means supported) gets those lines instead of pixels. MCP servers forward image contents only when their own switch is on — `McpConfig.MCP.allowImages(true)`, off by default, since one screenshot costs tens of thousands of tokens and an unnamed external server must not be able to bill the application for them. A server that did not opt in still gets a line saying how many images were skipped.
+
+The injected turn is part of the conversation, so its images travel in checkpoints and snapshots as base64. That is the cost of keeping a resumed execution's context identical to what the model saw.
+
 ## Image Models
 
 Configure image generation independently from chat:
