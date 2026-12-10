@@ -80,8 +80,31 @@ either ignore is dropped.
 - `ToolInterceptor.OUTERMOST` names the order whose `after` hook must observe the result every other
   interceptor has finished with, which is what the default truncating interceptor always meant by
   `Integer.MIN_VALUE`.
+- A tool result can now carry images. `ToolExecuteResult.getImages()` / `withImages(List<ToolImage>)`
+  hold `ToolImage(image, caption)` pairs; the field is excluded from `toString()`, from every JSON
+  rendering and from `toolMetaData` on purpose, because a base64 payload there would flood the logs and
+  `ToolCallEndEvent`. A tool executor attaches them after building its text result, so
+  `success`/`err`/`promise` keep their signatures. On the framework side, `AgentLoopStepRunner.commitToolRound()`
+  delivers them as one runtime-authored user turn right after the tool batch — through
+  `ToolImageInjection`, which enforces the per-round budget of `AgentConfig.ImageWindow.retainImages`,
+  de-duplicates against images the model already sees, refuses a payload above 8 MB of base64, and
+  writes one line per dropped image so the model is never told less than what happened. A model whose
+  `ModelConfig.supportsVision` is `false` gets that line instead of pixels. MCP servers forward image
+  contents only when their `McpConfig.MCP.allowImages` is `true`; a server that did not opt in still
+  gets a line saying how many images were skipped, instead of an empty answer.
 
 ### Changed
+
+- `UserMessageEntity` answers "who wrote this turn" in one method. `runtimeAuthored()` is true for any
+  of the runtime's markers — `COMPACT`, `CONTEXT_CONTRACT` and the new `TOOL_IMAGE` — and
+  `authoredByUser()` is its counterpart; `ContextRebuilder`, `DefaultContextPruner` and
+  `ContextChangeDiscover` now ask it instead of listing the markers they knew about, so the injected
+  image turn can never be mistaken for the user's last statement. Deliberately not named
+  `isAuthoredByUser`: the snapshot mapper treats every `get`/`is` accessor as a property, and an older
+  reader rejects the unknown field.
+- Anthropic requests merge consecutive user-side turns into a single message. Tool images arrive right
+  after the tool results, which used to produce two messages with the same role in a row — a shape this
+  protocol does not accept.
 
 - Interceptor ordering is documented once, on `RuntimeInterceptor.order()`, as a single ascending
   sort used by both hooks: a smaller order is closer to the outside of the call, so `pre` runs in
