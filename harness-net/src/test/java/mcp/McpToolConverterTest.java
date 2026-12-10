@@ -185,7 +185,7 @@ class McpToolConverterTest {
         McpConfig.MCP server = server(1_000, EXEC);
         McpResilientConnection connection = connectionOver(new FakeMcpTransport(), server);
         connection.close();
-        McpToolInvoker invoker = new McpToolInvoker(connection, "search", json);
+        McpToolInvoker invoker = new McpToolInvoker(connection, "search", json, false);
 
         ToolExecuteResult result = invoker.execute(ToolExecution.builder()
                 .id("call-3").args("{\"q\":\"x\"}").build());
@@ -198,7 +198,7 @@ class McpToolConverterTest {
     void invalidArgumentsAreReportedInsteadOfThrown() {
         McpResilientConnection connection = connectionOver(new FakeMcpTransport(), server(1_000, EXEC));
         try {
-            McpToolInvoker invoker = new McpToolInvoker(connection, "search", json);
+            McpToolInvoker invoker = new McpToolInvoker(connection, "search", json, false);
 
             ToolExecuteResult result = invoker.execute(ToolExecution.builder()
                     .id("call-4").args("not-json").build());
@@ -213,7 +213,7 @@ class McpToolConverterTest {
     private McpToolInvoker invokerOf(String remoteName) {
         McpResilientConnection connection = connectionOver(new FakeMcpTransport(), server(1_000, EXEC));
         try {
-            return new McpToolInvoker(connection, remoteName, json);
+            return new McpToolInvoker(connection, remoteName, json, false);
         } finally {
             connection.close();
         }

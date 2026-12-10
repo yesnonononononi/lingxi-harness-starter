@@ -58,25 +58,10 @@ public final class McpToolInvoker implements McpToolExecutor {
     private final boolean allowImages;
 
     /**
-     * @param connection     connection the tool belongs to; the current client is read on every call
-     * @param remoteToolName tool name as the server declared it, without any prefix
-     */
-    public McpToolInvoker(McpResilientConnection connection, String remoteToolName) {
-        this(connection, remoteToolName, ExecutionJson.newObjectMapper());
-    }
-
-    /**
-     * @param connection     connection the tool belongs to
-     * @param remoteToolName tool name as the server declared it
-     * @param json           mapper used to decode the model's arguments; the application's mapper
-     *                       keeps that decoding consistent with the rest of the runtime
-     */
-    McpToolInvoker(McpResilientConnection connection, String remoteToolName, ObjectMapper json) {
-        this(connection, remoteToolName, json, false);
-    }
-
-    /**
      * Publication path of one server: carries the server's own decision about image results.
+     *
+     * <p>Every construction site says whether this server's images reach the model, so no call site
+     * can forget the switch and silently drop them.
      *
      * @param allowImages whether images returned by this server reach the model
      */
@@ -84,6 +69,13 @@ public final class McpToolInvoker implements McpToolExecutor {
         this(connection, remoteToolName, ExecutionJson.newObjectMapper(), allowImages);
     }
 
+    /**
+     * @param connection     connection the tool belongs to
+     * @param remoteToolName tool name as the server declared it
+     * @param json           mapper used to decode the model's arguments; the application's mapper
+     *                       keeps that decoding consistent with the rest of the runtime
+     * @param allowImages    whether images returned by this server reach the model
+     */
     McpToolInvoker(McpResilientConnection connection, String remoteToolName, ObjectMapper json, boolean allowImages) {
         this.connection = Objects.requireNonNull(connection, "connection must not be null");
         this.remoteToolName = remoteToolName;

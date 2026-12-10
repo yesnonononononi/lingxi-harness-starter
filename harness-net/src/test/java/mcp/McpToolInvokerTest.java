@@ -44,7 +44,7 @@ class McpToolInvokerTest {
         McpResilientConnection connection = connectionOver(transport);
         try {
             for (String unusable : new String[] {"", "   ", null}) {
-                ToolExecuteResult result = new McpToolInvoker(connection, unusable, json)
+                ToolExecuteResult result = new McpToolInvoker(connection, unusable, json, false)
                         .execute(ToolExecution.builder().id("call-name").args("{\"q\":\"x\"}").build());
 
                 assertNotNull(result, "the invoker must answer instead of returning null");
@@ -67,7 +67,7 @@ class McpToolInvokerTest {
         FakeMcpTransport transport = new FakeMcpTransport();
         McpResilientConnection connection = connectionOver(transport);
         try {
-            ToolExecuteResult result = new McpToolInvoker(connection, "search", null)
+            ToolExecuteResult result = new McpToolInvoker(connection, "search", null, false)
                     .execute(ToolExecution.builder().id("call-map").args("{\"q\":\"hello\"}").build());
 
             assertTrue(result.isSuccess(), result.getToolOutput());
@@ -83,7 +83,7 @@ class McpToolInvokerTest {
     void aRejectedToolCallIsReportedInsteadOfThrown() {
         McpResilientConnection connection = connectionOver(new RejectingTransport());
         try {
-            ToolExecuteResult result = new McpToolInvoker(connection, "search", json)
+            ToolExecuteResult result = new McpToolInvoker(connection, "search", json, false)
                     .execute(ToolExecution.builder().id("call-reject").args("{\"q\":\"x\"}").build());
 
             assertNotNull(result, "a failed call must still be a result object");
@@ -133,7 +133,7 @@ class McpToolInvokerTest {
         FakeMcpTransport transport = new FakeMcpTransport();
         McpResilientConnection connection = connectionOver(transport);
         try {
-            ToolExecuteResult result = new McpToolInvoker(connection, "search", json).execute(null);
+            ToolExecuteResult result = new McpToolInvoker(connection, "search", json, false).execute(null);
 
             assertTrue(result.isSuccess(), result.getToolOutput());
             assertTrue(argumentsOf(transport).isEmpty());
@@ -143,7 +143,7 @@ class McpToolInvokerTest {
     }
 
     private McpToolInvoker invokerOf() {
-        return new McpToolInvoker(connectionOver(new FakeMcpTransport()), "search", json);
+        return new McpToolInvoker(connectionOver(new FakeMcpTransport()), "search", json, false);
     }
 
     private McpResilientConnection connectionOver(McpClientTransport transport) {
