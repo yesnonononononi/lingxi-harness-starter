@@ -135,12 +135,14 @@ public class AnthropicModelRequest {
                 if (!blocks.isEmpty()) messages.add(new Message("assistant", blocks));
             }
         }
+        // A user-side turn whose every block was blank must not travel as an empty message: this
+        // protocol rejects a content array with nothing in it. The check has to run before the
+        // emptiness guard below, otherwise a request made only of blank turns passes the guard as
+        // "one message" and the provider receives an empty list instead of a readable framework error.
+        messages.removeIf(added -> "user".equals(added.getRole()) && added.getContent().isEmpty());
         if (messages.isEmpty()) {
             throw new NonRetriableModelException("Anthropic requires at least one conversation message", null);
         }
-        // A user-side turn whose every block was blank must not travel as an empty message: this
-        // protocol rejects a content array with nothing in it.
-        messages.removeIf(added -> "user".equals(added.getRole()) && added.getContent().isEmpty());
         if (settings.cachePrefix()) markCacheBoundary(system, mapper, settings.cacheTtl());
         return builder().model(config.getModelName()).maxTokens(settings.maxTokens())
                 .system(system.isEmpty() ? null : system).messages(messages).tools(tools).thinking(thinking)

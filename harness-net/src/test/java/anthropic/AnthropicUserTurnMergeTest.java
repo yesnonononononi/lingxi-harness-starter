@@ -10,12 +10,14 @@ import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
+import com.summit.core.exception.NonRetriableModelException;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * How {@link AnthropicModelRequest} merges turns, asserted on the JSON the provider receives.
@@ -61,6 +63,15 @@ class AnthropicUserTurnMergeTest {
         assertEquals(2, content.size(), "both turns must survive: " + content);
         assertEquals("first", content.get(0).path("text").asText());
         assertEquals("second", content.get(1).path("text").asText());
+    }
+
+    /**
+     * A request made only of blank turns must fail where the framework can say so, rather than travel
+     * as an empty message list and come back as an unreadable provider error.
+     */
+    @Test
+    void aRequestWithNothingButABlankTurnIsRejectedHere() {
+        assertThrows(NonRetriableModelException.class, () -> messagesOf(UserMessageEntity.from("   ")));
     }
 
     private JsonNode messagesOf(Message... messages) throws Exception {
