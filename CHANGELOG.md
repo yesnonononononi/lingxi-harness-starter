@@ -107,6 +107,18 @@ either ignore is dropped.
 
 ### Changed
 
+- The `## Workspace Permission` section explains the access mode instead of only naming it. The
+  section used to be a single line, `Access mode: <enum name>`; a model that never saw a definition
+  read the identifier as advice and guessed the boundary — unsure whether a workspace-scoped tool
+  could reach a path outside, it either attempted the call and got rejected, or routed around the
+  tool with a shell command. `ContextDynamicAssembler` now renders the mode on the first line and
+  follows it with what the tier permits: read-only keeps reading inside the workspace while every
+  write and every mutating tool is refused, read/write confines writes to the workspace and says that
+  path-based tools reject a path resolving outside it, full access states that nothing is fenced off
+  and absolute paths are accepted. The wording covers the framework's three `WorkspaceAccessMode`
+  constants only — an application's own permission menu (approval granularity, plan semantics) is
+  not something this section can know about, so it keeps explaining that itself.
+
 - The refusal budget no longer ends a run over one batch of broken calls. Both bands of
   `AgentConfig.ToolFailurePolicy` now start from one water level — `DEFAULT_TUNING`, warn at 15 and
   stop at 18 — where the rejected band used to warn at 2 and stop at 3. The counting rules are

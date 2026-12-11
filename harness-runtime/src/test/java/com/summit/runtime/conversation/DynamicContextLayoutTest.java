@@ -287,7 +287,10 @@ class DynamicContextLayoutTest {
                 "the block must end with </context>: a bare declaration in the tail swallows the user turn");
 
         ContextSectionMark last = block.contextSections().getLast();
-        assertEquals("Access mode: READ_WRITE", text.substring(last.start(), last.start() + last.length()),
+        String section = text.substring(last.start(), last.start() + last.length());
+        assertTrue(section.startsWith("Access mode: READ_WRITE\n"),
+                "the section opens with the value, so the mode is met before the explanation");
+        assertFalse(section.contains(ContextDynamicAssembler.CLOSE_LABEL),
                 "section spans stay inside the block, closing tag excluded");
 
         // A rebuild runs through the same assembler, so the closing tag has to survive it too.
