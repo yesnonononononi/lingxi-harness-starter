@@ -107,6 +107,17 @@ either ignore is dropped.
 
 ### Changed
 
+- The refusal budget no longer ends a run over one batch of broken calls. Both bands of
+  `AgentConfig.ToolFailurePolicy` now start from one water level — `DEFAULT_TUNING`, warn at 15 and
+  stop at 18 — where the rejected band used to warn at 2 and stop at 3. The counting rules are
+  untouched: errors are still counted per tool name and only that same tool succeeding resets the
+  streak, while refusals still accumulate per run, so retrying with a different target cannot escape
+  the budget. The old numbers predate `ToolArgumentContractPolicy`, which refuses every call whose
+  arguments break its own schema: a parallel batch of such calls could reach three refusals in a
+  single round and cancel a workflow that was merely being corrected. `DEFAULT_TUNING` is now the one
+  place the default lives, and each band stays configurable through
+  `lingxi.agent.runtime.tool-failure.{error,rejected}.{warn,terminate}-threshold`.
+
 - `UserMessageEntity` answers "who wrote this turn" in one method. `runtimeAuthored()` is true for any
   of the runtime's markers — `COMPACT`, `CONTEXT_CONTRACT` and the new `TOOL_IMAGE` — and
   `authoredByUser()` is its counterpart; `ContextRebuilder`, `DefaultContextPruner` and

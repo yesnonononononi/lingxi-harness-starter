@@ -17,7 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The counting rules that decide when a repeated tool call stops the run.
  *
- * <p>Thresholds under test: ERROR warns at 2 and stops at 4, REJECTED warns at 2 and stops at 3.</p>
+ * <p>Thresholds under test: ERROR warns at 2 and stops at 4, REJECTED warns at 2 and stops at 3, so a
+ * test can reach a stop in a handful of rounds. One test uses the runtime defaults instead, where
+ * both bands warn at 15 and stop at 18.</p>
  */
 class ToolFailureGuardTest {
 
@@ -133,6 +135,23 @@ class ToolFailureGuardTest {
         assertEquals(2, context.rejectedToolCalls(),
                 "a refusal is an execution-level verdict, so a later success does not buy it back");
         assertEquals(0, context.toolFailureStreak("execute_command"));
+    }
+
+    @Test
+    void defaultBudgetSurvivesOneBatchOfRefusedCalls() {
+        ToolFailurePolicy defaults = ToolFailurePolicy.DEFAULT;
+        ToolFailureGuard defaultGuard = new ToolFailureGuard(defaults);
+        LoopContext defaultContext = LoopContext.builder().build();
+
+        assertEquals(defaults.error(), defaults.rejected(),
+                "both bands start from one water level; what they count is the difference");
+
+        LoopResult result = defaultGuard.afterTools(
+                List.of(rejected("write_wiki"), rejected("execute_command"), rejected("read_file")), defaultContext);
+
+        assertContinue(result);
+        assertEquals(3, defaultContext.rejectedToolCalls(),
+                "a parallel batch of refused calls is charged to the run without ending it");
     }
 
     @Test
