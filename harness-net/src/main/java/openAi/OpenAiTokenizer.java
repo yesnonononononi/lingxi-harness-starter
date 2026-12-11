@@ -88,7 +88,17 @@ public class OpenAiTokenizer implements TokenEstimator {
      */
     private static final int UNKNOWN_DETAIL_FALLBACK = HIGH_IMAGE_TOKENS;
 
-    private final EncodingRegistry encodings = Encodings.newDefaultEncodingRegistry();
+    /**
+     * Lazy registry: only the vocabulary actually requested below is loaded.
+     *
+     * <p>{@code newDefaultEncodingRegistry()} answers with a
+     * {@code DefaultEncodingRegistry}, which eagerly initializes all four built-in
+     * vocabularies (o200k, cl100k, p50k, r50k) in its constructor. Those four maps
+     * cost roughly 64 MB of heap, while this class only ever asks for o200k.
+     * The lazy variant defers initialization to the {@code getEncoding} call below
+     * and leaves one vocabulary resident (~28 MB).</p>
+     */
+    private final EncodingRegistry encodings = Encodings.newLazyEncodingRegistry();
     private final Encoding encoding = encodings.getEncoding(EncodingType.O200K_BASE);
 
     @Override
