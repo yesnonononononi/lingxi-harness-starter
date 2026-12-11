@@ -104,6 +104,12 @@ either ignore is dropped.
   `ModelConfig.supportsVision` is `false` gets that line instead of pixels. MCP servers forward image
   contents only when their `McpConfig.MCP.allowImages` is `true`; a server that did not opt in still
   gets a line saying how many images were skipped, instead of an empty answer.
+- The per-round image budget is reachable from configuration. `AgentImageWindowProperties` gained
+  `roundInjectLimit`, mapped to `lingxi.agent.runtime.image-window.round-inject-limit`, so
+  `AgentConfig.ImageWindow.roundInjectLimit` no longer needs a code-defined `AgentConfig` bean to
+  change. The knob had shipped as its own setting while the property surface exposed only
+  `max-images` and `retain-images`, which left a deployment tuning YAML unable to affect how many
+  images one tool round delivers. Unconfigured keeps the default of 7.
 
 ### Changed
 

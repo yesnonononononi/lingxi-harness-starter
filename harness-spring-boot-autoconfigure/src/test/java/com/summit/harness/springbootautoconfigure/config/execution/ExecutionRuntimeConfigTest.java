@@ -151,7 +151,8 @@ class ExecutionRuntimeConfigTest {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("imageWindow",
                     Map.of("lingxi.agent.runtime.image-window.max-images", "9",
-                            "lingxi.agent.runtime.image-window.retain-images", "4")));
+                            "lingxi.agent.runtime.image-window.retain-images", "4",
+                            "lingxi.agent.runtime.image-window.round-inject-limit", "3")));
             context.registerBean(ExecutionRepository.class, () -> new InMemoryActiveExecutionRegistry());
             context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
             context.registerBean(RuntimeLifeStyleManager.class,
@@ -175,7 +176,7 @@ class ExecutionRuntimeConfigTest {
 
             assertInstanceOf(DefaultChatAgent.class, context.getBean(ChatAgent.class));
             assertInstanceOf(DefaultExecutionController.class, context.getBean(ExecutionControl.class));
-            assertEquals(new AgentConfig.ImageWindow(9, 4), context.getBean(AgentConfig.class).imageWindow());
+            assertEquals(new AgentConfig.ImageWindow(9, 4, 3), context.getBean(AgentConfig.class).imageWindow());
         }
     }
 

@@ -93,7 +93,8 @@ public class AgentConfiguration {
                 .maxIterations(agentProperties.getMaxIterations())
                 .maxConsecutiveCompactions(agentProperties.getMaxConsecutiveCompactions())
                 .maxSummaryAttempts(tuning == null ? null : tuning.maxSummaryAttempts())
-                .imageWindow(new AgentConfig.ImageWindow(imageWindow.maxImages(), imageWindow.retainImages()))
+                .imageWindow(new AgentConfig.ImageWindow(imageWindow.maxImages(), imageWindow.retainImages(),
+                        imageWindow.roundInjectLimit()))
                 .toolFailurePolicy(toolFailure == null ? null : toolFailure.toPolicy())
                 .build();
     }

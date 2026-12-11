@@ -383,7 +383,7 @@ No provider lets a tool message hold pixels, so the runtime delivers them as **o
 
 The caption is the only text the model gets about an image, so keep it short — the tool's own output already travelled through `toolOutput`. What the injection step decides, once, is:
 
-- **Budget** — `AgentConfig.ImageWindow.roundInjectLimit` per round (default 7), spent in call order; the surplus is dropped. It is configured separately from `retainImages`, which only decides how many images survive a context trim.
+- **Budget** — `round-inject-limit` (`AgentConfig.ImageWindow.roundInjectLimit`) per round, default 7, spent in call order; the surplus is dropped. It is configured separately from `retain-images`, which only decides how many images survive a context trim, so both numbers are tunable on their own under `lingxi.agent.runtime.image-window.*`.
 - **De-duplication** — an image already in context is not paid for twice.
 - **Ceiling** — a payload above `Image.MAX_INLINE_BASE64_LENGTH` (10 MB of base64) is refused rather than decoded, and the same constant drops an oversized image when the context window is trimmed.
 - **Degradation** — every dropped image gets a written line saying why, because a silently missing image makes the model answer from imagination instead of refusing.
