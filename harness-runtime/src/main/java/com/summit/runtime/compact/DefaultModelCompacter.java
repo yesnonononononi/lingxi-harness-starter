@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.compact.CompactInput;
+import com.summit.core.compact.CompactInputCustomizer;
 import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
@@ -54,18 +56,24 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
     private final ContextAttachmentProvider contextAttachmentProvider;
     private final ContextUsageReporter usage;
     private final CompactSummaryApplier summaryApplier;
+    /**
+     * Application rules over the compaction input; {@link CompactInputCustomizer#NONE} when none.
+     */
+    @Builder.Default
+    private final CompactInputCustomizer inputCustomizer = CompactInputCustomizer.NONE;
 
 
     @Override
     public boolean compact(ContextCompactRequest request) {
         Execution execution = request.execution();
-        List<Message> messages = conversationManager.messages(execution);
-        if (messages.isEmpty()) return false;
+        CompactInput input = inputCustomizer.customize(execution,
+                CompactInput.of(conversationManager.messages(execution)));
+        if (input.messages().isEmpty()) return false;
         usage.publish(execution, ContextUpdateEvent.Phase.SQUEEZE_STARTED,
                 ContextUpdateEvent.Band.SUMMARY, "Model compaction started");
         try {
-            if (!summaryApplier.apply(
-                    generate(execution.getAgentRequest(), execution.getId(), renderConversation(messages)), execution)) {
+            if (!summaryApplier.apply(generate(execution.getAgentRequest(), execution.getId(),
+                    renderConversation(input.messages()), input.instructions()), execution)) {
                 // STARTED is already out: every failure path closes the pair, otherwise consumers
                 // stay on the in-flight state until the next plain UPDATE happens to arrive.
                 usage.publish(execution, ContextUpdateEvent.Phase.SQUEEZE_COMPLETED,
@@ -91,7 +99,7 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
         AgentRequest request = executions == null ? null : executions.findById(execution.getExecutionId())
                 .orElseThrow(() -> new IllegalStateException("Execution is unavailable for context compaction: "
                         + execution.getExecutionId())).getAgentRequest();
-        String output = generate(request, execution.getExecutionId(), extractContext(execution.getArgs()));
+        String output = generate(request, execution.getExecutionId(), extractContext(execution.getArgs()), "");
         if (CompactSummaryResolver.resolve(output) == null) {
             return ToolExecuteResult.err("Compaction returned no usable summary");
         }
@@ -99,9 +107,10 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
     }
 
 
-    private String generate(AgentRequest request, String executionId, String history) {
+    private String generate(AgentRequest request, String executionId, String history, String instructions) {
         Optional<String> attachment = contextAttachmentProvider.attachment(executionId);
         String prompt = ContextCompactionPrompt.BASE_COMPACTION_PROMPT
+                + (instructions.isBlank() ? "" : "\n\n" + instructions)
                 + (attachment.isPresent() ? "\nPreserve the attached application state verbatim." : "");
         // Header and footer delimit the data. The footer repeats the task on purpose: it is the last
         // thing the model reads, and the transcript it just went through is full of instructions that
