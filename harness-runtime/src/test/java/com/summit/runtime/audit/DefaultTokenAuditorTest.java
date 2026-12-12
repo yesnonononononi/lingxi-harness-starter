@@ -115,7 +115,8 @@ class DefaultTokenAuditorTest {
         Image low = Image.builder().base64Data("unused").detailLevel(Image.DetailLevel.LOW).build();
         Image high = Image.builder().base64Data("unused").detailLevel(Image.DetailLevel.HIGH).build();
         var user = UserMessageEntity.from("text must not be counted as an attachment", List.of(low, high));
-        var execution = execution(List.of(user, AiMessageEntity.builder().images(List.of(high)).build(),
+        var execution = execution(List.of(user, AiMessageEntity.builder()
+                        .attachments(com.summit.core.agent.GeneratedAttachments.ofImages(List.of(high))).build(),
                 UserMessageEntity.builder().build()));
 
         var audit = auditor(tokenizer).analysis(execution);

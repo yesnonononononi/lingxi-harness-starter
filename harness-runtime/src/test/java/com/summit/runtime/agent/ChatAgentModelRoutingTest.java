@@ -4,6 +4,7 @@ import com.summit.core.agent.AgentRequest;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.conversation.message.ContentType;
 import com.summit.core.model.RequestModelInvokerFactory;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,8 @@ class ChatAgentModelRoutingTest {
         var images = ModelConfig.builder().provider("custom-images").apiKey("image-key").modelName("image-model")
                 .imageOptions(ModelConfig.ImageOptions.builder().size("1024x1024").quality("high").count(2).build()).build();
         var explicit = ModelConfig.builder().provider("custom-images").apiKey("request-key").modelName("request-model").build();
-        ChatAgent agent = DefaultChatAgent.builder().modelConfig(chat).imageModelConfig(images)
+        ChatAgent agent = DefaultChatAgent.builder().modelConfig(chat)
+                .modalityConfigs(java.util.Map.of("custom-images", images))
                 .modelConfigSensitiveDataProvider((id, version) -> explicit).build();
         assertSame(images, agent.resolveModelConfig(AgentRequest.builder().modelProvider(" custom-images ").build()));
         assertSame(chat, agent.resolveModelConfig(AgentRequest.builder().build()));

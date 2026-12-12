@@ -1,9 +1,13 @@
 package com.summit.runtime.model;
 
+import com.summit.core.agent.Audio;
+import com.summit.core.agent.GeneratedAttachments;
+import com.summit.core.agent.Image;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.message.AiMessageEntity;
+import com.summit.core.conversation.message.ContentType;
 import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.model.ModelChatCommand;
@@ -11,10 +15,15 @@ import com.summit.core.model.ModelInvocationUsage;
 import com.summit.core.model.ModelProvider;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.RequestModelInvokerFactory;
-import com.summit.core.agent.Image;
+import com.summit.core.model.audio.AudioGenerationOptions;
+import com.summit.core.model.audio.AudioModel;
+import com.summit.core.model.audio.Transcription;
 import com.summit.core.model.image.ImageModel;
 import org.junit.jupiter.api.Test;
+
 import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ImageModelInvocationTest {
@@ -32,7 +41,8 @@ class ImageModelInvocationTest {
             }
         });
         DefaultRequestModelInvokerFactory factory = new DefaultRequestModelInvokerFactory("default", ModelConfig.builder().build(),
-                new ModelProviderRegistry<>(), new ModelProviderRegistry<>(), images);
+                new ModelProviderRegistry<>(), new ModelProviderRegistry<>(),
+                new ModelChannels(List.of(new ModelChannel<>(ContentType.IMAGE, images, DefaultImageModelInvoker::new)), Map.of()));
         RequestModelInvokerFactory.Selection selection = factory.select(ModelConfig.builder().provider("default-image-model").modelName("arbitrary-name").build());
         assertFalse(selection.streaming());
         ModelInvocationUsage usage = new ModelInvocationUsage();

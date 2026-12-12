@@ -1,15 +1,13 @@
 package com.summit.runtime.model;
 
 import com.summit.core.conf.ModelConfig;
-import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.exception.NoSuchModelProviderException;
-import com.summit.core.model.ModelInvoker;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.RequestModelInvokerFactory;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.streaming.StreamingChatModel;
-import com.summit.core.model.image.ImageModel;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,12 +18,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>Selections are cached so that repeated requests reuse the same underlying model. The cache key
  * reflects what actually shapes the model instance:</p>
  * <ul>
- *   <li>{@link #select(String)} — keyed by provider name, and the model is built from the default
- *       {@link ModelConfig} supplied by the application.</li>
+ *   <li>{@link #select(String)} — keyed by provider name, and the model is built from the connection
+ *       configuration that provider owns: its own for a media provider, the application's for chat.</li>
  *   <li>{@link #select(ModelConfig)} — keyed by the full request-level configuration fingerprint, so
  *       two requests carrying different {@code ModelConfig} values (even under the same provider
  *       name) each get their own model instance.</li>
  * </ul>
+ *
+ * <p>Channels are data, not code paths: chat and streaming are the loop's own two, and every media
+ * modality arrives as a {@link ModelChannel}. A provider may serve exactly one channel; a name
+ * registered twice is rejected rather than silently resolved by order.</p>
  */
 public final class DefaultRequestModelInvokerFactory implements RequestModelInvokerFactory {
     private static final String PROVIDER_KEY_PREFIX = "provider:";
@@ -36,36 +38,27 @@ public final class DefaultRequestModelInvokerFactory implements RequestModelInvo
 
     private final String defaultProvider;
     private final ModelConfig modelConfig;
-    private final ModelConfig imageModelConfig;
     private final ModelProviderRegistry<ChatModel> chatProviders;
     private final ModelProviderRegistry<StreamingChatModel> streamingProviders;
-    private final ModelProviderRegistry<ImageModel> imageProviders;
+    private final ModelChannels channels;
     private final Map<Object, Selection> selections = new ConcurrentHashMap<>();
 
     public DefaultRequestModelInvokerFactory(String defaultProvider, ModelConfig modelConfig,
                                              ModelProviderRegistry<ChatModel> chatProviders,
                                              ModelProviderRegistry<StreamingChatModel> streamingProviders) {
-        this(defaultProvider, modelConfig, chatProviders, streamingProviders, new ModelProviderRegistry<>());
+        this(defaultProvider, modelConfig, chatProviders, streamingProviders, ModelChannels.empty());
     }
 
     public DefaultRequestModelInvokerFactory(String defaultProvider, ModelConfig modelConfig,
                                              ModelProviderRegistry<ChatModel> chatProviders,
                                              ModelProviderRegistry<StreamingChatModel> streamingProviders,
-                                             ModelProviderRegistry<ImageModel> imageProviders) {
-        this(defaultProvider, modelConfig, chatProviders, streamingProviders, imageProviders, null);
-    }
-
-    public DefaultRequestModelInvokerFactory(String defaultProvider, ModelConfig modelConfig,
-                                             ModelProviderRegistry<ChatModel> chatProviders,
-                                             ModelProviderRegistry<StreamingChatModel> streamingProviders,
-                                             ModelProviderRegistry<ImageModel> imageProviders, ModelConfig imageModelConfig) {
+                                             ModelChannels channels) {
         this.defaultProvider = defaultProvider == null || defaultProvider.isBlank()
                 ? "default" : defaultProvider.trim();
         this.modelConfig = modelConfig;
-        this.imageModelConfig = imageModelConfig;
-        this.chatProviders = chatProviders;
-        this.streamingProviders = streamingProviders;
-        this.imageProviders = imageProviders;
+        this.chatProviders = Objects.requireNonNull(chatProviders, "chat providers");
+        this.streamingProviders = Objects.requireNonNull(streamingProviders, "streaming providers");
+        this.channels = channels == null ? ModelChannels.empty() : channels;
     }
 
     @Override
@@ -84,9 +77,8 @@ public final class DefaultRequestModelInvokerFactory implements RequestModelInvo
     }
 
     private Selection createSelection(String name) {
-        ModelConfig defaults = imageModelConfig != null && name.equals(imageModelConfig.getProvider())
-                ? imageModelConfig : modelConfig;
-        return getSelection(name, defaults.toBuilder().provider(name).build());
+        ModelConfig defaults = channels.configOf(name);
+        return getSelection(name, (defaults == null ? modelConfig : defaults).toBuilder().provider(name).build());
     }
 
     private String name(String providerName) {
@@ -97,22 +89,21 @@ public final class DefaultRequestModelInvokerFactory implements RequestModelInvo
     private RequestModelInvokerFactory.Selection getSelection(String name, ModelConfig modelConfig) {
         boolean chat = chatProviders.contains(name);
         boolean streaming = streamingProviders.contains(name);
-        boolean image = imageProviders.contains(name);
-        if ((chat ? 1 : 0) + (streaming ? 1 : 0) + (image ? 1 : 0) > 1) {
+        List<ModelChannel<?>> serving = channels.media().stream().filter(channel -> channel.serves(name)).toList();
+        if ((chat ? 1 : 0) + (streaming ? 1 : 0) + serving.size() > 1) {
             throw new IllegalArgumentException("Ambiguous model provider registered in multiple channels: " + name);
         }
-        if (image) return new Selection(name, new DefaultImageModelInvoker(imageProviders.create(modelConfig)), false,
-                modelConfig.visionSupported());
+        if (!serving.isEmpty()) {
+            return new Selection(name, serving.getFirst().invokerFor(modelConfig), false, modelConfig.visionSupported());
+        }
         if (streaming) {
             StreamingChatModel model = streamingProviders.create(modelConfig);
             return new Selection(name, new DefaultStreamingModelInvoker(model), true, modelConfig.visionSupported());
         }
         if (chat) {
             ChatModel model = chatProviders.create(modelConfig);
-            ModelInvoker invoker = new DefaultChatModelInvoker(model);
-            return new Selection(name, invoker, false, modelConfig.visionSupported());
+            return new Selection(name, new DefaultChatModelInvoker(model), false, modelConfig.visionSupported());
         }
         throw new NoSuchModelProviderException("No such model provider: " + name);
     }
-
 }

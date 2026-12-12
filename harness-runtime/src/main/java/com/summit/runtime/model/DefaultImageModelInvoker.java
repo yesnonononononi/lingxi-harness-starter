@@ -14,16 +14,12 @@ public class DefaultImageModelInvoker extends AbstractInvoker {
 
     @Override
     protected ChatResponseEntity action(ModelChatCommand command) {
-        UserMessageEntity user = command.chatRequest().getMessages().reversed().stream()
-                .filter(UserMessageEntity.class::isInstance)
-                .map(UserMessageEntity.class::cast).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Image generation requires a user prompt"));
-        String prompt = user.text();
-        if (prompt == null || prompt.isBlank()) throw new IllegalArgumentException("Image generation requires a non-blank user prompt");
+        UserMessageEntity user = UserPrompt.lastUserTurn(command, "Image generation");
+        String prompt = UserPrompt.requireText(user, "Image generation");
         if (user.getContent().stream().anyMatch(ImageContent.class::isInstance)) {
             throw new IllegalArgumentException("This invocation supports text-to-image generation; image editing is not supported yet");
         }
-        ChatResponseEntity response = imageModel.generate(prompt, command.chatRequest().getImageGenerationOptions());
+        ChatResponseEntity response = imageModel.generate(prompt, command.chatRequest().getModalityOptions().image());
         if (command.invocationUsage() != null) {
             command.invocationUsage().recordUsage(command.responseId(), response.getTokenUsage());
         }

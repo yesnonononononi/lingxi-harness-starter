@@ -59,7 +59,7 @@ public class ModelRequestFactory {
 
     private ChatRequestEntity snapshotRequest(Execution execution, List<String> allowedTools) {
         return ChatRequestEntity.builder()
-                .imageGenerationOptions(execution.getAgentRequest().getImageGenerationOptions())
+                .modalityOptions(execution.getAgentRequest().getModalityOptions())
                 .messages(List.copyOf(context.getConversationManager().messages(execution)))
                 .tools(availableTools(allowedTools)).build();
     }
@@ -78,7 +78,7 @@ public class ModelRequestFactory {
                     execution.incrementModelAttempts();
                 })
                 .chatRequest(ChatRequestEntity.builder()
-                        .imageGenerationOptions(snapshot.getImageGenerationOptions())
+                        .modalityOptions(snapshot.getModalityOptions())
                         .messages(snapshot.getMessages())
                         .tools(snapshot.getTools())
                         .build())

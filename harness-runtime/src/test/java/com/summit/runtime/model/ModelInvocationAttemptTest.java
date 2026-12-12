@@ -15,6 +15,7 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.exception.ResponseTimeoutException;
 import com.summit.core.model.ModelChatCommand;
 import com.summit.core.model.ModelInvocationUsage;
+import com.summit.core.model.ModalityOptions;
 import com.summit.core.model.image.ImageGenerationOptions;
 import com.summit.core.model.image.ImageModel;
 import com.summit.core.model.streaming.StreamingHandler;
@@ -63,7 +64,7 @@ class ModelInvocationAttemptTest {
     void imageAttemptsKeepTheOriginalSpecificationsThroughRetriesAndRequestMutation() throws Exception {
         Fixture fixture = new Fixture(false, retrySettings(1));
         var original = new ImageGenerationOptions("1536x1024", "high", 2);
-        fixture.execution.getAgentRequest().setImageGenerationOptions(original);
+        fixture.execution.getAgentRequest().setModalityOptions(ModalityOptions.builder().image(original).build());
         List<ModelChatCommand> commands = new ArrayList<>();
         AtomicInteger calls = new AtomicInteger();
         DefaultImageModelInvoker invoker = new DefaultImageModelInvoker(new ImageModel() {
@@ -72,7 +73,8 @@ class ModelInvocationAttemptTest {
                 assertEquals("original input", prompt);
                 assertEquals(original, options);
                 if (calls.incrementAndGet() == 1) {
-                    fixture.execution.getAgentRequest().setImageGenerationOptions(new ImageGenerationOptions("1024x1024", null, 1));
+                    fixture.execution.getAgentRequest().setModalityOptions(
+                            ModalityOptions.builder().image(new ImageGenerationOptions("1024x1024", null, 1)).build());
                     throw new RetriableModelException("temporary", null);
                 }
                 return response();
@@ -80,10 +82,10 @@ class ModelInvocationAttemptTest {
         });
         assertEquals("2", invoker.invoke(fixture.attempts(commands)).getResponseId());
         assertEquals(2, calls.get());
-        for (ModelChatCommand command : commands) assertEquals(original, command.chatRequest().getImageGenerationOptions());
+        for (ModelChatCommand command : commands) assertEquals(original, command.chatRequest().getModalityOptions().image());
         // The next round sees the changed request; retries of the previous round did not.
         var next = fixture.factory.build(fixture.execution, List.of(), "3", null);
-        assertEquals("1024x1024", next.chatRequest().getImageGenerationOptions().size());
+        assertEquals("1024x1024", next.chatRequest().getModalityOptions().image().size());
     }
 
     @ParameterizedTest

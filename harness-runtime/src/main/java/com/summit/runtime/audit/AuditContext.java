@@ -106,7 +106,7 @@ record AuditContext(
 
         List<ToolCallRequest> auditCalls = calls.stream().map(call -> call.withArguments("")).toList();
         return new AiMessageEntity(assistant.getText(), assistant.getThinking(), auditCalls,
-                assistant.getAttributes(), assistant.getImages());
+                assistant.getAttributes(), assistant.getAttachments());
     }
 
     private static UserMessageEntity withoutAttachments(UserMessageEntity user, List<Content> attachments) {
