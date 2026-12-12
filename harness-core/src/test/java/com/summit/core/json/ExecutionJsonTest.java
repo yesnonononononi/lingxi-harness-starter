@@ -57,6 +57,7 @@ class ExecutionJsonTest {
     void ignoresRetiredRequestFieldsInLegacySnapshots() throws Exception {
         Execution restored = mapper.readValue(
                 "{\"id\":\"legacy\",\"agentRequest\":{\"executionId\":\"e-1\",\"task\":[\"delegated work\"],"
+                        + "\"imageGenerationOptions\":{\"size\":\"1536x1024\"},"
                         + "\"runtimeParameters\":{\"allowOutsideWorkspace\":true,\"attributes\":{\"a\":1}}}}",
                 Execution.class);
 
@@ -65,6 +66,7 @@ class ExecutionJsonTest {
         String written = mapper.writeValueAsString(restored);
         assertFalse(written.contains("task"), "the retired field is not written back: " + written);
         assertFalse(written.contains("allowOutsideWorkspace"), "the retired flag is not written back: " + written);
+        assertFalse(written.contains("imageGenerationOptions"), "retired media options are not written back: " + written);
     }
 
     /** Retired per-call fields survive in stored snapshots and must restore without failure. */

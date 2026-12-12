@@ -85,7 +85,9 @@ itself wrote. `AgentRequest` therefore ignores `task`, and `AgentRuntimeParamete
 back. Covered by `ExecutionJsonTest#ignoresRetiredRequestFieldsInLegacySnapshots`, which fails if
 either ignore is dropped. The same rules cover generated media: a payload written by a version that
 knew only images stores them under a plain `images` key, which `AiMessageEntity` reads into
-`GeneratedAttachments` and never writes back. Covered by `MediaAttachmentJsonTest`.
+`GeneratedAttachments` and never writes back, and a request that still carries
+`imageGenerationOptions` is read with that key ignored. Covered by `MediaAttachmentJsonTest` and by
+`ExecutionJsonTest#ignoresRetiredRequestFieldsInLegacySnapshots`.
 
 ### Added
 
