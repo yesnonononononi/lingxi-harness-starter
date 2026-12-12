@@ -58,6 +58,24 @@ constructed these types must be updated as listed.
   canonical form, normally through `McpToolOptions.withPrefix(prefix, server)`, which reads the
   server's own switch; a caller that used the old shape passes the server's `imagesAllowed()` value.
 
+- **`AgentRequest.imageGenerationOptions` became `modalityOptions`.** Media specifications now travel
+  as one holder, `com.summit.core.model.ModalityOptions(image, audio)`, because a second modality
+  cannot keep adding a field to `AgentRequest`. `getImageGenerationOptions()` is gone: a caller that
+  used `.imageGenerationOptions(...)` passes
+  `.modalityOptions(ModalityOptions.builder().image(...).build())`. Old snapshots are read by
+  ignoring the retired key (see below).
+- **`AiMessageEntity.images` and `ChatResponseEntity.Meta.images` became one
+  `GeneratedAttachments` field.** It holds `List<Image> images` and `List<Audio> audios`; reads are
+  unaffected because `getImages()` stayed and `getAudios()` is new. Construction changed: the
+  `AiMessageEntity` builder takes `attachments(...)` instead of `images(...)`, and its five-argument
+  constructor takes `GeneratedAttachments` — the old call becomes
+  `new AiMessageEntity(text, thinking, calls, attributes, GeneratedAttachments.ofImages(images))`.
+  `setImages(List<Image>)` stays and writes through to the holder, keeping any speech the message
+  already carries. `Meta` is written only, never read back, so it has no legacy reader.
+- **`ModelConfig` gained a `channel` component.** A media configuration states the channel it serves
+  (`ContentType.IMAGE`, `ContentType.AUDIO`); an unset channel means the chat channel, so existing
+  builders compile and keep their meaning.
+
 ### Compatibility with stored snapshots
 
 Field removal alone would have broken every execution persisted by a previous version: the JSON
@@ -65,7 +83,9 @@ mapper runs with unknown-property detection enabled, so a resume would fail on h
 itself wrote. `AgentRequest` therefore ignores `task`, and `AgentRuntimeParameters` ignores
 `allowOutsideWorkspace` on read. Old snapshots load unchanged and the retired fields are not written
 back. Covered by `ExecutionJsonTest#ignoresRetiredRequestFieldsInLegacySnapshots`, which fails if
-either ignore is dropped.
+either ignore is dropped. The same rules cover generated media: a payload written by a version that
+knew only images stores them under a plain `images` key, which `AiMessageEntity` reads into
+`GeneratedAttachments` and never writes back. Covered by `MediaAttachmentJsonTest`.
 
 ### Added
 
@@ -110,6 +130,30 @@ either ignore is dropped.
   change. The knob had shipped as its own setting while the property surface exposed only
   `max-images` and `retain-images`, which left a deployment tuning YAML unable to affect how many
   images one tool round delivers. Unconfigured keeps the default of 7.
+
+- Speech and transcription models. `com.summit.core.model.audio.AudioModel` declares
+  `speech(String, AudioGenerationOptions)` and `transcribe(Audio, TranscriptionOptions)`, and
+  `openAi.audio.DefaultAudioModel` implements both against `/audio/speech` and
+  `/audio/transcriptions`, treating 408/429/5xx as retriable and every other non-2xx as final.
+  Speech runs through the runtime: a request whose provider serves the audio channel reads the round's
+  last user turn aloud and returns the bytes as an `Audio` attachment in
+  `response.getMeta().getAudios()`, with the `mimeType` taken from the requested format.
+  `Transcription` carries `text`, `durationSeconds` (the top-level field, otherwise `usage.seconds`)
+  and `usage` when the provider reports tokens. Business code reaches the same model through
+  `AudioModelProvider` / `ModelProviderRegistry<AudioModel>`; the starter registers
+  `DefaultModelProviderNames.DEFAULT_AUDIO` (`default-audio-model`).
+- Audio configuration stays in the request instead of the property surface: there is no
+  `lingxi.agent.model.conf.audio.*` block, so a call states its connection with
+  `AgentRequest.modelProvider` plus `modelConfigSpec`, and its specifications with
+  `modalityOptions.audio`. `AudioGenerationOptions` carries `voice`, `responseFormat`, `speed`
+  (0.25 - 4.0) and `instructions`; an absent field keeps the provider's own default, and an absent
+  `responseFormat` means `mp3`.
+- One holder for generated media. `GeneratedAttachments(images, audios)` is what `AiMessageEntity`
+  and `ChatResponseEntity.Meta` carry, and `Audio` (inline base64 or a provider URL) sits beside
+  `Image` rather than inside it, so `detailLevel` and `revisedPrompt` stay out of speech. An
+  oversized inline payload is refused against `Audio.MAX_INLINE_BASE64_LENGTH` (20 MB of base64),
+  the same judgement `Image.MAX_INLINE_BASE64_LENGTH` makes, and every serializer sees one placeholder
+  line for the whole attachment set.
 
 ### Changed
 
@@ -170,6 +214,14 @@ either ignore is dropped.
   `argumentViolations(String)`. A record no longer exposes a mutable array, the root-level keywords
   have somewhere to live, and validation now reads the same declaration the model was shown.
 
+- Media modalities are registered as data. `ModelChannels(media, modalityConfigs)` and
+  `ModelChannel<T>(contentType, providers, invokerFactory)` let `DefaultRequestModelInvokerFactory`
+  look up the channel that serves a provider name instead of branching per modality, and `ChatAgent`
+  resolves an image or audio configuration from `modalityConfigs`; a name registered in two channels
+  is rejected rather than resolved by order. A new modality is one value object plus one channel.
+  The factory gained a five-argument constructor; the three- and four-argument ones still compile and
+  mean "no media channels".
+
 ### Fixed
 
 - The "no workspace" tool error named a field that does not exist (`AgentRequest.workspace`); it now
@@ -191,6 +243,9 @@ either ignore is dropped.
   example uses `toolSpec` instead of a non-existent `toolList` builder method, and the prompt-assembly
   note no longer lists a task section. The tool section now documents `timeout` in milliseconds, which
   is what `@Tool.timeout()` and the execution manager actually read, instead of seconds.
+- README: new "Audio Models" section covering the speech path through a request, the direct
+  transcription call and the absence of a `lingxi.agent.model.conf.audio.*` block; the image example
+  now sets `modalityOptions` instead of the removed `imageGenerationOptions`.
 
 ### Known issues
 

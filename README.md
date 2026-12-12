@@ -455,7 +455,9 @@ AgentRequest request = AgentRequest.builder()
         .modelProvider("default-image-model")
         .contextSpec(ContextSpec.builder()
                 .context(List.of(UserMessageEntity.from("Draw a forest"))).build())
-        .imageGenerationOptions(ImageGenerationOptions.builder().size("1536x1024").build())
+        .modalityOptions(ModalityOptions.builder()
+                .image(ImageGenerationOptions.builder().size("1536x1024").build())
+                .build())
         .build();
 ```
 
@@ -479,6 +481,69 @@ share that base and accumulate all details even across mixed calls. Optional `te
 carry provider-reported text breakdowns. Image/text details are already included in the corresponding
 input/output totals and must not be added again. Snapshots can restore every count through the
 base type without needing a subtype discriminator.
+
+## Audio Models
+
+Speech and transcription are two operations on one contract, and only speech belongs to the loop:
+
+```java
+public interface AudioModel {
+    ChatResponseEntity speech(String text, AudioGenerationOptions options);
+    Transcription transcribe(Audio audio, TranscriptionOptions options);
+}
+```
+
+Speech is a round's output, so the runtime invokes it: the text read aloud is the round's last user
+turn, and the produced bytes land in `response.getMeta().getAudios()` as an `Audio` carrying
+`base64Data` and `mimeType`. The connection configuration travels in the request, the same way a
+per-request image connection does. There is no `lingxi.agent.model.conf.audio.*` property block: the
+starter registers `default-audio-model` with no configuration of its own, so the request states where
+to call and what to ask for:
+
+```java
+AgentRequest request = AgentRequest.builder()
+        .modelProvider(DefaultModelProviderNames.DEFAULT_AUDIO)
+        .modelConfigSpec(ModelConfig.builder()
+                .provider(DefaultModelProviderNames.DEFAULT_AUDIO)
+                .baseUrl(baseUrl)
+                .apiKey(apiKey)
+                .modelName("gpt-4o-mini-tts")
+                .build())
+        .modalityOptions(ModalityOptions.builder()
+                .audio(AudioGenerationOptions.builder()
+                        .voice("coral")
+                        .responseFormat("mp3")
+                        .speed(1.25)
+                        .build())
+                .build())
+        .contextSpec(ContextSpec.builder().context(List.of(UserMessageEntity.from("Read this aloud"))).build())
+        .build();
+```
+
+`AudioGenerationOptions` carries `voice`, `responseFormat`, `speed` (0.25 - 4.0) and `instructions`;
+an absent field keeps the provider's own default. `responseFormat` decides the mime type of the
+attachment (`mp3`, the default, and `wav`, `opus`, `aac`, `flac`, `pcm` each map to their own).
+Speech reports no token usage, so `getTokenUsage()` stays null instead of claiming an empty one.
+
+Transcription is a direct call, because nothing in the loop reads the text it returns:
+
+```java
+AudioModel model = providers.create(config);
+Transcription transcript = model.transcribe(Audio.from(base64, "audio/webm"),
+        TranscriptionOptions.builder().language("zh").build());
+String text = transcript.text();          // recognized text
+Double seconds = transcript.durationSeconds();
+TokenUsageEntity usage = transcript.usage(); // token usage when the provider reports that shape
+```
+
+Transcription reads inline audio only: `Audio.from(URI)` is a valid value but its URL is not fetched
+here, and a payload above `Audio.MAX_INLINE_BASE64_LENGTH` (20 MB of base64) is refused rather than
+carried. `language`, `prompt` and `responseFormat` are optional and omitted from the request when
+unset.
+
+Both modalities share one attachment holder: `AiMessageEntity.getImages()` / `getAudios()` read
+`GeneratedAttachments`, `ChatResponseEntity.Meta` carries the same pair, and an `AiMessageEntity`
+stored before audio existed (a plain `images` array) still deserializes.
 
 ## Model HTTP Clients
 
