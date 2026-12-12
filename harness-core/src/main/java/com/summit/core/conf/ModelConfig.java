@@ -4,6 +4,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.extern.jackson.Jacksonized;
 
+import com.summit.core.conversation.message.ContentType;
+
 import java.time.Duration;
 import java.util.Map;
 
@@ -93,6 +95,15 @@ public class ModelConfig {
     private int maxRetries = 3;
     private AnthropicOptions anthropicOptions;
     private ImageOptions imageOptions;
+
+    /**
+     * Media channel this configuration drives: {@code null} for the chat channels, otherwise the
+     * modality it generates.
+     *
+     * <p>The single fact the assembly uses to tell a modality configuration from a chat one, so
+     * adding a modality adds a configuration, not another field comparison somewhere else.</p>
+     */
+    private ContentType channel;
 
     /** Reuses this request's connection and model options for synchronous context summarization. */
     private boolean reuseModelForCompaction;

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.Image;
 import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.model.ModalityOptions;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -13,8 +14,9 @@ class ImageOutputOptionsTest {
     void outputOptionsPersistAndInheritWithoutChangingLegacyPayloads() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         ImageGenerationOptions options = new ImageGenerationOptions("1024x1536", "high", 1, "transparent", "png");
-        AgentRequest request = AgentRequest.builder().imageGenerationOptions(options).build();
-        assertEquals(options, mapper.readValue(mapper.writeValueAsBytes(request), AgentRequest.class).getImageGenerationOptions());
+        AgentRequest request = AgentRequest.builder().modalityOptions(ModalityOptions.builder().image(options).build()).build();
+        assertEquals(options, mapper.readValue(mapper.writeValueAsBytes(request), AgentRequest.class)
+                .getModalityOptions().image());
         assertEquals(new ImageGenerationOptions("1024x1024", null, 1),
                 mapper.readValue("{\"size\":\"1024x1024\",\"count\":1}", ImageGenerationOptions.class));
         assertEquals(options, ImageGenerationOptions.EMPTY.withDefaults(options));

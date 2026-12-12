@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conf.SkillConfig;
-import com.summit.core.model.image.ImageGenerationOptions;
+import com.summit.core.model.ModalityOptions;
 import com.summit.core.workspace.WorkspaceOptions;
 import com.summit.core.workspace.WorkspaceSpec;
 import lombok.Builder;
@@ -17,7 +17,7 @@ import java.util.List;
 @Data
 @SuperBuilder
 @Jacksonized
-@JsonIgnoreProperties({"task"})
+@JsonIgnoreProperties({"task", "imageGenerationOptions"})
 public class AgentRequest {
     /** Optional caller-provided identifier for this single execution. */
     private String executionId;
@@ -52,8 +52,19 @@ public class AgentRequest {
     /** Required model configuration revision when present; unresolved references never fall back to application defaults. */
     private SensitiveDataSpec modelConfigSpec;
 
-    /** Per-call image specifications, inherited by each image invocation in this execution. */
-    private ImageGenerationOptions imageGenerationOptions;
+    /**
+     * Per-call media specifications, inherited by every matching invocation of this execution.
+     *
+     * <p>{@code imageGenerationOptions} from earlier payloads is retired: it is listed as ignored on
+     * this class, so an old request still restores and falls back to the configured defaults instead
+     * of failing to parse.</p>
+     */
+    private ModalityOptions modalityOptions;
+
+    /** Never {@code null}: a request that states no specifications carries the empty set. */
+    public ModalityOptions getModalityOptions() {
+        return modalityOptions == null ? ModalityOptions.EMPTY : modalityOptions;
+    }
 
     /** Absent or disabled settings leave framework retries off. */
     private ModelRetryConfig retryConfig;

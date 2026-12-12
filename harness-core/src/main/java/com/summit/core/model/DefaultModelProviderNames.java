@@ -12,6 +12,8 @@ public final class DefaultModelProviderNames {
     public static final String DEFAULT_COMPACT = "default-compact";
     public static final String DEFAULT_IMAGE = "default-image-model";
 
+    public static final String DEFAULT_AUDIO = "default-audio-model";
+
     public static final String NET_CHAT = "net-chat";
     public static final String NET_STREAMING = "net-streaming";
 

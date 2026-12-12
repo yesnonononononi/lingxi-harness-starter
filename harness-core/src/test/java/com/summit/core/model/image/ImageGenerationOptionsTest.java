@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.model.ModalityOptions;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -13,9 +14,12 @@ class ImageGenerationOptionsTest {
     void requestSpecificationsSurvivePersistenceAndOldPayloadsRemainReadable() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         var options = new ImageGenerationOptions("1536x1024", "high", 2);
-        var request = AgentRequest.builder().imageGenerationOptions(options).build();
-        assertEquals(options, mapper.readValue(mapper.writeValueAsBytes(request), AgentRequest.class).getImageGenerationOptions());
-        assertNull(mapper.readValue("{}", AgentRequest.class).getImageGenerationOptions());
+        var request = AgentRequest.builder().modalityOptions(ModalityOptions.builder().image(options).build()).build();
+        assertEquals(options, mapper.readValue(mapper.writeValueAsBytes(request), AgentRequest.class)
+                .getModalityOptions().image());
+        assertNull(mapper.readValue("{\"imageGenerationOptions\":{\"size\":\"1536x1024\",\"quality\":\"high\",\"count\":2}}",
+                AgentRequest.class).getModalityOptions().image());
+        assertNull(mapper.readValue("{}", AgentRequest.class).getModalityOptions().image());
         var oldDefaults = mapper.readValue("{\"size\":\"1024x1024\",\"quality\":\"high\"}", ModelConfig.ImageOptions.class);
         assertNull(oldDefaults.count());
         var defaults = oldDefaults.toBuilder().count(2).build();

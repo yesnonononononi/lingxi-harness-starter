@@ -1,8 +1,8 @@
 package com.summit.core.conversation.api;
 
 import com.summit.core.conversation.message.Message;
+import com.summit.core.model.ModalityOptions;
 import com.summit.core.tool.ToolDefinition;
-import com.summit.core.model.image.ImageGenerationOptions;
 import lombok.Builder;
 import lombok.Data;
 
@@ -13,5 +13,17 @@ import java.util.List;
 public class ChatRequestEntity {
     private List<Message> messages;
     private List<ToolDefinition<?>> tools;
-    private ImageGenerationOptions imageGenerationOptions;
+    /**
+     * Per-modality generation specifications.
+     *
+     * <p>A new modality adds a component to {@link ModalityOptions} rather than another field here,
+     * so the invoker that owns that modality reads its own component and no request consumer has to
+     * learn about it.</p>
+     */
+    private ModalityOptions modalityOptions;
+
+    /** Never {@code null}: a request that states no specifications carries the empty set. */
+    public ModalityOptions getModalityOptions() {
+        return modalityOptions == null ? ModalityOptions.EMPTY : modalityOptions;
+    }
 }
