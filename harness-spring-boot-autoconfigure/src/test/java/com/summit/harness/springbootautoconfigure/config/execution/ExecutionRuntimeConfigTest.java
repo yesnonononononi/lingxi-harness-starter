@@ -38,7 +38,6 @@ import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
 import com.summit.runtime.loop.DefaultExecutionController;
 import com.summit.runtime.loop.LoopInterceptorFactory;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
-import com.summit.runtime.model.ModelChannels;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -162,12 +161,10 @@ class ExecutionRuntimeConfigTest {
             context.registerBean(RuntimeFactory.class, () -> DefaultRuntimeFactory.builder()
                     .executionControl(context.getBean(ExecutionControl.class)).build());
             context.registerBean("chatModelConfig", ModelConfig.class,
-                    () -> ModelConfig.builder().baseUrl("unused").apiKey("unused").modelName("unused").build());
-            context.registerBean(ModelChannels.class, ModelChannels::empty);
-            context.registerBean(RequestModelInvokerFactory.class, () -> new RequestModelInvokerFactory() {
-                public Selection select(String providerName) { return new Selection(null, null, false); }
-                public Selection select(ModelConfig config) { return new Selection(null, null, false); }
-            });
+                    () -> ModelConfig.builder().protocol(com.summit.core.model.ModelProtocol.OPENAI)
+                            .baseUrl("unused").apiKey("unused").modelName("unused").build());
+            context.registerBean(RequestModelInvokerFactory.class, () -> (ModelConfig config) ->
+                    new RequestModelInvokerFactory.Selection(null, false));
             context.registerBean(WorkspaceResolver.class, () -> (WorkspaceResolver) Proxy.newProxyInstance(
                     WorkspaceResolver.class.getClassLoader(), new Class<?>[]{WorkspaceResolver.class},
                     (proxy, method, args) -> { throw new UnsupportedOperationException("workspace is unused"); }));

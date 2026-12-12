@@ -9,6 +9,7 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.loop.ContextUsageReporter;
@@ -153,7 +154,7 @@ class ConversationConfigContextTest {
 
         @Bean
         ModelProviderRegistry<ChatModel> modelProviderRegistry() {
-            return new ModelProviderRegistry<>();
+            return new ModelProviderRegistry<>(List.of());
         }
 
         @Bean(name = "defaultContextCompactModel")
@@ -164,7 +165,7 @@ class ConversationConfigContextTest {
         }
 
         private static ModelConfig modelConfig() {
-            return ModelConfig.builder().provider("default").modelName("test-model").maxTokens(1_000).build();
+            return ModelConfig.builder().protocol(ModelProtocol.OPENAI).modelName("test-model").maxTokens(1_000).build();
         }
     }
 

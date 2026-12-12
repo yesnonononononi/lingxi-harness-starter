@@ -5,11 +5,12 @@ import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.ModelProvider;
-import com.summit.core.model.DefaultModelProviderNames;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModalityOptions;
 import com.summit.core.model.image.ImageModel;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.ImageCommand;
 import com.summit.core.model.RequestModelInvokerFactory;
 import com.summit.core.model.image.ImageGenerationOptions;
 import com.summit.core.conversation.api.ChatRequestEntity;
@@ -18,6 +19,7 @@ import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.loop.suspension.ExecutionInterruptedException;
+import com.summit.runtime.model.ImageInvoker;
 import com.summit.runtime.model.StreamingModelResponseBehaveDecider;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -71,7 +73,7 @@ class ModelProviderRegistrationTest {
         server.start();
         try (var context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("openAi.image-test", Map.of(
-                    "lingxi.agent.model.conf.image.base-url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+                    "lingxi.agent.model.conf.image.base-url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/images/generations",
                     "lingxi.agent.model.conf.image.api-key", "openAi.image-key",
                     "lingxi.agent.model.conf.image.model-name", "openAi.image-test",
                     "lingxi.agent.model.conf.image.timeout", "7s",
@@ -82,11 +84,12 @@ class ModelProviderRegistrationTest {
             context.register(ModelProviderConfig.class, ModelConfiguration.class);
             context.refresh();
             var config = context.getBean("imageModelConfig", ModelConfig.class);
-            assertEquals(DefaultModelProviderNames.DEFAULT_IMAGE, config.getProvider());
+            assertEquals(ModelProtocol.OPENAI, config.getProtocol());
             assertEquals(Duration.ofSeconds(7), config.getTimeout());
             assertEquals(0, config.getMaxRetries());
             assertEquals(2, config.getImageOptions().count());
-            var registry = context.getBean("imageModelProviderRegistry", ModelProviderRegistry.class);
+            @SuppressWarnings("unchecked")
+            ModelProviderRegistry<ImageModel> registry = context.getBean("imageModelProviderRegistry", ModelProviderRegistry.class);
             var model = assertInstanceOf(DefaultImageModel.class, registry.create(config));
             var result = model.generate("draw a tree");
             var body = new ObjectMapper().readTree(request.get());
@@ -100,10 +103,9 @@ class ModelProviderRegistrationTest {
             assertEquals(80, result.getTokenUsage().getOutputTokens().getOutputTokens());
             assertEquals(80, result.getTokenUsage().getOutputTokens().getImageTokens());
             assertEquals(5, result.getTokenUsage().getInputTokens().getTextTokens());
-            var selection = context.getBean(RequestModelInvokerFactory.class).select(DefaultModelProviderNames.DEFAULT_IMAGE);
-            var overridden = selection.invoker().invoke(() -> ModelChatCommand.builder().responseId("openAi.image-response")
-                    .chatRequest(ChatRequestEntity.builder().messages(List.of(UserMessageEntity.from("wide tree")))
-                            .modalityOptions(ModalityOptions.builder().image(new ImageGenerationOptions("1536x1024", null, 1)).build()).build()).build());
+            var overridden = new ImageInvoker(registry.create(config)).invoke(() -> ImageCommand.builder()
+                    .responseId("openAi.image-response").prompt("wide tree")
+                    .imageOptions(new ImageGenerationOptions("1536x1024", null, 1)).build());
             body = new ObjectMapper().readTree(request.get());
             assertEquals("openAi.image-response", overridden.getResponseId());
             assertEquals("Bearer openAi.image-key", authorization.get());
@@ -145,8 +147,8 @@ class ModelProviderRegistrationTest {
         try (var context = new AnnotationConfigApplicationContext(ModelProviderConfig.class)) {
             var registry = context.getBean("imageModelProviderRegistry", ModelProviderRegistry.class);
             var model = assertInstanceOf(DefaultImageModel.class, registry.create(ModelConfig.builder()
-                    .provider(DefaultModelProviderNames.DEFAULT_IMAGE)
-                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/gateway/v1/images/generations/")
+                    .protocol(ModelProtocol.OPENAI)
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/gateway/v1/images/edits")
                     .modelName("openAi.image-test").apiKey("local-test").maxRetries(1)
                     .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", Map.of("X-Route", "images"), 2))
                     .build()));
@@ -196,40 +198,37 @@ class ModelProviderRegistrationTest {
     }
 
     @Test
-    void registersBothProtocolsWithoutChatStreamingNameCollisions() {
+    void registersOneProviderPerProtocolPerCapability() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
                     context.register(ModelProviderConfig.class);
                     context.refresh();
                     ModelProviderRegistry<?> chat = context.getBean("chatModelProviderRegistry", ModelProviderRegistry.class);
                     ModelProviderRegistry<?> streaming = context.getBean("streamingModelProviderRegistry", ModelProviderRegistry.class);
-                    assertTrue(chat.contains("default"));
-                    assertTrue(chat.contains("net-chat"));
-                    assertTrue(streaming.contains("net-streaming"));
-                    assertTrue(chat.contains("default-compact"));
-                    assertTrue(chat.contains("anthropic"));
-                    assertTrue(chat.contains("anthropic-compact"));
-                    assertTrue(streaming.contains("default-streaming"));
-                    assertTrue(streaming.contains("anthropic-streaming"));
-                    assertFalse(chat.contains("anthropic-streaming"));
+                    assertTrue(chat.contains(ModelProtocol.OPENAI));
+                    assertTrue(chat.contains(ModelProtocol.ANTHROPIC));
+                    assertTrue(streaming.contains(ModelProtocol.OPENAI));
+                    assertTrue(streaming.contains(ModelProtocol.ANTHROPIC));
                     ModelProviderRegistry<?> images = context.getBean("imageModelProviderRegistry", ModelProviderRegistry.class);
-                    assertTrue(images.contains(DefaultModelProviderNames.DEFAULT_IMAGE));
-                    assertFalse(chat.contains(DefaultModelProviderNames.DEFAULT_IMAGE));
-                    assertFalse(streaming.contains(DefaultModelProviderNames.DEFAULT_IMAGE));
-                    assertFalse(images.contains("default"));
-                    assertNotNull(images.create(ModelConfig.builder().provider(DefaultModelProviderNames.DEFAULT_IMAGE)
+                    ModelProviderRegistry<?> audio = context.getBean("audioModelProviderRegistry", ModelProviderRegistry.class);
+                    assertTrue(images.contains(ModelProtocol.OPENAI));
+                    assertTrue(audio.contains(ModelProtocol.OPENAI));
+                    // 媒体能力只有 OpenAI 一条线路：声明 Anthropic 必须报错，不能静默降级到别的实现。
+                    assertFalse(images.contains(ModelProtocol.ANTHROPIC));
+                    assertFalse(audio.contains(ModelProtocol.ANTHROPIC));
+                    assertNotNull(images.create(ModelConfig.builder().protocol(ModelProtocol.OPENAI)
                             .apiKey("test-key").modelName("openAi.image-test").build()));
         }
     }
 
     @Test
-    void applicationCanReplaceTheDefaultImageProviderByName() {
+    void applicationCanReplaceTheBuiltInImageProviderByName() {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.register(CustomImageProvider.class, ModelProviderConfig.class);
             context.refresh();
             var registry = context.getBean("imageModelProviderRegistry", ModelProviderRegistry.class);
-            assertSame(context.getBean("commonImageModelProvider"), registry.get(DefaultModelProviderNames.DEFAULT_IMAGE));
+            assertSame(context.getBean("commonImageModelProvider"), registry.get(ModelProtocol.OPENAI));
             assertSame(CustomImageProvider.MODEL, registry.create(ModelConfig.builder()
-                    .provider(DefaultModelProviderNames.DEFAULT_IMAGE).build()));
+                    .protocol(ModelProtocol.OPENAI).build()));
         }
     }
 
@@ -254,8 +253,8 @@ class ModelProviderRegistrationTest {
             context.register(ModelProviderConfig.class, ModelConfiguration.class);
             context.refresh();
             try {
-                ModelConfig config = ModelConfig.builder().provider("net-streaming").modelName("mock")
-                        .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/provider/v1")
+                ModelConfig config = ModelConfig.builder().protocol(ModelProtocol.OPENAI).stream(true).modelName("mock")
+                        .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/provider/v1/chat/completions")
                         .apiKey("local-test").timeout(Duration.ofSeconds(8)).build();
                 RequestModelInvokerFactory.Selection selection = context.getBean(RequestModelInvokerFactory.class).select(config);
                 ExecutionControlSignal signal = new ExecutionControlSignal("idle-stream");
@@ -299,7 +298,7 @@ class ModelProviderRegistrationTest {
         @Bean
         ModelProvider<ImageModel> commonImageModelProvider() {
             return new ModelProvider<>() {
-                public String name() { return DefaultModelProviderNames.DEFAULT_IMAGE; }
+                public ModelProtocol protocol() { return ModelProtocol.OPENAI; }
                 public ImageModel create(ModelConfig config) { return MODEL; }
             };
         }

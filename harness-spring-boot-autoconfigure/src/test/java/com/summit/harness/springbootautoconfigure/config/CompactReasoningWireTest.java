@@ -10,6 +10,7 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.exception.RetriableModelException;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.harness.springbootautoconfigure.properties.CompactContextModelProperties;
@@ -18,7 +19,6 @@ import com.summit.runtime.compact.RequestCompactModelResolver;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetSocketAddress;
@@ -39,24 +39,21 @@ class CompactReasoningWireTest {
             .messages(List.of(UserMessageEntity.from("summarize"))).build();
 
     @ParameterizedTest
-    @CsvSource({"default-streaming,false", "default-streaming,true", "net-streaming,true"})
-    void defaultEffortIsOmittedForReusedDedicatedAndApplicationModels(String provider, boolean reuse) throws Exception {
+    @ValueSource(booleans = {false, true})
+    void defaultEffortIsOmittedForReusedDedicatedAndApplicationModels(boolean reuse) throws Exception {
         try (Endpoint endpoint = new Endpoint(); HttpClient client = HttpClient.newHttpClient()) {
             ModelConfig compact = configuration.compactContextModelConfig(
                     new CompactContextModelProperties(), chat(endpoint, "gpt-test"));
-            ModelConfig main = compact.toBuilder().provider(provider)
+            ModelConfig main = compact.toBuilder()
                     .reasoningEffort("high").sendThinking(true).returnThinking(true)
                     .reuseModelForCompaction(reuse)
                     .compactModel(reuse ? null : new ModelConfig.CompactModelConfig(
                             endpoint.baseUrl(), "test-key", "gpt-test"))
                     .build();
-            ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>();
             ModelProviderConfig config = new ModelProviderConfig();
-            var resolverBean = config.netModelChatResolver();
-            ModelProvider<ChatModel> compactProvider = config.compactContextChatModelProvider(client, resolverBean);
-            providers.register(compactProvider);
-            providers.register(config.netChatModelProvider(client, resolverBean));
-            ChatModel raw = assertInstanceOf(DefaultChatModel.class, compactProvider.create(compact));
+            ModelProvider<ChatModel> provider = config.chatModelModelProvider(client, config.netModelChatResolver());
+            ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>(List.of(provider));
+            ChatModel raw = assertInstanceOf(DefaultChatModel.class, provider.create(compact));
             endpoint.failNext.set(true);
             assertThrows(RetriableModelException.class, () -> raw.chat(request));
             endpoint.next();
@@ -94,8 +91,8 @@ class CompactReasoningWireTest {
             CompactContextModelProperties properties = new CompactContextModelProperties();
             properties.setReasoningEffort(effort);
             ModelConfig compact = configuration.compactContextModelConfig(properties, chat(endpoint, "gpt-test"));
-            ModelProviderConfig config = new ModelProviderConfig();
-            config.compactContextChatModelProvider(client, config.netModelChatResolver()).create(compact).chat(request);
+            ModelProviderConfig singleUse = new ModelProviderConfig();
+            singleUse.chatModelModelProvider(client, singleUse.netModelChatResolver()).create(compact).chat(request);
             assertEquals(effort, endpoint.next().path("reasoning_effort").asText());
         }
     }
@@ -103,9 +100,12 @@ class CompactReasoningWireTest {
     @Test
     void nativeAnthropicStillDisablesThinkingByDefault() throws Exception {
         try (Endpoint endpoint = new Endpoint(); HttpClient client = HttpClient.newHttpClient()) {
-            ModelConfig compact = configuration.compactContextModelConfig(
-                    new CompactContextModelProperties(), chat(endpoint, "claude-sonnet-4-6"));
-            new ModelProviderConfig().anthropicCompactContextModelProvider(client).create(compact).chat(request);
+            AgentChatProperties chat = chat(endpoint, "claude-sonnet-4-6");
+            chat.setProtocol(ModelProtocol.ANTHROPIC);
+            // 端点按配置原样使用：Anthropic 的完整地址就是 /messages
+            chat.setBaseUrl(endpoint.baseUrl() + "/messages");
+            ModelConfig compact = configuration.compactContextModelConfig(new CompactContextModelProperties(), chat);
+            new ModelProviderConfig().anthropicChatModelProvider(client).create(compact).chat(request);
             JsonNode body = endpoint.next();
             assertEquals("disabled", body.path("thinking").path("type").asText());
             assertFalse(body.has("output_config"));

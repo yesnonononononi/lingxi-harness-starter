@@ -37,10 +37,8 @@ class ModelHttpClientFactoryRegistrationTest {
             Map<String, Class<?>> providers = Map.of(
                     "chatModelModelProvider", DefaultChatModel.class,
                     "streamingChatModelModelProvider", DefaultChatModel.class,
-                    "compactContextChatModelProvider", DefaultChatModel.class,
                     "anthropicChatModelProvider", AnthropicChatModel.class,
                     "anthropicStreamingModelProvider", AnthropicChatModel.class,
-                    "anthropicCompactContextModelProvider", AnthropicChatModel.class,
                     "commonImageModelProvider", DefaultImageModel.class);
             providers.forEach((name, model) ->
                     assertInstanceOf(model, context.getBean(name, ModelProvider.class).create(config), name));

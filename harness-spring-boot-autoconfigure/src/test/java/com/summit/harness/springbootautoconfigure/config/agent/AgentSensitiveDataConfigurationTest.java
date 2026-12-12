@@ -10,6 +10,7 @@ import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.mcp.ScopeMcpProvider;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.RequestModelInvokerFactory;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.ExecutionRepository;
@@ -18,7 +19,6 @@ import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.runtime.agent.ChatAgent;
 import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
-import com.summit.runtime.model.ModelChannels;
 import com.summit.runtime.workspace.DefaultWorkspaceResolver;
 import com.summit.runtime.workspace.LocalWorkspaceProvider;
 import org.junit.jupiter.api.Test;
@@ -27,11 +27,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AgentSensitiveDataConfigurationTest {
+
+    private static final ModelConfig RESOLVED = ModelConfig.builder().protocol(ModelProtocol.OPENAI)
+            .baseUrl("http://localhost/v1").apiKey("resolved-key").modelName("resolved-model").build();
+
     @Test
     void genericProvidersAreInjectedIndependentlyIntoTheDefaultAgent() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
@@ -41,18 +44,11 @@ class AgentSensitiveDataConfigurationTest {
                     () -> new DefaultRuntimeLifeStyleManager(context.getBean(RuntimeEventPublisher.class)));
             context.registerBean(RuntimeFactory.class, () -> (invoker, workspace, scope) -> execution -> execution);
             context.registerBean("chatModelConfig", ModelConfig.class,
-                    () -> ModelConfig.builder().provider("application").build());
-            ModelConfig imageDefaults = ModelConfig.builder().provider("image-provider").apiKey("image-key")
-                    .imageOptions(ModelConfig.ImageOptions.builder().size("1024x1024").count(2).build()).build();
-            context.registerBean(ModelChannels.class,
-                    () -> new ModelChannels(List.of(), Map.of("image-provider", imageDefaults)));
-            context.registerBean(RequestModelInvokerFactory.class, () -> new RequestModelInvokerFactory() {
-                public Selection select(String provider) { throw new AssertionError("configuration is required"); }
-                public Selection select(ModelConfig config) {
-                    if ("image-provider".equals(config.getProvider())) assertSame(imageDefaults, config);
-                    else assertEquals("resolved-model", config.getProvider());
-                    return new Selection("test", command -> null, false);
-                }
+                    () -> ModelConfig.builder().protocol(ModelProtocol.OPENAI)
+                            .baseUrl("http://localhost/v1").apiKey("application-key").modelName("application").build());
+            context.registerBean(RequestModelInvokerFactory.class, () -> (ModelConfig config) -> {
+                assertSame(RESOLVED, config);
+                return new RequestModelInvokerFactory.Selection(command -> null, false);
             });
             context.registerBean(WorkspaceResolver.class,
                     () -> new DefaultWorkspaceResolver(List.of(new LocalWorkspaceProvider())));
@@ -68,9 +64,6 @@ class AgentSensitiveDataConfigurationTest {
             Providers providers = context.getBean(Providers.class);
             assertTrue(providers.modelResolved);
             assertTrue(providers.mcpResolved);
-            Execution imageExecution = Execution.builder().id("spring-image").executionState(ExecutionState.SUSPENDED)
-                    .agentRequest(AgentRequest.builder().modelProvider("image-provider").build()).build();
-            assertSame(imageExecution, context.getBean(ChatAgent.class).execute(imageExecution));
         }
     }
 
@@ -85,7 +78,7 @@ class AgentSensitiveDataConfigurationTest {
                 assertEquals(31L, id.longValue());
                 assertEquals(7, version);
                 modelResolved = true;
-                return ModelConfig.builder().provider("resolved-model").build();
+                return RESOLVED;
             };
         }
 

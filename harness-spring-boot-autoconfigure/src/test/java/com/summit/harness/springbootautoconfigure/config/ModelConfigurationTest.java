@@ -8,6 +8,7 @@ import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextSqueezeRequest;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
@@ -80,7 +81,7 @@ class ModelConfigurationTest {
     @Test
     void absentCompactModelReusesOnlyTheChatConnectionAndKeepsCompactBehavior() {
         AgentChatProperties chat = new AgentChatProperties();
-        chat.setProvider("business-provider");
+        chat.setProtocol(ModelProtocol.ANTHROPIC);
         chat.setBaseUrl("https://models.example/v1");
         chat.setApiKey("secret");
         chat.setModelName("main-model");
@@ -98,8 +99,8 @@ class ModelConfigurationTest {
         ModelConfig compact = configuration.compactContextModelConfig(
                 new CompactContextModelProperties(), chat);
 
-        // 连接回落到对话配置：摘要打的就是同一个端点、同一把凭据
-        assertEquals(chat.getProvider(), compact.getProvider());
+        // 连接回落到对话配置：摘要打的就是同一个端点、同一把凭据、同一条线路
+        assertEquals(chat.getProtocol(), compact.getProtocol());
         assertEquals(chat.getBaseUrl(), compact.getBaseUrl());
         assertEquals(chat.getApiKey(), compact.getApiKey());
         assertEquals(chat.getModelName(), compact.getModelName());
@@ -114,42 +115,11 @@ class ModelConfigurationTest {
     }
 
     @Test
-    void claudeModelsSelectNativeProvidersForChatAndCompaction() {
-        AgentChatProperties chat = new AgentChatProperties();
-        chat.setBaseUrl("https://models.example/v1");
-        chat.setApiKey("test-key");
-        chat.setModelName("claude-sonnet-4-6");
-        assertEquals("anthropic", configuration.chatModelConfig(chat).getProvider());
-        assertEquals("anthropic-compact", configuration.compactContextModelConfig(
-                new CompactContextModelProperties(), chat).getProvider());
-        CompactContextModelProperties compact = new CompactContextModelProperties();
-        compact.setBaseUrl("https://models.example/v1");
-        compact.setApiKey("test-key");
-        compact.setModelName("claude-sonnet-4-6");
-        assertEquals("anthropic-compact", configuration.compactContextModelConfig(compact, chat).getProvider());
-        chat.setProvider("default");
-        assertEquals("default", configuration.chatModelConfig(chat).getProvider());
-    }
-
-    @Test
-    void applicationCompactionSelectsSynchronousProvidersForChatAliases() {
-        AgentChatProperties chat = new AgentChatProperties();
-        chat.setProvider("default-streaming");
-        assertEquals("default-compact", configuration.compactContextModelConfig(
-                new CompactContextModelProperties(), chat).getProvider());
-        chat.setProvider("net-streaming");
-        assertEquals("net-chat", configuration.compactContextModelConfig(
-                new CompactContextModelProperties(), chat).getProvider());
-        chat.setProvider("anthropic-streaming");
-        assertEquals("anthropic-compact", configuration.compactContextModelConfig(
-                new CompactContextModelProperties(), chat).getProvider());
-    }
-
-    @Test
     void explicitCompactModelRemainsIndependent() {
         AgentChatProperties chat = new AgentChatProperties();
         chat.setModelName("main-model");
         CompactContextModelProperties properties = new CompactContextModelProperties();
+        properties.setProtocol(ModelProtocol.ANTHROPIC);
         properties.setBaseUrl("https://compact.example/v1");
         properties.setApiKey("compact-secret");
         properties.setModelName("compact-model");
@@ -161,7 +131,8 @@ class ModelConfigurationTest {
 
         ModelConfig compact = configuration.compactContextModelConfig(properties, chat);
 
-        assertEquals("default-compact", compact.getProvider());
+        // 专用压缩配置哪怕只多了协议也必须自报，不从对话模型借：一份配置里的线路只由它自己说
+        assertEquals(ModelProtocol.ANTHROPIC, compact.getProtocol());
         assertEquals("https://compact.example/v1", compact.getBaseUrl());
         assertEquals("compact-secret", compact.getApiKey());
         assertEquals("compact-model", compact.getModelName());

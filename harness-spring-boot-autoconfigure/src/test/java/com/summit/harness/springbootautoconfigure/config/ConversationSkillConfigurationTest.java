@@ -13,6 +13,7 @@ import com.summit.core.conversation.message.Message;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.ModelProvider;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResolver;
@@ -35,23 +36,28 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConversationSkillConfigurationTest {
     @Test
     void compactionResolvesTheTypedRequestRevisionProvider() {
-        try (AnnotationConfigApplicationContext context = context(false)) {
+        List<ModelConfig> selected = new ArrayList<>();
+        ModelProvider<ChatModel> recorder = new ModelProvider<>() {
+            @Override
+            public ModelProtocol protocol() {
+                return ModelProtocol.OPENAI;
+            }
+
+            @Override
+            public ChatModel create(ModelConfig config) {
+                selected.add(config);
+                return request -> null;
+            }
+        };
+        try (AnnotationConfigApplicationContext context = context(false, List.of(recorder))) {
             context.register(RequestRevisionConfiguration.class);
             context.refresh();
-            List<ModelConfig> selected = new ArrayList<>();
-            ModelProviderRegistry<ChatModel> providers = context.getBean(ModelProviderRegistry.class);
-            providers.register(new ModelProvider<>() {
-                public String name() { return "default"; }
-                public ChatModel create(ModelConfig config) {
-                    selected.add(config);
-                    return request -> null;
-                }
-            });
             context.getBean(RequestCompactModelResolver.class).resolve(AgentRequest.builder()
                     .modelConfigSpec(new SensitiveDataSpec(31L, 2)).build());
             assertEquals("https://request.example/v1", selected.getFirst().getBaseUrl());
             assertEquals("request-key", selected.getFirst().getApiKey());
-            assertEquals("default", selected.getFirst().getProvider());
+            // 压缩调用跟它服务的请求同一种线路：复用连接不等于重建协议
+            assertEquals(ModelProtocol.OPENAI, selected.getFirst().getProtocol());
         }
     }
 
@@ -63,7 +69,7 @@ class ConversationSkillConfigurationTest {
                 assertEquals(31L, id.longValue());
                 assertEquals(2, version);
                 return ModelConfig.builder().baseUrl("https://request.example/v1").apiKey("request-key")
-                        .modelName("request-model").provider("default-streaming").reuseModelForCompaction(true).build();
+                        .modelName("request-model").protocol(ModelProtocol.OPENAI).reuseModelForCompaction(true).build();
             };
         }
 
@@ -75,7 +81,7 @@ class ConversationSkillConfigurationTest {
 
     @Test
     void customResolverReplacesDefault() {
-        try (AnnotationConfigApplicationContext context = context(false)) {
+        try (AnnotationConfigApplicationContext context = context(false, List.of())) {
             SkillResolver custom = path -> new SkillResume("custom", "custom format", path.toString());
             context.registerBean("customResolver", SkillResolver.class, () -> custom);
             context.refresh();
@@ -86,7 +92,7 @@ class ConversationSkillConfigurationTest {
 
     @Test
     void missingCommonMarkDoesNotBreakStartupWithoutSkillRequests() {
-        try (AnnotationConfigApplicationContext context = context(true)) {
+        try (AnnotationConfigApplicationContext context = context(true, List.of())) {
             context.refresh();
             assertTrue(context.getBeansOfType(SkillResolver.class).isEmpty());
             assertNotNull(context.getBean(ConversationManager.class));
@@ -97,7 +103,7 @@ class ConversationSkillConfigurationTest {
 
     @Test
     void customLoaderDoesNotRequireCommonMark() {
-        try (AnnotationConfigApplicationContext context = context(true)) {
+        try (AnnotationConfigApplicationContext context = context(true, List.of())) {
             SkillLoader custom = new SkillLoader() {
                 public SkillResolver provideSkillResolver() { return null; }
                 public List<SkillResume> load(SkillConfig config) {
@@ -111,7 +117,7 @@ class ConversationSkillConfigurationTest {
         }
     }
 
-    private AnnotationConfigApplicationContext context(boolean hideCommonMark) {
+    private AnnotationConfigApplicationContext context(boolean hideCommonMark, List<ModelProvider<ChatModel>> providers) {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         if (hideCommonMark) context.setClassLoader(new ClassLoader(getClass().getClassLoader()) {
             @Override
@@ -132,7 +138,7 @@ class ConversationSkillConfigurationTest {
         // 压缩语义是独立的一档配置：装配 ConversationConfig 就得同时给它，不能拿对话配置顶。
         context.registerBean("compactContextModelConfig", ModelConfig.class,
                 () -> ModelConfig.builder().maxTokens(32768).reasoningEffort("off").build());
-        context.registerBean(ModelProviderRegistry.class, ModelProviderRegistry::new);
+        context.registerBean(ModelProviderRegistry.class, () -> new ModelProviderRegistry<>(providers));
         context.registerBean(ExecutionRepository.class, () -> new InMemoryActiveExecutionRegistry());
         context.register(ConversationConfig.class);
         return context;

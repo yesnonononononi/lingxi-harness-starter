@@ -2,15 +2,12 @@ package com.summit.harness.springbootautoconfigure.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conf.ModelConfig;
-import com.summit.core.conversation.api.ChatRequestEntity;
-import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.model.DefaultModelProviderNames;
-import com.summit.core.model.ModalityOptions;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProviderRegistry;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.model.SpeechCommand;
 import com.summit.core.model.audio.AudioGenerationOptions;
 import com.summit.core.model.audio.AudioModel;
+import com.summit.runtime.model.SpeechInvoker;
 import com.sun.net.httpserver.HttpServer;
 import openAi.audio.DefaultAudioModel;
 import org.junit.jupiter.api.Test;
@@ -18,7 +15,6 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,8 +47,8 @@ class AudioModelRegistrationTest {
             context.register(ModelProviderConfig.class, ModelConfiguration.class);
             context.refresh();
             var config = ModelConfig.builder()
-                    .provider(DefaultModelProviderNames.DEFAULT_AUDIO)
-                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
+                    .protocol(ModelProtocol.OPENAI)
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/audio/speech")
                     .apiKey("openAi.audio-key")
                     .modelName("openAi.tts-model")
                     .build();
@@ -60,15 +56,9 @@ class AudioModelRegistrationTest {
             assertInstanceOf(DefaultAudioModel.class, registry.create(config));
             assertFalse(context.containsBean("audioModelConfig"), "audio must not be configured through yaml");
 
-            var selection = context.getBean(RequestModelInvokerFactory.class).select(config);
-            assertFalse(selection.streaming());
-            var response = selection.invoker().invoke(() -> ModelChatCommand.builder()
-                    .responseId("openAi.audio-response")
-                    .chatRequest(ChatRequestEntity.builder().messages(List.of(UserMessageEntity.from("read me aloud")))
-                            .modalityOptions(ModalityOptions.builder()
-                                    .audio(AudioGenerationOptions.builder().voice("coral").build()).build())
-                            .build())
-                    .build());
+            var voice = AudioGenerationOptions.builder().voice("coral").build();
+            var response = new SpeechInvoker((AudioModel) registry.create(config)).invoke(() -> SpeechCommand.builder()
+                    .responseId("openAi.audio-response").text("read me aloud").audioOptions(voice).build());
 
             var body = new ObjectMapper().readTree(request.get());
             assertEquals("Bearer openAi.audio-key", authorization.get());
