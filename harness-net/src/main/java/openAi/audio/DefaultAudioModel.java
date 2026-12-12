@@ -28,7 +28,6 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -61,7 +60,7 @@ public class DefaultAudioModel implements AudioModel {
         try {
             request = OpenAiRequests.post(modelConfig,
                             OpenAiEndpoints.resolve(modelConfig, "audio", "speech", LABEL),
-                            "application/json", DEFAULT_TIMEOUT, customHeaders())
+                            "application/json", DEFAULT_TIMEOUT, null)
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
         } catch (JsonProcessingException error) {
             throw new NonRetriableModelException("Cannot serialize audio speech request", error);
@@ -97,7 +96,7 @@ public class DefaultAudioModel implements AudioModel {
                 .build();
         HttpRequest request = OpenAiRequests.post(modelConfig,
                         OpenAiEndpoints.resolve(modelConfig, "audio", "transcriptions", LABEL),
-                        body.contentType(), DEFAULT_TIMEOUT, customHeaders())
+                        body.contentType(), DEFAULT_TIMEOUT, null)
                 .POST(body.publisher()).build();
 
         TranscriptionResponse response = readTranscription(send("transcriptions", request));
@@ -190,9 +189,5 @@ public class DefaultAudioModel implements AudioModel {
             case "audio/flac", "audio/x-flac" -> ".flac";
             default -> throw new NonRetriableModelException("Unsupported audio content type: " + mimeType, null);
         };
-    }
-
-    private Map<String, String> customHeaders() {
-        return null;
     }
 }
