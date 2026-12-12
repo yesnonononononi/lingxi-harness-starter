@@ -6,7 +6,6 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ResponseMetrics;
-import com.summit.core.conversation.message.ContentType;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.model.ModelChatCommand;
 import com.summit.core.model.ModelInvocationUsage;
@@ -37,7 +36,7 @@ class AudioModelInvocationTest {
         });
         DefaultRequestModelInvokerFactory factory = new DefaultRequestModelInvokerFactory("default", ModelConfig.builder().build(),
                 new ModelProviderRegistry<>(), new ModelProviderRegistry<>(),
-                new ModelChannels(List.of(new ModelChannel<>(ContentType.AUDIO, audio, DefaultAudioModelInvoker::new)),
+                new ModelChannels(List.of(new ModelChannel<>(audio, DefaultAudioModelInvoker::new)),
                         Map.of("default-audio-model", ModelConfig.builder().baseUrl("https://audio.example/v1").build())));
 
         RequestModelInvokerFactory.Selection selection = factory.select("default-audio-model");

@@ -239,14 +239,14 @@ public class ModelProviderConfig {
     @ConditionalOnMissingBean(name = "imageModelChannel")
     public ModelChannel<ImageModel> imageModelChannel(
             @Qualifier("imageModelProviderRegistry") ModelProviderRegistry<ImageModel> providers) {
-        return new ModelChannel<>(ContentType.IMAGE, providers, DefaultImageModelInvoker::new);
+        return new ModelChannel<>(providers, DefaultImageModelInvoker::new);
     }
 
     @Bean(name = "audioModelChannel")
     @ConditionalOnMissingBean(name = "audioModelChannel")
     public ModelChannel<AudioModel> audioModelChannel(
             @Qualifier("audioModelProviderRegistry") ModelProviderRegistry<AudioModel> providers) {
-        return new ModelChannel<>(ContentType.AUDIO, providers, DefaultAudioModelInvoker::new);
+        return new ModelChannel<>(providers, DefaultAudioModelInvoker::new);
     }
     @Bean
     @ConditionalOnMissingBean(name = "chatModelProviderRegistry")

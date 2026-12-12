@@ -217,10 +217,10 @@ knew only images stores them under a plain `images` key, which `AiMessageEntity`
   have somewhere to live, and validation now reads the same declaration the model was shown.
 
 - Media modalities are registered as data. `ModelChannels(media, modalityConfigs)` and
-  `ModelChannel<T>(contentType, providers, invokerFactory)` let `DefaultRequestModelInvokerFactory`
-  look up the channel that serves a provider name instead of branching per modality, and `ChatAgent`
-  resolves an image or audio configuration from `modalityConfigs`; a name registered in two channels
-  is rejected rather than resolved by order. A new modality is one value object plus one channel.
+  `ModelChannel<T>(providers, invokerFactory)` let `DefaultRequestModelInvokerFactory` look up the
+  channel that serves a provider name instead of branching per modality, and `ChatAgent` resolves an
+  image or audio configuration from `modalityConfigs`; a name registered in two channels is rejected
+  rather than resolved by order. A new modality is one value object plus one channel.
   The factory gained a five-argument constructor; the three- and four-argument ones still compile and
   mean "no media channels".
 
