@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.summit.core.agent.GeneratedAttachments;
 import com.summit.core.agent.Image;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.api.ToolCallRequest;
@@ -103,8 +104,9 @@ public class MessageSerializer {
         ObjectNode objectNode = JSON.createObjectNode();
         objectNode.put("role", "assistant");
         String text = aiMessageEntity.getText();
-        if ((text == null || text.isBlank()) && aiMessageEntity.getImages() != null && !aiMessageEntity.getImages().isEmpty()) {
-            text = "[Assistant generated " + aiMessageEntity.getImages().size() + " image(s)]";
+        if (text == null || text.isBlank()) {
+            GeneratedAttachments attachments = aiMessageEntity.getAttachments();
+            if (!attachments.isEmpty()) text = "[Assistant generated " + attachments.summary() + "]";
         }
         objectNode.put("content", text);
         if (isSendThinking && aiMessageEntity.getThinking() != null) objectNode.put("reasoning_content", aiMessageEntity.getThinking());
