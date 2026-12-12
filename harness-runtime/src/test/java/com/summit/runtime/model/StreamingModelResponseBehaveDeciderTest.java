@@ -478,7 +478,7 @@ class StreamingModelResponseBehaveDeciderTest {
 
     @Test
     void streamingActivityKeepsStreamAlivePastActiveWindow() throws Exception {
-        assertEquals(Duration.ofSeconds(180), StreamingModelResponseBehaveDecider.DEFAULT_ACTIVE_WINDOW);
+        assertEquals(Duration.ofSeconds(120), StreamingModelResponseBehaveDecider.DEFAULT_ACTIVE_WINDOW);
         CompletableFuture<ChatResponseEntity> future = new CompletableFuture<>();
         StreamingModelResponseBehaveDecider handler = new StreamingModelResponseBehaveDecider(
                 new RuntimeEventPublisher(List.of()),
