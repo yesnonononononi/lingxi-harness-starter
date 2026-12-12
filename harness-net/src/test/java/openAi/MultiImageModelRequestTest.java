@@ -117,7 +117,7 @@ class MultiImageModelRequestTest {
             server.start();
         }
 
-        private String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"; }
+        private String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/chat/completions"; }
         @Override
         public void close() { server.stop(0); }
     }

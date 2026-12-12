@@ -12,6 +12,7 @@ import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.streaming.StreamingChatModel;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import lombok.RequiredArgsConstructor;
+import transport.ModelEndpoints;
 
 import java.io.IOException;
 import java.net.URI;
@@ -19,7 +20,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 
 @RequiredArgsConstructor
@@ -81,7 +81,7 @@ public class AnthropicChatModel implements ChatModel, StreamingChatModel {
         AnthropicModelRequest body = AnthropicModelRequest.from(request, modelConfig, JSON);
         body.setStream(stream);
         HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(resolveEndpoint(modelConfig.getBaseUrl()))
+                .uri(ModelEndpoints.resolve(modelConfig, "Anthropic"))
                 .header("Authorization", "Bearer " + modelConfig.getApiKey())
                 .header("anthropic-version", "2023-06-01")
                 .header("Content-Type", "application/json");
@@ -104,16 +104,6 @@ public class AnthropicChatModel implements ChatModel, StreamingChatModel {
         String endpoint = host == null ? uri.getRawPath()
                 : uri.getScheme() + "://" + host + (uri.getPort() < 0 ? "" : ":" + uri.getPort()) + uri.getRawPath();
         return "model=" + modelName + ", endpoint=" + endpoint;
-    }
-
-    private static URI resolveEndpoint(String baseUrl) {
-        URI base = URI.create(Objects.requireNonNullElse(baseUrl, "https://api.anthropic.com/v1"));
-        String path = base.getRawPath().replaceFirst("/+$", "");
-        if (!path.endsWith("/messages")) {
-            path += path.endsWith("/v1") ? "/messages" : "/v1/messages";
-        }
-        String query = base.getRawQuery();
-        return base.resolve(query == null ? path : path + "?" + query);
     }
 
     /**

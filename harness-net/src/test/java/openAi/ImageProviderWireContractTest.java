@@ -31,12 +31,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Uses the image model against a local server, including multipart uploads and retries. */
 class ImageProviderWireContractTest {
+    /** Complete endpoints: the model configuration names the address it is requested at. */
+    private static final String GENERATIONS = "/v1/images/generations";
+    private static final String EDITS = "/v1/images/edits";
+
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
     void perCallSpecificationsInheritDefaultsAndReuseOneTransportWithoutMutatingConfiguration() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            var config = config(endpoint).imageOptions(new ModelConfig.ImageOptions("high", "1024x1024",
+            var config = config(endpoint, GENERATIONS).imageOptions(new ModelConfig.ImageOptions("high", "1024x1024",
                     Map.of("X-Route", "images"), 2)).build();
             var model = endpoint.create(config);
             assertEquals(2, model.generate("default").getMeta().getImages().size());
@@ -62,7 +66,7 @@ class ImageProviderWireContractTest {
     @Test
     void concurrentOverridesAreIsolatedAndLeaveTheDefaultModelIntact() throws Exception {
         try (Endpoint endpoint = new Endpoint(); var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-            var model = endpoint.create(config(endpoint)
+            var model = endpoint.create(config(endpoint, GENERATIONS)
                     .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", null)).build());
             CountDownLatch start = new CountDownLatch(1);
             var futures = new ArrayList<Future<?>>();
@@ -100,7 +104,7 @@ class ImageProviderWireContractTest {
     @Test
     void singleAndBatchGenerationCarryOptionsAndParseImagesAndUsage() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            var model = endpoint.create(config(endpoint)
+            var model = endpoint.create(config(endpoint, GENERATIONS)
                     .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", Map.of("X-Route", "images"))).build());
             var single = model.generate("draw a tree");
             Request first = endpoint.take();
@@ -133,7 +137,7 @@ class ImageProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void absentOrBlankImageOptionsUseSdkDefaults(boolean blankOptions) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            var builder = config(endpoint);
+            var builder = config(endpoint, GENERATIONS);
             if (blankOptions) builder.imageOptions(new ModelConfig.ImageOptions(" ", "", null));
             endpoint.create(builder.build()).generate("draw");
             Request request = endpoint.take();
@@ -148,7 +152,7 @@ class ImageProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void editsUploadImageAndOptionalMaskAsMultipart(boolean masked) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            var model = endpoint.create(config(endpoint)
+            var model = endpoint.create(config(endpoint, EDITS)
                     .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", Map.of("X-Route", "edits"))).build());
             Image image = Image.from(Base64.getEncoder().encodeToString("original-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)), "image/jpeg");
             Image mask = Image.from(Base64.getEncoder().encodeToString("mask-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)));
@@ -175,7 +179,7 @@ class ImageProviderWireContractTest {
     @Test
     void editsSendOrderedReferencesAndMaskInOneMultipartRequest() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ImageModel model = endpoint.create(config(endpoint).build());
+            ImageModel model = endpoint.create(config(endpoint, EDITS).build());
             Image first = Image.from("Zmlyc3Q=", "image/png");
             Image second = Image.from("c2Vjb25k", "image/jpeg");
             Image mask = Image.from("bWFzaw==", "image/png");
@@ -201,7 +205,7 @@ class ImageProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void editOverridesReachMultipartWithoutMutatingDefaultsOrRebuildingTransport(boolean masked) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig configuration = config(endpoint).imageOptions(new ModelConfig.ImageOptions(
+            ModelConfig configuration = config(endpoint, EDITS).imageOptions(new ModelConfig.ImageOptions(
                     "high", "1024x1024", Map.of("X-Route", "edits"), 2)).build();
             ImageModel model = endpoint.create(configuration);
             Image image = Image.from(Base64.getEncoder().encodeToString("original-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)), "image/jpeg");
@@ -240,7 +244,7 @@ class ImageProviderWireContractTest {
     void modelSendsOneHttpAttemptRegardlessOfConfiguredRetries(int retries) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
             endpoint.failures.set(1);
-            var model = endpoint.create(config(endpoint).maxRetries(retries).build());
+            var model = endpoint.create(config(endpoint, GENERATIONS).maxRetries(retries).build());
             var options = new ImageGenerationOptions("1536x1024", null, null);
             assertThrows(com.summit.core.exception.RetriableModelException.class, () -> model.generate("draw", options));
             assertEquals(1, endpoint.requests.size());
@@ -251,16 +255,18 @@ class ImageProviderWireContractTest {
     @Test
     void outputOverridesReachGenerationAndBothEditRequestsWithoutLeaking() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ImageModel model = endpoint.create(config(endpoint).build());
+            ImageModel model = endpoint.create(config(endpoint, GENERATIONS).build());
             ImageGenerationOptions options = new ImageGenerationOptions(null, null, 1, "transparent", "png");
             model.generate("draw", options);
             JsonNode body = mapper.readTree(endpoint.take().body());
             assertEquals("transparent", body.path("background").asText());
             assertEquals("png", body.path("output_format").asText());
             Image image = Image.from("aW1hZ2U=");
+            // One configuration carries one endpoint, so the edit requests come from a model configured for them.
+            ImageModel editor = endpoint.create(config(endpoint, EDITS).build());
             for (boolean masked : new boolean[]{false, true}) {
-                if (masked) model.edit(image, image, "edit", options);
-                else model.edit(image, "edit", options);
+                if (masked) editor.edit(image, image, "edit", options);
+                else editor.edit(image, "edit", options);
                 Request request = endpoint.take();
                 assertEquals("/v1/images/edits", request.path());
                 assertTrue(request.body().contains("name=\"background\"\r\n\r\ntransparent"), request.body());
@@ -274,8 +280,8 @@ class ImageProviderWireContractTest {
         }
     }
 
-    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint) {
-        return ModelConfig.builder().baseUrl(endpoint.baseUrl()).apiKey("test-key").modelName("openAi.image-test")
+    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint, String path) {
+        return ModelConfig.builder().baseUrl(endpoint.endpoint(path)).apiKey("test-key").modelName("openAi.image-test")
                 .timeout(Duration.ofSeconds(5)).maxRetries(0);
     }
 
@@ -325,7 +331,7 @@ class ImageProviderWireContractTest {
             server.start();
         }
 
-        String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/"; }
+        String endpoint(String path) { return "http://127.0.0.1:" + server.getAddress().getPort() + path; }
         Request take() throws InterruptedException {
             Request request = requests.poll(5, TimeUnit.SECONDS);
             assertNotNull(request);

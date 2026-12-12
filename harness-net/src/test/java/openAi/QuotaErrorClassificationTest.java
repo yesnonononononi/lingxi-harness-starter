@@ -46,6 +46,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class QuotaErrorClassificationTest {
 
+    /** Complete endpoints: a configuration names the URL it is requested at. */
+    private static final String CHAT = "/v1/chat/completions";
+    private static final String MESSAGES = "/v1/messages";
+
     private final ObjectMapper json = new ObjectMapper();
     private final AtomicReference<String> body = new AtomicReference<>("");
     private final AtomicInteger status = new AtomicInteger(429);
@@ -54,6 +58,8 @@ class QuotaErrorClassificationTest {
     private HttpServer server;
     private HttpClient client;
     private String baseUrl;
+    /** Appended verbatim to the endpoint, so a query string reaches the request as configured. */
+    private String query = "";
 
     @BeforeEach
     void startServer() throws IOException {
@@ -61,7 +67,8 @@ class QuotaErrorClassificationTest {
         server.createContext("/", this::handle);
         server.start();
         client = HttpClient.newHttpClient();
-        baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+        query = "";
     }
 
     @AfterEach
@@ -143,7 +150,7 @@ class QuotaErrorClassificationTest {
         assertTrue(failure.getMessage().contains("invalid_request_error"), failure.getMessage());
         assertTrue(failure.getMessage().contains("adaptive is not supported"), failure.getMessage());
         assertTrue(failure.getMessage().contains("model=claude-sonnet-4-6"), failure.getMessage());
-        assertTrue(failure.getMessage().contains("endpoint=" + baseUrl + "/messages"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("endpoint=" + baseUrl + MESSAGES), failure.getMessage());
     }
 
     @Test
@@ -180,7 +187,7 @@ class QuotaErrorClassificationTest {
         NonRetriableModelException failure = assertThrows(NonRetriableModelException.class, this::anthropicCall);
 
         assertEquals("Anthropic request failed with HTTP 400 [model=claude-sonnet-4-6, endpoint="
-                + baseUrl + "/messages]", failure.getMessage());
+                + baseUrl + MESSAGES + "]", failure.getMessage());
     }
 
     /**
@@ -197,14 +204,14 @@ class QuotaErrorClassificationTest {
         NonRetriableModelException failure = assertThrows(NonRetriableModelException.class, this::anthropicCall);
 
         assertEquals("Anthropic request failed with HTTP 403 [model=claude-sonnet-4-6, endpoint="
-                        + baseUrl + "/messages]: permission_error: The provider refused this request. "
+                        + baseUrl + MESSAGES + "]: permission_error: The provider refused this request. "
                         + "The refused request wasn't charged.", failure.getMessage());
     }
 
     /** The endpoint travels in the message, never the query: a relay may put its credential there. */
     @Test
     void anthropicNeverEchoesTheQueryString() {
-        baseUrl = baseUrl + "?api_key=secret";
+        query = "?api_key=secret";
         status.set(403);
         body.set("{\"type\":\"error\",\"error\":{\"type\":\"permission_error\",\"message\":\"refused\"}}");
 
@@ -250,8 +257,11 @@ class QuotaErrorClassificationTest {
         return ChatRequestEntity.builder().messages(List.of(UserMessageEntity.from("question"))).build();
     }
 
+    private String endpoint(String path) { return baseUrl + path + query; }
+
     private ModelConfig config(String modelName) {
-        return ModelConfig.builder().provider("test").baseUrl(baseUrl).apiKey("test-key")
+        String path = modelName.startsWith("claude") ? MESSAGES : CHAT;
+        return ModelConfig.builder().provider("test").baseUrl(endpoint(path)).apiKey("test-key")
                 .modelName(modelName).timeout(Duration.ofSeconds(10)).maxTokens(4096).build();
     }
 

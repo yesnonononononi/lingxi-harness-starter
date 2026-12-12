@@ -348,7 +348,8 @@ class PrunedContextWireAcceptanceTest {
     private static JsonNode wire(Endpoint endpoint, List<Message> messages, boolean anthropic)
             throws Exception {
         ModelConfig config = ModelConfig.builder()
-                .baseUrl(endpoint.baseUrl()).apiKey("test-key")
+                .baseUrl(endpoint.endpoint(anthropic ? "/v1/messages" : "/v1/chat/completions"))
+                .apiKey("test-key")
                 .modelName(anthropic ? "claude-sonnet-4-6" : "gpt-test")
                 .timeout(Duration.ofSeconds(10)).maxTokens(4096)
                 .sendThinking(true).returnThinking(true).build();
@@ -399,8 +400,8 @@ class PrunedContextWireAcceptanceTest {
             server.start();
         }
 
-        private String baseUrl() {
-            return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/";
+        private String endpoint(String path) {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + path;
         }
 
         @Override

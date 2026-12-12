@@ -27,13 +27,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Runs the audio model against a local server: binary speech output, multipart uploads, usage shapes. */
 class AudioProviderWireContractTest {
+    /** Complete endpoints: the model configuration names the address it is requested at. */
+    private static final String SPEECH = "/v1/audio/speech";
+    private static final String TRANSCRIPTIONS = "/v1/audio/transcriptions";
+
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
     void speechPassesPerCallSpecificationsAndReturnsTheBytesAsOneAttachment() throws Exception {
         byte[] speech = "wav-bytes".getBytes(StandardCharsets.US_ASCII);
         try (Endpoint endpoint = new Endpoint(200, "audio/wav", speech)) {
-            DefaultAudioModel model = endpoint.create(config(endpoint).build());
+            DefaultAudioModel model = endpoint.create(config(endpoint, SPEECH).build());
 
             ChatResponseEntity response = model.speech("你好", AudioGenerationOptions.builder()
                     .voice("ash").responseFormat("wav").speed(1.25).instructions("warm").build());
@@ -60,7 +64,7 @@ class AudioProviderWireContractTest {
     @Test
     void absentSpecificationsAreOmittedAndTheDefaultContainerIsMp3() throws Exception {
         try (Endpoint endpoint = new Endpoint(200, "audio/mpeg", "mp3-bytes".getBytes(StandardCharsets.US_ASCII))) {
-            DefaultAudioModel model = endpoint.create(config(endpoint).build());
+            DefaultAudioModel model = endpoint.create(config(endpoint, SPEECH).build());
 
             Audio produced = model.speech("plain", null).getMeta().getAudios().getFirst();
 
@@ -75,14 +79,14 @@ class AudioProviderWireContractTest {
     void speechFailuresFollowTheSharedRetryContract() throws Exception {
         try (Endpoint throttled = new Endpoint(429, "application/json",
                 "{\"error\":{\"message\":\"slow down\"}}".getBytes(StandardCharsets.UTF_8))) {
-            DefaultAudioModel model = throttled.create(config(throttled).build());
+            DefaultAudioModel model = throttled.create(config(throttled, SPEECH).build());
             RetriableModelException retriable = assertThrows(RetriableModelException.class, () -> model.speech("hi", null));
             assertTrue(retriable.getMessage().contains("429"));
             assertTrue(retriable.getMessage().contains("slow down"));
         }
         try (Endpoint rejected = new Endpoint(400, "application/json",
                 "{\"error\":{\"message\":\"bad voice\"}}".getBytes(StandardCharsets.UTF_8))) {
-            DefaultAudioModel model = rejected.create(config(rejected).build());
+            DefaultAudioModel model = rejected.create(config(rejected, SPEECH).build());
             NonRetriableModelException fatal = assertThrows(NonRetriableModelException.class, () -> model.speech("hi", null));
             assertTrue(fatal.getMessage().contains("bad voice"));
         }
@@ -93,7 +97,7 @@ class AudioProviderWireContractTest {
         try (Endpoint endpoint = new Endpoint(200, "application/json",
                 "{\"text\":\"hello there\",\"usage\":{\"type\":\"tokens\",\"input_tokens\":5,\"output_tokens\":7,\"total_tokens\":12}}"
                         .getBytes(StandardCharsets.UTF_8))) {
-            DefaultAudioModel model = endpoint.create(config(endpoint).build());
+            DefaultAudioModel model = endpoint.create(config(endpoint, TRANSCRIPTIONS).build());
 
             Transcription result = model.transcribe(Audio.from("YXVkaW8=", "audio/mpeg"),
                     TranscriptionOptions.builder().language("zh").responseFormat("json").build());
@@ -116,7 +120,7 @@ class AudioProviderWireContractTest {
     void transcriptionKeepsTheBilledSecondsWhisperReports() throws Exception {
         try (Endpoint endpoint = new Endpoint(200, "application/json",
                 "{\"text\":\"hi\",\"usage\":{\"type\":\"duration\",\"seconds\":12.5}}".getBytes(StandardCharsets.UTF_8))) {
-            DefaultAudioModel model = endpoint.create(config(endpoint).build());
+            DefaultAudioModel model = endpoint.create(config(endpoint, TRANSCRIPTIONS).build());
 
             Transcription result = model.transcribe(Audio.from("YXVkaW8="), null);
 
@@ -130,16 +134,16 @@ class AudioProviderWireContractTest {
     @Test
     void transcriptionRejectsPayloadItCannotUpload() throws Exception {
         try (Endpoint endpoint = new Endpoint(200, "application/json", "{}".getBytes(StandardCharsets.UTF_8))) {
-            DefaultAudioModel model = endpoint.create(config(endpoint).build());
+            DefaultAudioModel model = endpoint.create(config(endpoint, TRANSCRIPTIONS).build());
             assertThrows(NonRetriableModelException.class,
                     () -> model.transcribe(Audio.from(java.net.URI.create("https://audio.example/a.mp3")), null));
             assertThrows(NonRetriableModelException.class, () -> model.speech("  ", null));
         }
     }
 
-    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint) {
+    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint, String path) {
         return ModelConfig.builder()
-                .baseUrl(endpoint.baseUrl())
+                .baseUrl(endpoint.endpoint(path))
                 .apiKey("test-key")
                 .modelName("tts-model")
                 .timeout(java.time.Duration.ofSeconds(10));
@@ -174,8 +178,8 @@ class AudioProviderWireContractTest {
             this.server.start();
         }
 
-        String baseUrl() {
-            return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/";
+        String endpoint(String path) {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + path;
         }
 
         DefaultAudioModel create(ModelConfig config) {

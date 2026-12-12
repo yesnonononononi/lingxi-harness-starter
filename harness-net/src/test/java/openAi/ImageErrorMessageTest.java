@@ -49,7 +49,7 @@ class ImageErrorMessageTest {
         server.createContext("/", this::handle);
         server.start();
         client = HttpClient.newHttpClient();
-        baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/images/generations";
     }
 
     @AfterEach

@@ -18,12 +18,12 @@ import lombok.AccessLevel;
 import lombok.Data;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import transport.ModelEndpoints;
 import java.io.BufferedReader;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -95,7 +95,7 @@ public class ModelChatResolver {
         boolean stream = modelConfig.isStream();
 
         HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(resolveEndpoint(modelConfig.getBaseUrl()))
+                .uri(ModelEndpoints.resolve(modelConfig, "Chat"))
                 .header("Content-Type", "application/json");
         if (modelConfig.getApiKey() != null) builder.header("Authorization", "Bearer " + modelConfig.getApiKey());
 
@@ -311,14 +311,6 @@ public class ModelChatResolver {
         if (candidate == null || candidate.isBlank()) return false;
         String code = candidate.strip().toLowerCase(Locale.ROOT);
         return QUOTA_ERROR_CODES.contains(code) || code.startsWith("billing_");
-    }
-
-    private static URI resolveEndpoint(String baseUrl) {
-        URI base = URI.create(Objects.requireNonNullElse(baseUrl, "https://api.openai.com/v1"));
-        String path = base.getRawPath().replaceFirst("/+$", "");
-        if (!path.endsWith("/chat/completions")) path += "/chat/completions";
-        String query = base.getRawQuery();
-        return base.resolve(query == null ? path : path + "?" + query);
     }
 
     private static void checkInterruption(ExecutionControlSignal signal, StreamingHandler streamingHandler) {

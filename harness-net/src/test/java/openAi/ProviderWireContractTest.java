@@ -39,7 +39,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void openAiReportsTransportIoAsRetryable(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint(true)) {
-            ModelConfig config = config(endpoint, "gpt-test").build();
+            ModelConfig config = config(endpoint, "gpt-test", CHAT).build();
             List<Message> messages = List.of(UserMessageEntity.from("question"));
             Throwable failure = streaming
                     ? assertThrows(ExecutionException.class, () -> call(endpoint, config, true, messages, false)).getCause()
@@ -53,7 +53,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicEffortAndSignedThinkingSurviveTwoModelRounds(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6").reasoningEffort("high").build();
+            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
             ChatResponseEntity first = call(endpoint, config, streaming, List.of(UserMessageEntity.from("question")), true);
             JsonNode firstRequest = endpoint.requests.poll(10, TimeUnit.SECONDS);
             assertNotNull(firstRequest);
@@ -90,7 +90,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void openAiKeepsItsNativeReasoningEffort(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            call(endpoint, config(endpoint, "gpt-test").reasoningEffort("xhigh").build(), streaming,
+            call(endpoint, config(endpoint, "gpt-test", CHAT).reasoningEffort("xhigh").build(), streaming,
                     List.of(UserMessageEntity.from("question")), false);
             JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
             assertNotNull(request);
@@ -100,8 +100,12 @@ class ProviderWireContractTest {
         }
     }
 
-    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint, String model) {
-        return ModelConfig.builder().baseUrl(endpoint.baseUrl()).apiKey("test-key").modelName(model)
+    /** Complete endpoints: a configuration names the URL it is requested at, and this fixture serves both wire shapes. */
+    private static final String CHAT = "/v1/chat/completions";
+    private static final String MESSAGES = "/v1/messages";
+
+    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint, String model, String path) {
+        return ModelConfig.builder().baseUrl(endpoint.endpoint(path)).apiKey("test-key").modelName(model)
                 .timeout(Duration.ofSeconds(10)).maxTokens(4096).sendThinking(true).returnThinking(true);
     }
 
@@ -109,7 +113,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void manualThinkingUsesBudgetBelowTheOutputLimit(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            call(endpoint, config(endpoint, "claude-sonnet-4-5").reasoningEffort("high").build(), streaming,
+            call(endpoint, config(endpoint, "claude-sonnet-4-5", MESSAGES).reasoningEffort("high").build(), streaming,
                     List.of(UserMessageEntity.from("question")), true);
             JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
             assertNotNull(request);
@@ -129,7 +133,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicSendsNoThinkingForAModelNameItCannotClassify(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            call(endpoint, config(endpoint, "deepseek/deepseek-v4.1-flash").reasoningEffort("high").build(),
+            call(endpoint, config(endpoint, "deepseek/deepseek-v4.1-flash", MESSAGES).reasoningEffort("high").build(),
                     streaming, List.of(UserMessageEntity.from("question")), true);
             JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
             assertNotNull(request);
@@ -141,7 +145,7 @@ class ProviderWireContractTest {
     @Test
     void compactProviderUsesNativeAnthropicWithThinkingDisabled() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            endpoint.anthropic(config(endpoint, "claude-sonnet-4-6")
+            endpoint.anthropic(config(endpoint, "claude-sonnet-4-6", MESSAGES)
                     .reasoningEffort("off").build()).chat(ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("summarize"))).build());
             JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
@@ -154,7 +158,7 @@ class ProviderWireContractTest {
     @Test
     void openAiCompactionOmitsUnspecifiedReasoningEffortAndRetainsExplicitValues() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "gpt-test").sendThinking(false).returnThinking(false).build();
+            ModelConfig config = config(endpoint, "gpt-test", CHAT).sendThinking(false).returnThinking(false).build();
             ChatRequestEntity request = ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("summarize"))).build();
             endpoint.openAi(config).chat(request);
@@ -177,7 +181,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicMarksReusablePrefixOnlyWhenPromptCacheEnabled(boolean enabled) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6").anthropicOptions(ModelConfig.AnthropicOptions.builder().promptCache(enabled).build()).build();
+            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).anthropicOptions(ModelConfig.AnthropicOptions.builder().promptCache(enabled).build()).build();
             ToolDefinition<?> lookup = ToolDefinition.builder()
                     .id("lookup").name("lookup").description("Lookup something")
                     .maxOutput(100).timeout(5L)
@@ -207,7 +211,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicSendsAutomaticCacheControlOnlyWhenConversationCachingEnabled(boolean enabled) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6")
+            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES)
                     .anthropicOptions(ModelConfig.AnthropicOptions.builder()
                             .promptCacheConversation(enabled).promptCacheTtl("1h").build()).build();
             call(endpoint, config, false, List.of(UserMessageEntity.from("question")), true);
@@ -230,7 +234,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicDropsThinkingBoundToAnotherToolList(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6").reasoningEffort("high").build();
+            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
             ToolDefinition<?> lookup = definition("lookup");
             ChatRequestEntity firstRequest = ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("question"))).tools(List.of(lookup)).build();
@@ -261,7 +265,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicKeepsThinkingWhileTheToolListIsUnchanged(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6").reasoningEffort("high").build();
+            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
             ToolDefinition<?> lookup = definition("lookup");
             ChatResponseEntity first = call(endpoint, config, streaming, ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("question"))).tools(List.of(lookup)).build(), true);
@@ -349,7 +353,7 @@ class ProviderWireContractTest {
             });
             server.start();
         }
-        private String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/"; }
+        private String endpoint(String path) { return "http://127.0.0.1:" + server.getAddress().getPort() + path; }
         public void close() { server.stop(0); client.close(); }
 
         private static String anthropicResponse() {

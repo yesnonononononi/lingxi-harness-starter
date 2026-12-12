@@ -17,8 +17,8 @@ import com.summit.core.model.audio.TranscriptionOptions;
 import lombok.RequiredArgsConstructor;
 import openAi.transport.MultipartBody;
 import openAi.transport.ModelHttpErrors;
-import openAi.transport.OpenAiEndpoints;
 import openAi.transport.OpenAiRequests;
+import transport.ModelEndpoints;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
@@ -59,7 +59,7 @@ public class DefaultAudioModel implements AudioModel {
         HttpRequest request;
         try {
             request = OpenAiRequests.post(modelConfig,
-                            OpenAiEndpoints.resolve(modelConfig, "audio", "speech", LABEL),
+                            ModelEndpoints.resolve(modelConfig, LABEL),
                             "application/json", DEFAULT_TIMEOUT, null)
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
         } catch (JsonProcessingException error) {
@@ -95,7 +95,7 @@ public class DefaultAudioModel implements AudioModel {
                 .text("response_format", effective.responseFormat())
                 .build();
         HttpRequest request = OpenAiRequests.post(modelConfig,
-                        OpenAiEndpoints.resolve(modelConfig, "audio", "transcriptions", LABEL),
+                        ModelEndpoints.resolve(modelConfig, LABEL),
                         body.contentType(), DEFAULT_TIMEOUT, null)
                 .POST(body.publisher()).build();
 
