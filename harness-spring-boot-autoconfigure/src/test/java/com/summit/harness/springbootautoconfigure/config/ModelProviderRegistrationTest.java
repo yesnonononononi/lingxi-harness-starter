@@ -6,6 +6,7 @@ import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.ModelProvider;
 import com.summit.core.model.DefaultModelProviderNames;
+import com.summit.core.model.ModalityOptions;
 import com.summit.core.model.image.ImageModel;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.model.ModelChatCommand;
@@ -102,7 +103,7 @@ class ModelProviderRegistrationTest {
             var selection = context.getBean(RequestModelInvokerFactory.class).select(DefaultModelProviderNames.DEFAULT_IMAGE);
             var overridden = selection.invoker().invoke(() -> ModelChatCommand.builder().responseId("openAi.image-response")
                     .chatRequest(ChatRequestEntity.builder().messages(List.of(UserMessageEntity.from("wide tree")))
-                            .imageGenerationOptions(new ImageGenerationOptions("1536x1024", null, 1)).build()).build());
+                            .modalityOptions(ModalityOptions.builder().image(new ImageGenerationOptions("1536x1024", null, 1)).build()).build()).build());
             body = new ObjectMapper().readTree(request.get());
             assertEquals("openAi.image-response", overridden.getResponseId());
             assertEquals("Bearer openAi.image-key", authorization.get());

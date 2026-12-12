@@ -18,6 +18,7 @@ import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.runtime.agent.ChatAgent;
 import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
+import com.summit.runtime.model.ModelChannels;
 import com.summit.runtime.workspace.DefaultWorkspaceResolver;
 import com.summit.runtime.workspace.LocalWorkspaceProvider;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,7 +44,8 @@ class AgentSensitiveDataConfigurationTest {
                     () -> ModelConfig.builder().provider("application").build());
             ModelConfig imageDefaults = ModelConfig.builder().provider("image-provider").apiKey("image-key")
                     .imageOptions(ModelConfig.ImageOptions.builder().size("1024x1024").count(2).build()).build();
-            context.registerBean("imageModelConfig", ModelConfig.class, () -> imageDefaults);
+            context.registerBean(ModelChannels.class,
+                    () -> new ModelChannels(List.of(), Map.of("image-provider", imageDefaults)));
             context.registerBean(RequestModelInvokerFactory.class, () -> new RequestModelInvokerFactory() {
                 public Selection select(String provider) { throw new AssertionError("configuration is required"); }
                 public Selection select(ModelConfig config) {

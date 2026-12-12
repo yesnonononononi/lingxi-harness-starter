@@ -38,6 +38,7 @@ import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
 import com.summit.runtime.loop.DefaultExecutionController;
 import com.summit.runtime.loop.LoopInterceptorFactory;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
+import com.summit.runtime.model.ModelChannels;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -162,6 +163,7 @@ class ExecutionRuntimeConfigTest {
                     .executionControl(context.getBean(ExecutionControl.class)).build());
             context.registerBean("chatModelConfig", ModelConfig.class,
                     () -> ModelConfig.builder().baseUrl("unused").apiKey("unused").modelName("unused").build());
+            context.registerBean(ModelChannels.class, ModelChannels::empty);
             context.registerBean(RequestModelInvokerFactory.class, () -> new RequestModelInvokerFactory() {
                 public Selection select(String providerName) { return new Selection(null, null, false); }
                 public Selection select(ModelConfig config) { return new Selection(null, null, false); }
