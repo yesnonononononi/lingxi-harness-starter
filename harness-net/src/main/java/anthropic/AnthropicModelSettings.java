@@ -41,7 +41,7 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
             throw new IllegalArgumentException("Anthropic thinkingBudgetTokens requires enabled thinking");
         }
         String outputEffort = ReasoningEffortPlan.supportsNativeEffort(model) && effort != null && !"off".equals(effort)
-                ? ReasoningEffortPlan.canonical("anthropic", model, effort) : null;
+                ? ReasoningEffortPlan.canonical(config.getProtocol(), effort) : null;
         return new AnthropicModelSettings(type, budget, maxTokens, options != null && options.promptCache(),
                 cacheTtl(options), options != null && options.promptCacheConversation(), outputEffort);
     }

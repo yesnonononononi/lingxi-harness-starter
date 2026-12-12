@@ -1,5 +1,6 @@
 package com.summit.core.conf;
 
+import com.summit.core.model.ModelProtocol;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -23,26 +24,38 @@ class ReasoningEffortPlanTest {
     @Test
     @DisplayName("The OpenAI protocol keeps every level verbatim")
     void openAiKeepsEveryLevel() {
-        assertEquals(ReasoningEffortPlan.LEVELS, ReasoningEffortPlan.distinct("openai", "gpt-5"));
-        assertEquals("xhigh", ReasoningEffortPlan.canonical("openai", "gpt-5", "xhigh"));
-        assertEquals("minimal", ReasoningEffortPlan.canonical("openai", "gpt-5", "minimal"));
-        assertNull(ReasoningEffortPlan.invalidReason("openai", "gpt-5", "max", 1024),
+        assertEquals(ReasoningEffortPlan.LEVELS, ReasoningEffortPlan.distinct(ModelProtocol.OPENAI));
+        assertEquals("xhigh", ReasoningEffortPlan.canonical(ModelProtocol.OPENAI, "xhigh"));
+        assertEquals("minimal", ReasoningEffortPlan.canonical(ModelProtocol.OPENAI, "minimal"));
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "max", 1024),
                 "the server owns the budget on the OpenAI protocol; the framework does not cross-check it");
+    }
+
+    @Test
+    @DisplayName("The protocol alone decides the tier semantics; the model name is never consulted")
+    void protocolAloneDecidesTheTierSemantics() {
+        // A relay serving a Claude model over the OpenAI protocol keeps every level: the name proves nothing.
+        assertEquals(ReasoningEffortPlan.LEVELS, ReasoningEffortPlan.distinct(ModelProtocol.OPENAI));
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "claude-sonnet-4-5", "max", 4096),
+                "a Claude name on the OpenAI protocol must not drag in the Anthropic budget rule");
+        // An Anthropic endpoint holding a renamed model still folds.
+        assertEquals("high", ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, "xhigh"));
+        assertFalse(ReasoningEffortPlan.distinct(ModelProtocol.ANTHROPIC).contains("xhigh"));
+        // An unstated protocol promises nothing, so it takes the level verbatim.
+        assertEquals(ReasoningEffortPlan.LEVELS, ReasoningEffortPlan.distinct(null));
+        assertEquals("xhigh", ReasoningEffortPlan.canonical(null, "xhigh"));
     }
 
     @Test
     @DisplayName("Anthropic folds xhigh into high and minimal into low, and stops listing them")
     void anthropicCollapsesIndistinguishableLevels() {
         for (String model : List.of("claude-3-5-sonnet-20241022", "claude-sonnet-4-5", "claude-sonnet-4-6")) {
-            assertEquals("high", ReasoningEffortPlan.canonical("anthropic", model, "xhigh"), model);
-            assertEquals("low", ReasoningEffortPlan.canonical("anthropic", model, "minimal"), model);
-            List<String> levels = ReasoningEffortPlan.distinct("anthropic", model);
-            assertFalse(levels.contains("xhigh"), "xhigh makes no separate request on " + model);
-            assertFalse(levels.contains("minimal"), "minimal makes no separate request on " + model);
-            assertTrue(levels.contains("max"), "max is a genuinely distinct level: " + model);
+            assertEquals("high", ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, "xhigh"), model);
+            assertEquals("low", ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, "minimal"), model);
         }
+        // xhigh and minimal make exactly the same request as high and low, so neither is listed.
         assertEquals(List.of("off", "low", "medium", "high", "max"),
-                ReasoningEffortPlan.distinct("anthropic", "claude-sonnet-4-6"));
+                ReasoningEffortPlan.distinct(ModelProtocol.ANTHROPIC));
     }
 
     @Test
@@ -82,18 +95,19 @@ class ReasoningEffortPlanTest {
     @DisplayName("Level and output budget are cross-checked: the thinking budget must stay below the cap")
     void effortAndOutputBudgetAreCrossChecked() {
         // Only manual-thinking models are subject to this rule.
-        assertNull(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-5", "max", 32768));
-        assertTrue(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-5", "max", 4096).contains("16384"),
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "max", 32768));
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "max", 4096)
+                        .contains("16384"),
                 "the message must state both the budget and the cap");
-        assertTrue(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-5", "low", 1024) != null,
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "low", 1024) != null,
                 "a budget of 1024 is not below a cap of 1024 and must be rejected, "
                         + "instead of surfacing as an English exception when the model is built");
         // "off" switches thinking off, so it spends no budget.
-        assertNull(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-5", "off", 512));
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "off", 512));
         // An adaptive model carries no budget, so the cap cannot bind.
-        assertNull(ReasoningEffortPlan.invalidReason("anthropic", "claude-sonnet-4-6", "max", 4096));
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-6", "max", 4096));
         // An unknown level names the offending value.
-        assertTrue(ReasoningEffortPlan.invalidReason("openai", "gpt-5", "ultra", 32768).contains("ultra"));
-        assertEquals(List.of("off"), ReasoningEffortPlan.usable("anthropic", "claude-sonnet-4-5", 1024));
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "ultra", 32768).contains("ultra"));
+        assertEquals(List.of("off"), ReasoningEffortPlan.usable(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", 1024));
     }
 }

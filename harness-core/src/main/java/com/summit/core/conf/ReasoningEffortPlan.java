@@ -1,5 +1,7 @@
 package com.summit.core.conf;
 
+import com.summit.core.model.ModelProtocol;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -13,9 +15,11 @@ import java.util.regex.Pattern;
  * <p>The level vocabulary is shared, but the wire semantics are not: Anthropic folds {@code xhigh}
  * into {@code high} (and {@code minimal} into {@code low}) and expresses effort as a thinking
  * budget or an {@code output_config.effort}, while OpenAI-compatible endpoints take the value
- * verbatim. Keeping that knowledge in one place — here — lets the adapter, the business layer and
- * the UI agree instead of each carrying a copy that drifts. See {@code AnthropicModelSettings},
- * which no longer owns any mapping of its own.</p>
+ * verbatim. The declared {@code ModelProtocol} decides that and nothing else does — a model name
+ * never picks the branch; the version in the name only says which shape Anthropic's own side takes
+ * (a manual budget or adaptive effort). Keeping that knowledge in one place — here — lets the
+ * adapter, the business layer and the UI agree instead of each carrying a copy that drifts. See
+ * {@code AnthropicModelSettings}, which no longer owns any mapping of its own.</p>
  */
 public final class ReasoningEffortPlan {
 
@@ -41,12 +45,15 @@ public final class ReasoningEffortPlan {
     /** The one model that takes a native effort parameter on top of a manual budget. */
     private static final String NATIVE_EFFORT_WITH_BUDGET = "claude-opus-4-5";
 
-    /** Whether effort has to be expressed as an Anthropic thinking budget / native effort. */
-    public static boolean anthropicFamily(String provider, String modelName) {
-        String normalizedProvider = normalize(provider);
-        if (normalizedProvider != null && normalizedProvider.contains("anthropic")) return true;
-        String normalizedModel = normalize(modelName);
-        return normalizedModel != null && normalizedModel.startsWith("claude");
+    /**
+     * Whether effort has to be expressed as an Anthropic thinking budget / native effort.
+     *
+     * <p>Decided by the declared protocol alone. A model name says nothing about the wire format:
+     * routing on one sends a correctly configured request down the wrong branch the day a model is
+     * renamed or reached through a relay alias.</p>
+     */
+    private static boolean isAnthropic(ModelProtocol protocol) {
+        return protocol == ModelProtocol.ANTHROPIC;
     }
 
     /**
@@ -101,11 +108,11 @@ public final class ReasoningEffortPlan {
         return new int[]{Integer.parseInt(matched.group(1)), minor == null ? 0 : Integer.parseInt(minor)};
     }
 
-    /** The value that actually reaches the provider; {@code xhigh}/{@code minimal} collapse on Anthropic. */
-    public static String canonical(String provider, String modelName, String effort) {
+    /** The value that actually reaches the endpoint; {@code xhigh}/{@code minimal} collapse on Anthropic. */
+    public static String canonical(ModelProtocol protocol, String effort) {
         String level = normalize(effort);
         if (level == null) return null;
-        if (!anthropicFamily(provider, modelName)) return level;
+        if (!isAnthropic(protocol)) return level;
         return switch (level) {
             case "xhigh" -> "high";
             case "minimal" -> "low";
@@ -116,11 +123,11 @@ public final class ReasoningEffortPlan {
     /**
      * Levels that are genuinely distinct on this model, weakest first.
      *
-     * <p>Unknown providers get the full list: we cannot know which levels a third-party endpoint
-     * accepts, so the UI keeps offering them rather than pretending to know.</p>
+     * <p>A protocol that folds nothing gets the full list: the framework cannot know which levels a
+     * third-party endpoint accepts, so the UI keeps offering them rather than pretending to know.</p>
      */
-    public static List<String> distinct(String provider, String modelName) {
-        if (!anthropicFamily(provider, modelName)) return LEVELS;
+    public static List<String> distinct(ModelProtocol protocol) {
+        if (!isAnthropic(protocol)) return LEVELS;
         List<String> levels = new ArrayList<>(LEVELS.size());
         for (String level : LEVELS) {
             // xhigh and minimal produce exactly the same request as high and low on Anthropic:
@@ -147,11 +154,11 @@ public final class ReasoningEffortPlan {
      * reported as a business message at configuration time instead of an English exception thrown
      * in the middle of a conversation.</p>
      */
-    public static String invalidReason(String provider, String modelName, String effort, Integer maxTokens) {
+    public static String invalidReason(ModelProtocol protocol, String modelName, String effort, Integer maxTokens) {
         String level = normalize(effort);
         if (level == null) return null;
         if (!KNOWN.contains(level)) return "Unsupported reasoning effort: " + effort;
-        if (!anthropicFamily(provider, modelName)) return null;
+        if (!isAnthropic(protocol)) return null;
         // "off" switches thinking off, so it spends no budget.
         if ("off".equals(level)) return null;
         if (!manualThinking(modelName) || maxTokens == null) return null;
@@ -163,10 +170,10 @@ public final class ReasoningEffortPlan {
     }
 
     /** The subset of {@link #LEVELS} that is legal for this model and output budget. */
-    public static List<String> usable(String provider, String modelName, Integer maxTokens) {
+    public static List<String> usable(ModelProtocol protocol, String modelName, Integer maxTokens) {
         List<String> usable = new ArrayList<>();
-        for (String level : distinct(provider, modelName)) {
-            if (invalidReason(provider, modelName, level, maxTokens) == null) usable.add(level);
+        for (String level : distinct(protocol)) {
+            if (invalidReason(protocol, modelName, level, maxTokens) == null) usable.add(level);
         }
         return List.copyOf(usable);
     }
