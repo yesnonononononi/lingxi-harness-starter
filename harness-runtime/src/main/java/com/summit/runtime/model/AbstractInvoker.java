@@ -1,7 +1,6 @@
 package com.summit.runtime.model;
 
-import com.summit.core.conversation.api.ChatResponseEntity;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.ModelCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.loop.suspension.ExecutionInterruptedException;
 import com.summit.core.utils.RetryUtil;
@@ -12,27 +11,39 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
-public abstract class AbstractInvoker implements ModelInvoker {
+/**
+ * The one place an invocation gets its retries, its interruption checks and its attempt boundary.
+ *
+ * <p>Capabilities differ only in {@link #action(ModelCommand)}: which model they drive and what they
+ * return. Everything around that — resolving the attempt, honouring the control signal, running the
+ * configured retry budget — is the same for chat, speech, transcription and image generation, and
+ * lives here so it cannot drift per capability.</p>
+ *
+ * @param <C> the capability's command type
+ * @param <R> what the capability produces
+ */
+public abstract class AbstractInvoker<C extends ModelCommand, R> implements ModelInvoker<C, R> {
 
-    protected abstract ChatResponseEntity action(ModelChatCommand command);
+    protected abstract R action(C command);
+
     @Override
-    public ChatResponseEntity invoke(Supplier<ModelChatCommand> chatCommandSupplier) throws Exception {
+    public R invoke(Supplier<C> commandSupplier) throws Exception {
 
-        ModelChatCommand chatCommand = resolveCommand(chatCommandSupplier);
+        C command = resolveCommand(commandSupplier);
 
-        if (!chatCommand.requireRetry()) return invokeAttempt(chatCommand);
+        if (!command.requireRetry()) return invokeAttempt(command);
 
         AtomicBoolean firstAttempt = new AtomicBoolean(true);
-        AtomicReference<ModelChatCommand> currentAttempt = new AtomicReference<>(chatCommand);
+        AtomicReference<C> currentAttempt = new AtomicReference<>(command);
         // Extracted so the behaviour stays explicit: the first attempt reuses the command that was
         // already resolved, later attempts resolve a brand new one from the supplier. The task is
         // a Supplier of RetryUtil.Task, so every retry hands the retry loop its own task instance.
-        RetryUtil.Task<ChatResponseEntity> attempt = () -> {
-            ModelChatCommand command = firstAttempt.getAndSet(false) ? chatCommand : resolveCommand(chatCommandSupplier);
-            currentAttempt.set(command);
-            return invokeAttempt(command);
+        RetryUtil.Task<R> attempt = () -> {
+            C next = firstAttempt.getAndSet(false) ? command : resolveCommand(commandSupplier);
+            currentAttempt.set(next);
+            return invokeAttempt(next);
         };
-        RetryUtil.RetryConf<ChatResponseEntity> conf = ModelRequestFactory.buildRetryConfig(chatCommand,
+        RetryUtil.RetryConf<R> conf = ModelRequestFactory.buildRetryConfig(command,
                 () -> attempt, currentAttempt::get);
         try {
             return RetryUtil.retry(conf);
@@ -42,7 +53,7 @@ public abstract class AbstractInvoker implements ModelInvoker {
         }
     }
 
-    private ChatResponseEntity invokeAttempt(ModelChatCommand command) {
+    private R invokeAttempt(C command) {
         if (command.signal() != null) command.signal().checkInterruption();
         if (Thread.currentThread().isInterrupted()) {
             throw new ExecutionInterruptedException(ExecutionInterruptedException.Kind.CANCEL, "model invocation interrupted");
@@ -54,15 +65,14 @@ public abstract class AbstractInvoker implements ModelInvoker {
             Throwable cause = ModelRetryPolicy.unwrap(error);
             if (cause instanceof CancellationException || cause instanceof InterruptedException) {
                 if (cause instanceof InterruptedException) Thread.currentThread().interrupt();
-                throw new ExecutionInterruptedException("model invocation cancelled", ExecutionInterruptedException.Kind.CANCEL, error);
+                throw new ExecutionInterruptedException(ExecutionInterruptedException.Kind.CANCEL, "model invocation cancelled");
             }
             throw error;
         }
     }
 
-    private ModelChatCommand resolveCommand(Supplier<ModelChatCommand> chatCommandSupplier) {
-        Objects.requireNonNull(chatCommandSupplier, "the supplier of the chatCommand cannot be null");
-        return Objects.requireNonNull(chatCommandSupplier.get(), "chat command cannot be null");
-
+    private C resolveCommand(Supplier<C> commandSupplier) {
+        Objects.requireNonNull(commandSupplier, "the supplier of the model command cannot be null");
+        return Objects.requireNonNull(commandSupplier.get(), "model command cannot be null");
     }
 }

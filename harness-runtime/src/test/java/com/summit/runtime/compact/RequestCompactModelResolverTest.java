@@ -10,10 +10,10 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conversation.api.ChatResponseEntity;
-import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.json.ExecutionJson;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProvider;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
@@ -39,17 +39,21 @@ class RequestCompactModelResolverTest {
             .maxTokens(4096).reasoningEffort("off").returnThinking(false).sendThinking(false)
             .anthropicOptions(new ModelConfig.AnthropicOptions("disabled", null, true, "5m", true)).build());
     private final List<ModelConfig> selected = new ArrayList<>();
-    private final ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>();
+    private final List<ModelProvider<ChatModel>> providerList = new ArrayList<>();
     private final ChatModel fallback = request -> { throw new AssertionError("Application compact model must not be called"); };
 
-    private RequestCompactModelResolver resolver(SensitiveDataProvider<ModelConfig> configurations) {
-        return new RequestCompactModelResolver(ModelConfig.builder().modelName("application").build(),
-                COMPACT_BEHAVIOR, configurations, providers, fallback);
+    private ModelProviderRegistry<ChatModel> providers() {
+        return new ModelProviderRegistry<>(providerList);
     }
 
-    private void register(String provider) {
-        providers.register(new ModelProvider<>() {
-            public String name() { return provider; }
+    private RequestCompactModelResolver resolver(SensitiveDataProvider<ModelConfig> configurations) {
+        return new RequestCompactModelResolver(ModelConfig.builder().modelName("application").protocol(ModelProtocol.OPENAI).build(),
+                COMPACT_BEHAVIOR, configurations, providers(), fallback);
+    }
+
+    private void register(ModelProtocol protocol) {
+        providerList.add(new ModelProvider<>() {
+            public ModelProtocol protocol() { return protocol; }
             public ChatModel create(ModelConfig config) {
                 selected.add(config);
                 return request -> ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
@@ -58,9 +62,9 @@ class RequestCompactModelResolverTest {
         });
     }
 
-    private ModelConfig current(String name, String provider) {
+    private ModelConfig current(String name, ModelProtocol protocol) {
         return ModelConfig.builder().baseUrl("https://" + name + ".example/v1").apiKey(name + "-key")
-                .modelName(name).provider(provider).timeout(Duration.ofSeconds(17)).maxTokens(5000)
+                .modelName(name).protocol(protocol).timeout(Duration.ofSeconds(17)).maxTokens(5000)
                 .reasoningEffort("high").returnThinking(true).sendThinking(true).maxRetries(2)
                 .anthropicOptions(new ModelConfig.AnthropicOptions("adaptive", null, true, "1h", true))
                 .reuseModelForCompaction(true).build();
@@ -68,13 +72,13 @@ class RequestCompactModelResolverTest {
 
     private AgentRequest request(long id, int version) {
         return AgentRequest.builder().contextSpec(ContextSpec.builder().context(List.of(UserMessageEntity.from("history"))).build())
-                .modelConfigSpec(new SensitiveDataSpec(id, version)).modelProvider("ignored").build();
+                .modelConfigSpec(new SensitiveDataSpec(id, version)).build();
     }
 
     @Test
     void reuseKeepsTheRequestConnectionAndTakesCallSemanticsFromTheCompactProfile() {
-        register("default");
-        ModelConfig config = current("request-model", "default-streaming");
+        register(ModelProtocol.OPENAI);
+        ModelConfig config = current("request-model", ModelProtocol.OPENAI);
         RequestCompactModelResolver resolver = resolver((id, version) -> {
             assertEquals(7L, id.longValue());
             assertEquals(3, version);
@@ -83,7 +87,7 @@ class RequestCompactModelResolverTest {
         resolver.resolve(request(7, 3));
         ModelConfig summary = selected.getFirst();
         // 连接、凭据、超时与重试仍来自这条请求的精确版本
-        assertEquals(config.toBuilder().provider("default").build().getBaseUrl(), summary.getBaseUrl());
+        assertEquals(config.getBaseUrl(), summary.getBaseUrl());
         assertEquals("request-model-key", summary.getApiKey());
         assertEquals("request-model", summary.getModelName());
         assertEquals(config.getTimeout(), summary.getTimeout());
@@ -94,39 +98,40 @@ class RequestCompactModelResolverTest {
         assertFalse(summary.isReturnThinking());
         assertFalse(summary.isSendThinking());
         assertEquals(COMPACT_BEHAVIOR.anthropicOptions(), summary.getAnthropicOptions());
-        assertEquals("default-streaming", config.getProvider());
+        assertEquals(ModelProtocol.OPENAI, summary.getProtocol());
     }
 
     @Test
-    void reuseRetainsAnthropicAndCustomProvidersAndTakesPrecedenceOverIndependentSettings() {
-        register("anthropic");
-        register("business");
-        ModelConfig anthropic = current("claude-model", "anthropic-streaming")
+    void reuseRetainsTheRequestProtocolAndTakesPrecedenceOverIndependentSettings() {
+        register(ModelProtocol.OPENAI);
+        register(ModelProtocol.ANTHROPIC);
+        ModelConfig anthropic = current("claude-model", ModelProtocol.ANTHROPIC)
                 .toBuilder().compactModel(new ModelConfig.CompactModelConfig(null, null, null)).build();
         resolver((id, version) -> anthropic).resolve(request(1, 1));
-        ModelConfig custom = current("business-model", "business");
-        resolver((id, version) -> custom).resolve(request(2, 1));
-        assertEquals("anthropic", selected.getFirst().getProvider());
+        ModelConfig openai = current("business-model", ModelProtocol.OPENAI);
+        resolver((id, version) -> openai).resolve(request(2, 1));
+        assertEquals(ModelProtocol.ANTHROPIC, selected.getFirst().getProtocol());
         assertEquals("claude-model", selected.getFirst().getModelName());
         assertEquals(COMPACT_BEHAVIOR.maxTokens(), selected.getFirst().getMaxTokens());
-        assertEquals("business", selected.getLast().getProvider());
+        assertEquals(ModelProtocol.OPENAI, selected.getLast().getProtocol());
         assertEquals("business-model", selected.getLast().getModelName());
         assertEquals("off", selected.getLast().getReasoningEffort());
     }
 
     @Test
     void independentConnectionIsExplicitAndDoesNotBorrowMainCredentials() {
-        register("default-compact");
-        register("anthropic-compact");
-        for (String model : List.of("summary", "claude-summary")) {
-            ModelConfig config = current("main", "default-streaming").toBuilder().reuseModelForCompaction(false)
-                    .compactModel(new ModelConfig.CompactModelConfig("https://compact.example/v1", "compact-key", model)).build();
+        register(ModelProtocol.OPENAI);
+        register(ModelProtocol.ANTHROPIC);
+        for (ModelProtocol protocol : ModelProtocol.values()) {
+            ModelConfig config = current("main", protocol).toBuilder().reuseModelForCompaction(false)
+                    .compactModel(new ModelConfig.CompactModelConfig("https://compact.example/v1", "compact-key", "summary-model")).build();
             resolver((id, version) -> config).resolve(request(1, 1));
             ModelConfig compact = selected.getLast();
             assertEquals("https://compact.example/v1", compact.getBaseUrl());
             assertEquals("compact-key", compact.getApiKey());
-            assertEquals(model, compact.getModelName());
-            assertEquals(model.startsWith("claude") ? "anthropic-compact" : "default-compact", compact.getProvider());
+            assertEquals("summary-model", compact.getModelName());
+            // 摘要请求说它所服务请求的协议：模型名里的点号或前缀不能替它选线路
+            assertEquals(protocol, compact.getProtocol());
             assertEquals(config.getTimeout(), compact.getTimeout());
             assertEquals(COMPACT_BEHAVIOR.maxTokens(), compact.getMaxTokens());
             assertFalse(compact.isSendThinking());
@@ -140,7 +145,7 @@ class RequestCompactModelResolverTest {
                 new ModelConfig.CompactModelConfig(null, "key", "summary"),
                 new ModelConfig.CompactModelConfig("https://compact.example", " ", "summary"),
                 new ModelConfig.CompactModelConfig("https://compact.example", "key", null))) {
-            ModelConfig config = current("main", null).toBuilder().reuseModelForCompaction(false).compactModel(partial).build();
+            ModelConfig config = current("main", ModelProtocol.OPENAI).toBuilder().reuseModelForCompaction(false).compactModel(partial).build();
             assertThrows(IllegalArgumentException.class, () -> resolver((id, version) -> config).resolve(request(1, 1)));
         }
         assertThrows(IllegalStateException.class, () -> resolver((id, version) -> null).resolve(request(1, 2)));
@@ -150,9 +155,9 @@ class RequestCompactModelResolverTest {
 
     @Test
     void applicationConfigAndLegacyRequestsRetainTheirSelectionRules() {
-        register("default");
-        RequestCompactModelResolver resolver = new RequestCompactModelResolver(current("main", "default-streaming"),
-                COMPACT_BEHAVIOR, null, providers, fallback);
+        register(ModelProtocol.OPENAI);
+        RequestCompactModelResolver resolver = new RequestCompactModelResolver(current("main", ModelProtocol.OPENAI),
+                COMPACT_BEHAVIOR, null, providers(), fallback);
         resolver.resolve(AgentRequest.builder().build());
         assertEquals("main", selected.getFirst().getModelName());
         assertSame(fallback, resolver((id, version) -> ModelConfig.builder().build()).resolve(request(1, 1)));
@@ -160,9 +165,9 @@ class RequestCompactModelResolverTest {
 
     @Test
     void automaticAndToolCompactionResolveTheirOwnExecutionAndKeepCredentialsOutOfSnapshots() throws Exception {
-        register("default");
-        ModelConfig first = current("first", "default-streaming");
-        ModelConfig second = current("second", "default-streaming");
+        register(ModelProtocol.OPENAI);
+        ModelConfig first = current("first", ModelProtocol.OPENAI);
+        ModelConfig second = current("second", ModelProtocol.OPENAI);
         Map<Long, ModelConfig> configs = Map.of(1L, first, 2L, second);
         RequestCompactModelResolver resolver = resolver((id, version) -> configs.get(id.longValue()));
         InMemoryActiveExecutionRegistry executions = new InMemoryActiveExecutionRegistry();

@@ -285,7 +285,7 @@ class ChatAgentMcpScopeLifecycleTest {
 
         @Override
         protected RequestModelInvokerFactory.Selection findSelection(AgentRequest agentRequest) {
-            return new RequestModelInvokerFactory.Selection(null, null, false);
+            return new RequestModelInvokerFactory.Selection(command -> null, false);
         }
     }
 }

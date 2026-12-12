@@ -4,17 +4,17 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.extern.jackson.Jacksonized;
 
-import com.summit.core.conversation.message.ContentType;
+import com.summit.core.model.ModelProtocol;
 
 import java.time.Duration;
 import java.util.Map;
 
 /**
- * One model selection: which provider, which endpoint, which model name.
+ * One model selection: which protocol, which endpoint, which model name.
  *
  * <p>Endpoint fields are optional so a deployment can keep credentials out of its configuration files
  * and let each request carry its own {@code ModelConfig}. Anything that actually builds a model has to
- * tolerate them being absent; the provider name still has to resolve to a registered provider.</p>
+ * tolerate them being absent; the protocol still has to select a registered implementation.</p>
  */
 @Data
 @Builder(toBuilder = true)
@@ -83,7 +83,14 @@ public class ModelConfig {
     private String baseUrl;
     private String apiKey;
     private String modelName;
-    private String provider;
+    /**
+     * Wire protocol of this selection: the single fact that selects an implementation.
+     *
+     * <p>Stated by whoever builds the configuration, never inferred from the model name — a name is a
+     * label the provider chooses, so matching on it routes a correctly configured request to the wrong
+     * implementation the day a model is renamed.</p>
+     */
+    private ModelProtocol protocol;
     private Duration timeout;
     private Integer maxTokens;
     @Builder.Default
@@ -95,15 +102,6 @@ public class ModelConfig {
     private int maxRetries = 3;
     private AnthropicOptions anthropicOptions;
     private ImageOptions imageOptions;
-
-    /**
-     * Media channel this configuration drives: {@code null} for the chat channels, otherwise the
-     * modality it generates.
-     *
-     * <p>The single fact the assembly uses to tell a modality configuration from a chat one, so
-     * adding a modality adds a configuration, not another field comparison somewhere else.</p>
-     */
-    private ContentType channel;
 
     /** Reuses this request's connection and model options for synchronous context summarization. */
     private boolean reuseModelForCompaction;

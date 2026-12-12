@@ -16,7 +16,7 @@ import java.util.concurrent.TimeoutException;
 
 @Getter
 @RequiredArgsConstructor
-public class DefaultStreamingModelInvoker extends AbstractInvoker {
+public class DefaultStreamingModelInvoker extends AbstractInvoker<ModelChatCommand, ChatResponseEntity> {
     private final StreamingChatModel model;
 
     @Override

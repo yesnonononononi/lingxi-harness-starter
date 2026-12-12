@@ -1,14 +1,20 @@
 package com.summit.core.runtime;
 
+import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.mcp.McpToolScope;
+import com.summit.core.model.ModelChatCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.workspace.Workspace;
 
+/** Builds the runtime of one conversation round with the chat invoker it drives. */
 public interface RuntimeFactory {
-    ExecutionRuntime createRuntime(ModelInvoker invoker, Workspace workspace, McpToolScope mcpToolScope);
+
+    ExecutionRuntime createRuntime(ModelInvoker<ModelChatCommand, ChatResponseEntity> invoker,
+                                   Workspace workspace, McpToolScope mcpToolScope);
 
     /** Backwards-compatible form: a runtime without request-level MCP tools. */
-    default ExecutionRuntime createRuntime(ModelInvoker invoker, Workspace workspace) {
+    default ExecutionRuntime createRuntime(ModelInvoker<ModelChatCommand, ChatResponseEntity> invoker,
+                                           Workspace workspace) {
         return createRuntime(invoker, workspace, McpToolScope.EMPTY);
     }
 
@@ -21,7 +27,8 @@ public interface RuntimeFactory {
      * @param supportsVision whether the model of this request accepts image input; {@code null} means
      *                       unstated and reads as supported
      */
-    default ExecutionRuntime createRuntime(ModelInvoker invoker, Workspace workspace, McpToolScope mcpToolScope,
+    default ExecutionRuntime createRuntime(ModelInvoker<ModelChatCommand, ChatResponseEntity> invoker,
+                                           Workspace workspace, McpToolScope mcpToolScope,
                                           Boolean supportsVision) {
         return createRuntime(invoker, workspace, mcpToolScope);
     }

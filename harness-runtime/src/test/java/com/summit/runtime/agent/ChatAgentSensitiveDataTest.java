@@ -10,6 +10,7 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.mcp.McpToolScope;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.RequestModelInvokerFactory;
 import com.summit.runtime.workspace.DefaultWorkspaceResolver;
 import com.summit.runtime.workspace.LocalWorkspaceProvider;
@@ -23,14 +24,16 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChatAgentSensitiveDataTest {
-    private static final ModelConfig DEFAULT = ModelConfig.builder().provider("application").build();
+    private static final ModelConfig DEFAULT = ModelConfig.builder().protocol(ModelProtocol.OPENAI)
+            .baseUrl("http://localhost/v1").apiKey("default-key").modelName("default-model").build();
     private static final SensitiveDataSpec MODEL = SensitiveDataSpec.builder().id(2113133924577333249L).version(7).build();
     private static final SensitiveDataSpec MCP = SensitiveDataSpec.builder().id(99L).version(3).build();
 
     @Test
     void restoredExecutionResolvesBothExactRevisionsWithoutPersistingResolvedSecrets() throws Exception {
         ObjectMapper mapper = ExecutionJson.newObjectMapper();
-        ModelConfig model = ModelConfig.builder().provider("test").apiKey("model-secret-canary").build();
+        ModelConfig model = ModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
+                .modelName("model").apiKey("model-secret-canary").build();
         McpConfig mcp = servers();
         assertTrue(mapper.writeValueAsString(model).contains("model-secret-canary"));
         assertTrue(mapper.writeValueAsString(mcp).contains("mcp-secret-canary"));
@@ -50,7 +53,7 @@ class ChatAgentSensitiveDataTest {
                 .modelInvokerFactory(new RequestModelInvokerFactory() {
                     public Selection select(ModelConfig config) {
                         selectedModel.set(config);
-                        return new Selection("test", command -> null, false);
+                        return new Selection(command -> null, false);
                     }
                     public Selection select(String provider) { throw new AssertionError("configuration is required"); }
                 })
@@ -90,11 +93,9 @@ class ChatAgentSensitiveDataTest {
     }
 
     @Test
-    void applicationProviderOverrideStillWorksWithoutAReference() {
+    void aRequestWithoutAReferenceUsesTheApplicationConfiguration() {
         ChatAgent agent = DefaultChatAgent.builder().modelConfig(DEFAULT).build();
         assertSame(DEFAULT, agent.resolveModelConfig(AgentRequest.builder().build()));
-        assertEquals("override", agent.resolveModelConfig(AgentRequest.builder().modelProvider(" override ").build()).getProvider());
-        assertEquals("application", DEFAULT.getProvider());
         assertThrows(IllegalStateException.class,
                 () -> DefaultChatAgent.builder().build().resolveModelConfig(AgentRequest.builder().build()));
     }

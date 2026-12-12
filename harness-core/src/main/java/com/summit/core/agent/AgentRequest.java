@@ -46,9 +46,6 @@ public class AgentRequest {
     @Builder.Default
     private AgentRuntimeParameters runtimeParameters = AgentRuntimeParameters.builder().build();
 
-    /** Request-level provider selection; the configured image provider uses its independent image defaults. Ignored when {@link #modelConfigSpec} is set. */
-    private String modelProvider;
-
     /** Required model configuration revision when present; unresolved references never fall back to application defaults. */
     private SensitiveDataSpec modelConfigSpec;
 

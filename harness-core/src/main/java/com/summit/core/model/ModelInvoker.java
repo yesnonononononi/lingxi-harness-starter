@@ -1,12 +1,16 @@
 package com.summit.core.model;
 
 
-import com.summit.core.conversation.api.ChatResponseEntity;
-
 import java.util.function.Supplier;
 
+/**
+ * One capability's invocation entry point.
+ *
+ * @param <C> the command carrying everything this invocation needs
+ * @param <R> what the capability produces
+ */
 @FunctionalInterface
-public interface ModelInvoker {
-    /** Reports collected usage through each command's invocationUsage before response delivery. */
-    ChatResponseEntity invoke(Supplier<ModelChatCommand> chatCommand) throws Exception;
+public interface ModelInvoker<C extends ModelCommand, R> {
+    /** Reports collected usage through the command's invocationUsage before response delivery. */
+    R invoke(Supplier<C> command) throws Exception;
 }

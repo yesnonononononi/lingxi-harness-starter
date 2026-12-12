@@ -2,8 +2,7 @@ package com.summit.harness.springbootautoconfigure.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import anthropic.AnthropicChatModel;
-import com.summit.core.conversation.message.ContentType;
-import com.summit.core.model.DefaultModelProviderNames;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProvider;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.model.ModelProviderRegistry;
@@ -14,9 +13,6 @@ import com.summit.core.model.streaming.StreamingChatModel;
 import com.summit.harness.springbootautoconfigure.properties.CompactContextModelProperties;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentImageProperties;
-import com.summit.runtime.model.DefaultAudioModelInvoker;
-import com.summit.runtime.model.DefaultImageModelInvoker;
-import com.summit.runtime.model.ModelChannel;
 import openAi.DefaultChatModel;
 import openAi.MessageSerializer;
 import openAi.ModelChatResolver;
@@ -36,13 +32,14 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Registers OpenAI and Anthropic chat, streaming and compaction providers. Custom providers registered as beans are collected by the
- * registry automatically.
+ * Registers the built-in protocol implementations for each capability.
  *
- * <p>The providers are gated by bean <em>name</em>, not by type. They are contributed into collected
- * lists ({@code List<ModelProvider<ChatModel>>}), and the two chat providers share that list: a
- * type-level condition would let an application provider for one channel suppress the built-in of
- * the other. Named gating keeps each default independently replaceable.</p>
+ * <p>One provider per protocol per capability, keyed by protocol rather than by name: two names for
+ * the same implementation (a {@code -streaming} twin, a {@code -compact} twin) only ever differed in
+ * the configuration a caller passed in, which the caller can pass under any name it likes.</p>
+ *
+ * <p>Gating stays by bean <em>name</em>: the providers of one capability are collected into a list,
+ * so a type-level condition would let an application provider replace both built-ins at once.</p>
  */
 @AutoConfiguration
 @EnableConfigurationProperties({AgentChatProperties.class, AgentImageProperties.class, CompactContextModelProperties.class})
@@ -52,14 +49,14 @@ public class ModelProviderConfig {
     @ConditionalOnMissingBean(name = "chatModelModelProvider")
     public ModelProvider<ChatModel> chatModelModelProvider(@Qualifier("netModelHttpClient") HttpClient client,
                                                           ModelChatResolver resolver) {
-        return provider(DefaultModelProviderNames.DEFAULT, config -> new DefaultChatModel(config, resolver, client));
+        return provider(ModelProtocol.OPENAI, config -> new DefaultChatModel(config, resolver, client));
     }
 
     @Bean
     @ConditionalOnMissingBean(name = "streamingChatModelModelProvider")
     public ModelProvider<StreamingChatModel> streamingChatModelModelProvider(@Qualifier("netModelHttpClient") HttpClient client,
                                                                            ModelChatResolver resolver) {
-        return provider(DefaultModelProviderNames.DEFAULT_STREAMING, config -> new DefaultChatModel(config, resolver, client));
+        return provider(ModelProtocol.OPENAI, config -> new DefaultChatModel(config, resolver, client));
     }
 
     @Bean(name = "netModelHttpClient", destroyMethod = "close")
@@ -77,89 +74,30 @@ public class ModelProviderConfig {
     }
 
     @Bean
-    @ConditionalOnMissingBean(name = "netChatModelProvider")
-    public ModelProvider<ChatModel> netChatModelProvider(@Qualifier("netModelHttpClient") HttpClient client,
-                                                       ModelChatResolver resolver) {
-        return new ModelProvider<>() {
-            @Override
-            public String name() {
-                return DefaultModelProviderNames.NET_CHAT;
-            }
-
-            @Override
-            public ChatModel create(ModelConfig config) {
-                return new DefaultChatModel(config, resolver, client);
-            }
-        };
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(name = "netStreamingModelProvider")
-    public ModelProvider<StreamingChatModel> netStreamingModelProvider(@Qualifier("netModelHttpClient") HttpClient client,
-                                                                        ModelChatResolver resolver) {
-        return new ModelProvider<>() {
-            @Override
-            public String name() {
-                return DefaultModelProviderNames.NET_STREAMING;
-            }
-
-            @Override
-            public StreamingChatModel create(ModelConfig config) {
-                return new DefaultChatModel(config, resolver, client);
-            }
-        };
-    }
-
-    @Bean(name = "compactContextChatModelProvider")
-    @ConditionalOnMissingBean(name = "compactContextChatModelProvider")
-    public ModelProvider<ChatModel> compactContextChatModelProvider(@Qualifier("netModelHttpClient") HttpClient client,
-                                                                  ModelChatResolver resolver) {
-        return new ModelProvider<>() {
-            @Override
-            public String name() {
-                return DefaultModelProviderNames.DEFAULT_COMPACT;
-            }
-
-            @Override
-            public ChatModel create(ModelConfig config) {
-                return new DefaultChatModel(config, resolver, client);
-            }
-        };
-    }
-
-    @Bean
     @ConditionalOnMissingBean(name = "streamingModelProviderRegistry")
     public ModelProviderRegistry<StreamingChatModel> streamingModelProviderRegistry(List<ModelProvider<StreamingChatModel>> providers) {
-        ModelProviderRegistry<StreamingChatModel> registry = new ModelProviderRegistry<>();
-        providers.forEach(registry::register);
-        return registry;
+        return new ModelProviderRegistry<>(providers);
     }
 
     @Bean
     @ConditionalOnMissingBean(name = "anthropicChatModelProvider")
     public ModelProvider<ChatModel> anthropicChatModelProvider(@Qualifier("netModelHttpClient") HttpClient client) {
         ObjectMapper mapper = new ObjectMapper();
-        return provider(DefaultModelProviderNames.ANTHROPIC, config -> new AnthropicChatModel(config, client, mapper));
+        return provider(ModelProtocol.ANTHROPIC, config -> new AnthropicChatModel(config, client, mapper));
     }
+
     @Bean
     @ConditionalOnMissingBean(name = "anthropicStreamingModelProvider")
     public ModelProvider<StreamingChatModel> anthropicStreamingModelProvider(@Qualifier("netModelHttpClient") HttpClient client) {
         ObjectMapper mapper = new ObjectMapper();
-        return provider(DefaultModelProviderNames.ANTHROPIC_STREAMING, config -> new AnthropicChatModel(config, client, mapper));
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(name = "anthropicCompactContextModelProvider")
-    public ModelProvider<ChatModel> anthropicCompactContextModelProvider(@Qualifier("netModelHttpClient") HttpClient client) {
-        ObjectMapper mapper = new ObjectMapper();
-        return provider(DefaultModelProviderNames.ANTHROPIC_COMPACT, config -> new AnthropicChatModel(config, client, mapper));
+        return provider(ModelProtocol.ANTHROPIC, config -> new AnthropicChatModel(config, client, mapper));
     }
 
     @Bean
     @ConditionalOnMissingBean(name = "imageModelConfig")
     public ModelConfig imageModelConfig(AgentImageProperties properties) {
         return ModelConfig.builder()
-                .provider(properties.getProvider())
+                .protocol(properties.getProtocol())
                 .baseUrl(properties.getBaseUrl())
                 .apiKey(properties.getApiKey())
                 .modelName(properties.getModelName())
@@ -167,7 +105,6 @@ public class ModelProviderConfig {
                 .maxRetries(properties.getMaxRetries())
                 .imageOptions(new ModelConfig.ImageOptions(properties.getQuality(), properties.getSize(),
                         properties.getCustomHeaders(), properties.getCount()))
-                .channel(ContentType.IMAGE)
                 .build();
     }
 
@@ -175,24 +112,39 @@ public class ModelProviderConfig {
     @ConditionalOnMissingBean(name = "commonImageModelProvider")
     public ModelProvider<ImageModel> commonImageModelProvider(@Qualifier("netModelHttpClient") HttpClient client) {
         ObjectMapper mapper = new ObjectMapper();
-        return new ModelProvider<>() {
-            @Override
-            public String name() {
-                return DefaultModelProviderNames.DEFAULT_IMAGE;
-            }
-
-            @Override
-            public ImageModel create(ModelConfig config) {
-                return new DefaultImageModel(client, mapper, config.toBuilder().build());
-            }
-        };
+        return provider(ModelProtocol.OPENAI, config -> new DefaultImageModel(client, mapper, config.toBuilder().build()));
     }
 
-    private static <T> ModelProvider<T> provider(String name, Function<ModelConfig, T> factory) {
+    @Bean
+    @ConditionalOnMissingBean(name = "imageModelProviderRegistry")
+    public ModelProviderRegistry<ImageModel> imageModelProviderRegistry(List<ModelProvider<ImageModel>> providers) {
+        return new ModelProviderRegistry<>(providers);
+    }
+
+    @Bean(name = "commonAudioModelProvider")
+    @ConditionalOnMissingBean(name = "commonAudioModelProvider")
+    public ModelProvider<AudioModel> commonAudioModelProvider(@Qualifier("netModelHttpClient") HttpClient client) {
+        ObjectMapper mapper = new ObjectMapper();
+        return provider(ModelProtocol.OPENAI, config -> new DefaultAudioModel(client, mapper, config.toBuilder().build()));
+    }
+
+    @Bean(name = "audioModelProviderRegistry")
+    @ConditionalOnMissingBean(name = "audioModelProviderRegistry")
+    public ModelProviderRegistry<AudioModel> audioModelProviderRegistry(List<ModelProvider<AudioModel>> providers) {
+        return new ModelProviderRegistry<>(providers);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "chatModelProviderRegistry")
+    public ModelProviderRegistry<ChatModel> chatModelProviderRegistry(List<ModelProvider<ChatModel>> providers) {
+        return new ModelProviderRegistry<>(providers);
+    }
+
+    private static <T> ModelProvider<T> provider(ModelProtocol protocol, Function<ModelConfig, T> factory) {
         return new ModelProvider<>() {
             @Override
-            public String name() {
-                return name;
+            public ModelProtocol protocol() {
+                return protocol;
             }
 
             @Override
@@ -200,59 +152,5 @@ public class ModelProviderConfig {
                 return factory.apply(config);
             }
         };
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(name = "imageModelProviderRegistry")
-    public ModelProviderRegistry<ImageModel> imageModelProviderRegistry(List<ModelProvider<ImageModel>> providers) {
-        ModelProviderRegistry<ImageModel> registry = new ModelProviderRegistry<>();
-        providers.forEach(registry::register);
-        return registry;
-    }
-
-    @Bean(name = "commonAudioModelProvider")
-    @ConditionalOnMissingBean(name = "commonAudioModelProvider")
-    public ModelProvider<AudioModel> commonAudioModelProvider(@Qualifier("netModelHttpClient") HttpClient client) {
-        ObjectMapper mapper = new ObjectMapper();
-        return new ModelProvider<>() {
-            @Override
-            public String name() {
-                return DefaultModelProviderNames.DEFAULT_AUDIO;
-            }
-
-            @Override
-            public AudioModel create(ModelConfig config) {
-                return new DefaultAudioModel(client, mapper, config.toBuilder().build());
-            }
-        };
-    }
-
-    @Bean(name = "audioModelProviderRegistry")
-    @ConditionalOnMissingBean(name = "audioModelProviderRegistry")
-    public ModelProviderRegistry<AudioModel> audioModelProviderRegistry(List<ModelProvider<AudioModel>> providers) {
-        ModelProviderRegistry<AudioModel> registry = new ModelProviderRegistry<>();
-        providers.forEach(registry::register);
-        return registry;
-    }
-
-    @Bean(name = "imageModelChannel")
-    @ConditionalOnMissingBean(name = "imageModelChannel")
-    public ModelChannel<ImageModel> imageModelChannel(
-            @Qualifier("imageModelProviderRegistry") ModelProviderRegistry<ImageModel> providers) {
-        return new ModelChannel<>(providers, DefaultImageModelInvoker::new);
-    }
-
-    @Bean(name = "audioModelChannel")
-    @ConditionalOnMissingBean(name = "audioModelChannel")
-    public ModelChannel<AudioModel> audioModelChannel(
-            @Qualifier("audioModelProviderRegistry") ModelProviderRegistry<AudioModel> providers) {
-        return new ModelChannel<>(providers, DefaultAudioModelInvoker::new);
-    }
-    @Bean
-    @ConditionalOnMissingBean(name = "chatModelProviderRegistry")
-    public ModelProviderRegistry<ChatModel> chatModelProviderRegistry(List<ModelProvider<ChatModel>> providers) {
-        ModelProviderRegistry<ChatModel> registry = new ModelProviderRegistry<>();
-        providers.forEach(registry::register);
-        return registry;
     }
 }

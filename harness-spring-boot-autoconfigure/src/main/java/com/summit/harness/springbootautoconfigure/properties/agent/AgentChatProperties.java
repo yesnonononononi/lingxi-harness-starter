@@ -1,5 +1,6 @@
 package com.summit.harness.springbootautoconfigure.properties.agent;
 
+import com.summit.core.model.ModelProtocol;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -8,8 +9,8 @@ import java.time.Duration;
 @Data
 @ConfigurationProperties(prefix = "lingxi.agent.model.conf.chat")
 public class AgentChatProperties {
-    /** Provider used when an AgentRequest does not select one explicitly. */
-    private String provider;
+    /** Wire protocol of the application chat model: the only fact that selects an implementation. */
+    private ModelProtocol protocol = ModelProtocol.OPENAI;
     private String baseUrl;
     private  String apiKey;
     private String modelName;

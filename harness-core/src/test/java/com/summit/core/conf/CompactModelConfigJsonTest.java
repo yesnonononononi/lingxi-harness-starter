@@ -2,6 +2,7 @@ package com.summit.core.conf;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.json.ExecutionJson;
+import com.summit.core.model.ModelProtocol;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,8 +18,8 @@ class CompactModelConfigJsonTest {
         ModelConfig restored = mapper.readValue(mapper.writeValueAsString(config), ModelConfig.class);
         assertEquals(config, restored);
         assertTrue(restored.isReuseModelForCompaction());
-        assertEquals(config.getCompactModel(), restored.toBuilder().provider("default").build().getCompactModel());
-        assertTrue(restored.toBuilder().provider("default").build().isReuseModelForCompaction());
+        assertEquals(config.getCompactModel(), restored.toBuilder().protocol(ModelProtocol.OPENAI).build().getCompactModel());
+        assertTrue(restored.toBuilder().protocol(ModelProtocol.OPENAI).build().isReuseModelForCompaction());
         assertEquals(config.getCompactModel(), ModelConfig.CompactModelConfig.builder()
                 .baseUrl("https://compact.example/v1").apiKey("compact-key").modelName("summary").build());
     }

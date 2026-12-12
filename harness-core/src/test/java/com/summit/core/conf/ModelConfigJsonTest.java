@@ -1,6 +1,7 @@
 package com.summit.core.conf;
 
 import com.summit.core.json.ExecutionJson;
+import com.summit.core.model.ModelProtocol;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -12,7 +13,7 @@ class ModelConfigJsonTest {
     @Test
     void nestedOptionsAndRetryCountSurviveRoundTrip() throws Exception {
         var mapper = ExecutionJson.newObjectMapper();
-        ModelConfig config = ModelConfig.builder().provider("default-image-model").maxRetries(0)
+        ModelConfig config = ModelConfig.builder().protocol(ModelProtocol.OPENAI).maxRetries(0)
                 .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", Map.of("X-Route", "images")))
                 .anthropicOptions(new ModelConfig.AnthropicOptions("enabled", 2048, true, "1h", true)).build();
         String json = mapper.writeValueAsString(config);

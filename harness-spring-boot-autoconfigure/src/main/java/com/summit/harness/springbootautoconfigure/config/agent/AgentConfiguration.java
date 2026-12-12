@@ -19,7 +19,6 @@ import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.agent.ChatAgent;
 import com.summit.runtime.agent.DefaultChatAgent;
 import com.summit.runtime.loop.DefaultExecutionController;
-import com.summit.runtime.model.ModelChannels;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -38,7 +37,6 @@ public class AgentConfiguration {
             RequestModelInvokerFactory modelInvokerFactory,
             WorkspaceResolver workspaceResolver,
             @Qualifier("chatModelConfig") ModelConfig modelConfig,
-            ModelChannels modelChannels,
             ScopeMcpProvider scopeMcpProvider,
             ExecutionRepository executionRepository,
             ExecutionControl executionControl,
@@ -53,7 +51,6 @@ public class AgentConfiguration {
                 .mcpConfigSensitiveDataProvider(mcpConfigSensitiveDataProvider.getIfAvailable())
                 .modelConfigSensitiveDataProvider(modelConfigSensitiveDataProvider.getIfAvailable())
                 .modelConfig(modelConfig)
-                .modalityConfigs(modelChannels.modalityConfigs())
                 .scopeMcpProvider(scopeMcpProvider)
                 .modelInvokerFactory(modelInvokerFactory)
                 .build();

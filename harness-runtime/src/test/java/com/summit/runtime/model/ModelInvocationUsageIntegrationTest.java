@@ -458,7 +458,7 @@ class ModelInvocationUsageIntegrationTest {
             execute(new DefaultStreamingModelInvoker(model));
         }
 
-        private void execute(ModelInvoker invoker) {
+        private void execute(ModelInvoker<ModelChatCommand, ChatResponseEntity> invoker) {
             RuntimeListener listener = new RuntimeListener() {
                 @Override public int order() { return 0; }
                 public void onInvokeRetry(InvokeRetryEvent event) { retryNotice.accept(event); }

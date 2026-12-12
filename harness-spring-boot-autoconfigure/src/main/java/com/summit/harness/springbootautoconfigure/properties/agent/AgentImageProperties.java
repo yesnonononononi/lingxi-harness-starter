@@ -1,6 +1,6 @@
 package com.summit.harness.springbootautoconfigure.properties.agent;
 
-import com.summit.core.model.DefaultModelProviderNames;
+import com.summit.core.model.ModelProtocol;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -11,7 +11,7 @@ import java.util.Map;
 @Data
 @ConfigurationProperties(prefix = "lingxi.agent.model.conf.image")
 public class AgentImageProperties {
-    private String provider = DefaultModelProviderNames.DEFAULT_IMAGE;
+    private ModelProtocol protocol = ModelProtocol.OPENAI;
     private String baseUrl;
     private String apiKey;
     private String modelName;

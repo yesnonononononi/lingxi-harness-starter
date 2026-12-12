@@ -9,7 +9,7 @@ import lombok.AllArgsConstructor;
 import java.util.concurrent.TimeUnit;
 
 @AllArgsConstructor
-public class DefaultChatModelInvoker extends AbstractInvoker {
+public class DefaultChatModelInvoker extends AbstractInvoker<ModelChatCommand, ChatResponseEntity> {
     private ChatModel chatModel;
 
     @Override

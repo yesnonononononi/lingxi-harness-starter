@@ -2,97 +2,93 @@ package com.summit.runtime.model;
 
 import com.summit.core.agent.Audio;
 import com.summit.core.agent.GeneratedAttachments;
-import com.summit.core.conf.ModelConfig;
-import com.summit.core.conversation.api.ChatRequestEntity;
+import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ResponseMetrics;
-import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.conversation.message.TokenUsageEntity;
+import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.ModelInvocationUsage;
-import com.summit.core.model.ModelProvider;
-import com.summit.core.model.ModelProviderRegistry;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.model.SpeechCommand;
+import com.summit.core.model.TranscriptionCommand;
 import com.summit.core.model.audio.AudioGenerationOptions;
 import com.summit.core.model.audio.AudioModel;
 import com.summit.core.model.audio.Transcription;
 import com.summit.core.model.audio.TranscriptionOptions;
-import com.summit.core.model.ModalityOptions;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The audio channel is selected like any other media channel and settles a round without usage. */
+/** Speech and transcription are invocations of their own, sharing the wrapper chat already uses. */
 class AudioModelInvocationTest {
 
-    @Test
-    void configuredAudioProviderReadsTheLatestUserTextAndKeepsTheSpeechAsTheRoundOutput() throws Exception {
-        ModelProviderRegistry<AudioModel> audio = new ModelProviderRegistry<>();
-        audio.register(new ModelProvider<>() {
-            public String name() { return "default-audio-model"; }
-            public AudioModel create(ModelConfig config) { return new RecordingAudioModel(); }
-        });
-        DefaultRequestModelInvokerFactory factory = new DefaultRequestModelInvokerFactory("default", ModelConfig.builder().build(),
-                new ModelProviderRegistry<>(), new ModelProviderRegistry<>(),
-                new ModelChannels(List.of(new ModelChannel<>(audio, DefaultAudioModelInvoker::new)),
-                        Map.of("default-audio-model", ModelConfig.builder().baseUrl("https://audio.example/v1").build())));
+    private final List<String> spoken = new ArrayList<>();
 
-        RequestModelInvokerFactory.Selection selection = factory.select("default-audio-model");
-        assertFalse(selection.streaming());
+    @Test
+    void speechReadsExactlyTheCommandTextAndSettlesNoUsage() throws Exception {
         ModelInvocationUsage usage = new ModelInvocationUsage();
-        ChatResponseEntity response = selection.invoker().invoke(() -> ModelChatCommand.builder().responseId("7")
-                .invocationUsage(usage)
-                .chatRequest(ChatRequestEntity.builder()
-                        .messages(List.of(UserMessageEntity.from("old line"), UserMessageEntity.from("read this aloud")))
-                        .modalityOptions(ModalityOptions.builder()
-                                .audio(AudioGenerationOptions.builder().voice("coral").build()).build())
-                        .build())
-                .build());
-
-        assertEquals("7", response.getResponseId());
-        assertEquals("audio/mpeg", response.getMeta().getAudios().getFirst().mimeType());
-        assertNotNull(response.getMetrics(), "a media round reports its own duration");
-        assertNull(usage.finish(), "speech reports no usage, so nothing is collected");
-    }
-
-    @Test
-    void aBlankPromptFailsBeforeTheModelIsCalled() {
-        DefaultAudioModelInvoker invoker = new DefaultAudioModelInvoker(new AudioModel() {
+        ChatResponseEntity response = new SpeechInvoker(new AudioModel() {
             public ChatResponseEntity speech(String text, AudioGenerationOptions options) {
-                throw new AssertionError("must not call the model");
+                spoken.add(text + "/" + options.voice());
+                return ChatResponseEntity.builder()
+                        .meta(ChatResponseEntity.Meta.builder()
+                                .attachments(GeneratedAttachments.ofAudios(List.of(Audio.from("YXVkaW8=")))).build())
+                        .build();
             }
 
             public Transcription transcribe(Audio audio, TranscriptionOptions options) {
                 throw new AssertionError("must not transcribe");
             }
-        });
-        assertThrows(IllegalArgumentException.class, () -> invoker.invoke(() -> ModelChatCommand.builder()
-                .chatRequest(ChatRequestEntity.builder().messages(List.of(UserMessageEntity.from("   "))).build()).build()));
-        assertThrows(IllegalArgumentException.class, () -> invoker.invoke(() -> ModelChatCommand.builder()
-                .chatRequest(ChatRequestEntity.builder().messages(List.of()).build()).build()));
+        }).invoke(() -> SpeechCommand.builder().responseId("7").invocationUsage(usage)
+                .text("read this aloud")
+                .audioOptions(AudioGenerationOptions.builder().voice("coral").build()).build());
+
+        assertEquals(List.of("read this aloud/coral"), spoken);
+        assertEquals("7", response.getResponseId());
+        assertEquals("audio/mpeg", response.getMeta().getAudios().getFirst().mimeType());
+        assertNotNull(response.getMetrics(), "a speech round reports its own duration");
+        assertNull(usage.finish(), "speech reports no usage, so nothing is collected");
     }
 
-    private static final class RecordingAudioModel implements AudioModel {
-        @Override
-        public ChatResponseEntity speech(String text, AudioGenerationOptions options) {
-            assertEquals("read this aloud", text);
-            assertEquals("coral", options.voice());
-            return ChatResponseEntity.builder()
-                    .aiMessageEntity(com.summit.core.conversation.message.AiMessageEntity.builder()
-                            .attachments(GeneratedAttachments.ofAudios(List.of(Audio.from("YXVkaW8="))))
-                            .toolCalls(List.of()).build())
-                    .meta(ChatResponseEntity.Meta.builder()
-                            .attachments(GeneratedAttachments.ofAudios(List.of(Audio.from("YXVkaW8="))))
-                            .finishReason(ChatResponseEntity.FinishReason.OTHER).build())
-                    .metrics(ResponseMetrics.nonStreaming(1))
-                    .build();
-        }
+    @Test
+    void transcriptionReturnsTheConversionAndSettlesTheUsageItsProviderReported() throws Exception {
+        ModelInvocationUsage usage = new ModelInvocationUsage();
+        Transcription transcription = new TranscriptionInvoker(new AudioModel() {
+            public ChatResponseEntity speech(String text, AudioGenerationOptions options) {
+                throw new AssertionError("must not speak");
+            }
 
-        @Override
-        public Transcription transcribe(Audio audio, TranscriptionOptions options) {
-            throw new AssertionError("not used in this round");
-        }
+            public Transcription transcribe(Audio audio, TranscriptionOptions options) {
+                return new Transcription("hello", 1.5, TokenUsageEntity.of(9, 4, 5));
+            }
+        }).invoke(() -> TranscriptionCommand.builder().responseId("8").invocationUsage(usage).build());
+
+        assertEquals("hello", transcription.text());
+        assertEquals(9, usage.finish().getTotalTokens());
+    }
+
+    @Test
+    void aRetriableAudioFailureGoesThroughTheSameAttemptWrapper() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        ModelRetryConfig retry = ModelRetryConfig.builder().enabled(true).maxRetries(2)
+                .initialDelay(Duration.ofMillis(1)).maxDelay(Duration.ofMillis(2)).build();
+
+        ChatResponseEntity response = new SpeechInvoker(new AudioModel() {
+            public ChatResponseEntity speech(String text, AudioGenerationOptions options) {
+                if (calls.incrementAndGet() < 2) throw new RetriableModelException("temporary", null);
+                return ChatResponseEntity.builder().build();
+            }
+
+            public Transcription transcribe(Audio audio, TranscriptionOptions options) {
+                throw new AssertionError("must not transcribe");
+            }
+        }).invoke(() -> SpeechCommand.builder().responseId("9").retryConfig(retry).text("again").build());
+
+        assertEquals(2, calls.get());
+        assertEquals("9", response.getResponseId());
     }
 }

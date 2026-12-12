@@ -3,6 +3,7 @@ package openAi;
 import anthropic.AnthropicChatModel;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
@@ -261,7 +262,7 @@ class QuotaErrorClassificationTest {
 
     private ModelConfig config(String modelName) {
         String path = modelName.startsWith("claude") ? MESSAGES : CHAT;
-        return ModelConfig.builder().provider("test").baseUrl(endpoint(path)).apiKey("test-key")
+        return ModelConfig.builder().protocol(modelName.startsWith("claude") ? ModelProtocol.ANTHROPIC : ModelProtocol.OPENAI).baseUrl(endpoint(path)).apiKey("test-key")
                 .modelName(modelName).timeout(Duration.ofSeconds(10)).maxTokens(4096).build();
     }
 

@@ -6,6 +6,7 @@ import com.summit.core.compact.Tokenizer;
 import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.SensitiveDataProvider;
+import com.summit.core.compact.CompactInputCustomizer;
 import com.summit.core.compact.CompactSummaryApplier;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.api.ConversationTranscriptSink;
@@ -174,7 +175,8 @@ public class ConversationConfig {
     @ConditionalOnMissingBean(name = "modelCompacter")
     public DefaultModelCompacter modelCompacter(RequestCompactModelResolver models, ExecutionRepository executions,
                                                 ConversationManager conversations, List<ContextAttachmentProvider> attachments,
-                                                ContextUsageReporter usage, CompactSummaryApplier compactSummaryApplier) {
+                                                ContextUsageReporter usage, CompactSummaryApplier compactSummaryApplier,
+                                                List<CompactInputCustomizer> inputCustomizers) {
         return DefaultModelCompacter.builder()
                 .contextAttachmentProvider(ContextAttachmentProvider.compose(attachments))
                 .usage(usage)
@@ -182,6 +184,7 @@ public class ConversationConfig {
                 .executions(executions)
                 .models(models::resolve)
                 .summaryApplier(compactSummaryApplier)
+                .inputCustomizer(CompactInputCustomizer.compose(inputCustomizers))
                 .build();
     }
 
@@ -199,5 +202,11 @@ public class ConversationConfig {
     @ConditionalOnMissingBean(ContextAttachmentProvider.class)
     public ContextAttachmentProvider contextAttachmentProvider() {
         return ContextAttachmentProvider.NONE;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(CompactInputCustomizer.class)
+    public CompactInputCustomizer compactInputCustomizer() {
+        return CompactInputCustomizer.NONE;
     }
 }

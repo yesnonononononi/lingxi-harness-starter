@@ -1,5 +1,6 @@
 package com.summit.harness.springbootautoconfigure.properties;
 
+import com.summit.core.model.ModelProtocol;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -10,8 +11,8 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "lingxi.agent.model.conf.compact")
 public class CompactContextModelProperties {
 
-    /** Provider name; may point at a custom provider. */
-    private String provider;
+    /** Wire protocol of a dedicated compaction model; absent means the chat model's protocol. */
+    private ModelProtocol protocol;
 
     private String baseUrl;
     private String apiKey;
@@ -34,7 +35,12 @@ public class CompactContextModelProperties {
 
     /** Whether the application selected a dedicated compaction model. */
     public boolean isModelConfigured() {
-        return hasText(provider) || hasText(baseUrl) || hasText(apiKey) || hasText(modelName);
+        return protocol != null || hasText(baseUrl) || hasText(apiKey) || hasText(modelName);
+    }
+
+    /** Protocol a dedicated compaction model speaks; the chat model's when unstated. */
+    public ModelProtocol protocolOr(ModelProtocol chatProtocol) {
+        return protocol == null ? chatProtocol : protocol;
     }
 
     private static boolean hasText(String value) {

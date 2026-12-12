@@ -10,7 +10,6 @@ import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.mcp.ScopeMcpProvider;
-import com.summit.core.model.ModelProviderRouting;
 import com.summit.core.model.RequestModelInvokerFactory;
 import com.summit.core.runtime.ExecutionRuntime;
 import com.summit.core.runtime.RuntimeFactory;
@@ -49,23 +48,6 @@ public abstract class ChatAgent implements Agent {
     private final ExecutionControl executionControl;
     private final SensitiveDataProvider<McpConfig> mcpConfigSensitiveDataProvider;
     private final SensitiveDataProvider<ModelConfig> modelConfigSensitiveDataProvider;
-    /**
-     * Connection configuration of every configured media provider, keyed by provider name.
-     *
-     * <p>One map instead of a field per modality: a request naming a media provider finds its own
-     * configuration here, and a new modality adds an entry, not a field and a comparison.</p>
-     */
-    private final Map<String, ModelConfig> modalityConfigs;
-
-    /** Retains the constructor used by existing agent subclasses. */
-    public ChatAgent(RuntimeFactory defaultRuntimeFactory, RequestModelInvokerFactory modelInvokerFactory,
-                     WorkspaceResolver workspaceResolver, ScopeMcpProvider scopeMcpProvider, ModelConfig modelConfig,
-                     ExecutionRepository executionRepository, ExecutionControl executionControl,
-                     SensitiveDataProvider<McpConfig> mcpConfigSensitiveDataProvider,
-                     SensitiveDataProvider<ModelConfig> modelConfigSensitiveDataProvider) {
-        this(defaultRuntimeFactory, modelInvokerFactory, workspaceResolver, scopeMcpProvider, modelConfig,
-                executionRepository, executionControl, mcpConfigSensitiveDataProvider, modelConfigSensitiveDataProvider, Map.of());
-    }
 
     /**
      * MCP scopes of the executions currently in flight, so a resumed execution reuses the scope its
@@ -156,12 +138,9 @@ public abstract class ChatAgent implements Agent {
      * Resolves the model configuration for one request. The rules are deliberately flat — no
      * field-level fallback and no precedence chain:
      * <ol>
-     *   <li>{@code modelConfigSpec} is set — its exact revision is required and used as is when it names a provider; otherwise it is
-     *       completed by {@link #completeRequestConfig(ModelConfig)} and {@code modelProvider} is ignored.</li>
-     *   <li>{@code modelProvider} names a configured media provider — that provider's own connection
-     *       configuration.</li>
-     *   <li>another {@code modelProvider} is set — the application configuration with that provider.</li>
-     *   <li>neither is set — the application configuration as is.</li>
+     *   <li>{@code modelConfigSpec} is set — its exact revision is required and used as is, completed
+     *       by {@link #completeRequestConfig(ModelConfig)} when it omits connection facts.</li>
+     *   <li>otherwise the application configuration is used as is.</li>
      * </ol>
      */
     protected ModelConfig resolveModelConfig(@NonNull AgentRequest agentRequest) {
@@ -178,34 +157,27 @@ public abstract class ChatAgent implements Agent {
             return completeRequestConfig(requestConfig);
         }
 
-        String provider = agentRequest.getModelProvider();
-        if (provider != null && !provider.isBlank()) {
-            ModelConfig mediaConfig = modalityConfigs == null ? null : modalityConfigs.get(provider.trim());
-            if (mediaConfig != null) return mediaConfig;
-        }
         if (this.modelConfig == null) {
             throw new IllegalStateException("A request without a model configuration reference requires an application model configuration");
         }
-        return provider == null || provider.isBlank() ? this.modelConfig
-                : this.modelConfig.toBuilder().provider(provider.trim()).build();
+        return this.modelConfig;
     }
 
     /**
-     * Completes a request-level configuration the caller did not bind to a provider. Such a
-     * configuration carries no protocol of its own, so the model name selects the provider family.
-     * {@code returnThinking} retains the existing synchronous/streaming selection convention.
+     * Completes a request-level configuration that leaves connection facts to its owner.
+     *
+     * <p>The protocol is required here: it is the fact that selects an implementation, and a
+     * configuration that does not state it cannot be completed without guessing from the model name.</p>
      */
     protected ModelConfig completeRequestConfig(@NonNull ModelConfig requestConfig) {
-        if (requestConfig.getProvider() != null && !requestConfig.getProvider().isBlank()) {
-            return requestConfig;
+        if (requestConfig.getProtocol() == null) {
+            throw new IllegalArgumentException(
+                    "A request-level model configuration must state its protocol: OPENAI or ANTHROPIC");
         }
         ensureNotBlank(requestConfig.getBaseUrl(), "baseUrl");
         ensureNotBlank(requestConfig.getApiKey(), "apiKey");
         ensureNotBlank(requestConfig.getModelName(), "modelName");
-        return requestConfig.toBuilder()
-                .provider(ModelProviderRouting.chatProvider(null, requestConfig.getModelName(),
-                        requestConfig.isStream()))
-                .build();
+        return requestConfig;
     }
 
 

@@ -2,25 +2,28 @@ package com.summit.runtime.model;
 
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ResponseMetrics;
-import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.SpeechCommand;
 import com.summit.core.model.audio.AudioModel;
 import lombok.AllArgsConstructor;
 
 import java.util.concurrent.TimeUnit;
 
-/** Reads the round's text aloud through the audio channel, with the same identity and usage rules. */
+/**
+ * Reads one text aloud.
+ *
+ * <p>The command says what to read; nothing here has to dig a conversation apart to find it. The
+ * retry budget, the control signal and the usage settlement come from the same wrapper every other
+ * invocation uses.</p>
+ */
 @AllArgsConstructor
-public class DefaultAudioModelInvoker extends AbstractInvoker {
+public class SpeechInvoker extends AbstractInvoker<SpeechCommand, ChatResponseEntity> {
 
     private final AudioModel audioModel;
 
     @Override
-    protected ChatResponseEntity action(ModelChatCommand command) {
+    protected ChatResponseEntity action(SpeechCommand command) {
         long startNanos = System.nanoTime();
-        UserMessageEntity user = UserPrompt.lastUserTurn(command, "Speech generation");
-        String text = UserPrompt.requireText(user, "Speech generation");
-        ChatResponseEntity response = audioModel.speech(text, command.chatRequest().getModalityOptions().audio());
+        ChatResponseEntity response = audioModel.speech(command.text(), command.audioOptions());
         response.setMetrics(ResponseMetrics.nonStreaming(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)));
         if (command.invocationUsage() != null) {
             command.invocationUsage().recordUsage(command.responseId(), response.getTokenUsage());

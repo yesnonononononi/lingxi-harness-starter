@@ -13,6 +13,7 @@ import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProvider;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
@@ -54,21 +55,21 @@ class CompactionThinkingResidueTest {
             + "\"completed\":\"完成项\",\"pending\":\"待办项\",\"state\":\"进行中\"}";
     private static final String THINKING_ATTR_SIGNATURE = "signature";
 
-    private final ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>();
     private final AtomicReference<ChatRequestEntity> compactRequest = new AtomicReference<>();
+    private final ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>(List.of(new ModelProvider<>() {
+        public ModelProtocol protocol() { return ModelProtocol.OPENAI; }
+        public ChatModel create(ModelConfig config) {
+            return request -> {
+                compactRequest.set(request);
+                return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
+                        .text(SUMMARY_JSON).build()).build();
+            };
+        }
+    }));
 
     private DefaultModelCompacter compacter() {
-        providers.register(new ModelProvider<>() {
-            public String name() { return "default"; }
-            public ChatModel create(ModelConfig config) {
-                return request -> {
-                    compactRequest.set(request);
-                    return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
-                            .text(SUMMARY_JSON).build()).build();
-                };
-            }
-        });
-        ChatModel compactModel = providers.create(ModelConfig.builder().modelName("compact").provider("default").build());
+        ChatModel compactModel = providers.create(ModelConfig.builder().modelName("compact")
+                .protocol(ModelProtocol.OPENAI).build());
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         return DefaultModelCompacter.builder().models(ignored -> compactModel)
                 .executions(new InMemoryActiveExecutionRegistry()).conversationManager(conversations)

@@ -6,10 +6,8 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
-import com.summit.core.model.DefaultModelProviderNames;
 import com.summit.core.model.ModelChatCommand;
 import com.summit.core.model.ModelProviderRegistry;
-import com.summit.core.model.ModelProviderRouting;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.runtime.model.DefaultChatModelInvoker;
 
@@ -52,33 +50,15 @@ public final class RequestCompactModelResolver {
                         + spec.getId() + ", version=" + spec.getVersion());
             }
 
-        } else if (config != null && request.getModelProvider() != null && !request.getModelProvider().isBlank()) {
-            config = config.toBuilder()
-                    .provider(request.getModelProvider()
-                    .trim())
-                    .build();
         }
         if (config == null) throw new IllegalStateException("Model configuration is required for context compaction");
 
         ModelConfig selected;
 
         if (config.isReuseModelForCompaction()) {
-
-            String provider = ModelProviderRouting.chatProvider(config.getProvider(), config.getModelName(), false);
-
-            // Summaries are synchronous even when the main request selected a streaming provider.
-            provider = switch (provider) {
-                case DefaultModelProviderNames.DEFAULT, DefaultModelProviderNames.DEFAULT_STREAMING ->
-                        providers.contains(DefaultModelProviderNames.DEFAULT_COMPACT)
-                                ? DefaultModelProviderNames.DEFAULT_COMPACT : DefaultModelProviderNames.DEFAULT;
-                case DefaultModelProviderNames.NET_STREAMING -> DefaultModelProviderNames.NET_CHAT;
-                case DefaultModelProviderNames.ANTHROPIC_STREAMING -> DefaultModelProviderNames.ANTHROPIC;
-                default -> provider;
-            };
             // Connection from the request revision, call semantics from the compact profile: a summary
             // that inherits chat effort or thinking spends its own output budget on reasoning.
-            selected = compactBehavior.applyTo(config.toBuilder().provider(provider).build());
-
+            selected = compactBehavior.applyTo(config);
         } else if (config.getCompactModel() != null) {
             ModelConfig.CompactModelConfig compact = config.getCompactModel();
 
@@ -88,11 +68,13 @@ public final class RequestCompactModelResolver {
                 throw new IllegalArgumentException("Compact model baseUrl, apiKey and modelName must all be non-blank");
             }
 
+            // The compact call speaks the same protocol as the request it serves: a dotted suffix in a
+            // model name says nothing about the wire format.
             selected = compactBehavior.applyTo(ModelConfig.builder()
                     .baseUrl(compact.baseUrl())
                     .apiKey(compact.apiKey())
                     .modelName(compact.modelName())
-                    .provider(ModelProviderRouting.compactProvider(null, compact.modelName()))
+                    .protocol(config.getProtocol())
                     .timeout(config.getTimeout())
                     .maxRetries(config.getMaxRetries())
                     .build());
@@ -105,17 +87,9 @@ public final class RequestCompactModelResolver {
 
     /** Applies the compact call's retry budget at the invocation boundary. */
     public static ChatModel createCompactModel(ModelProviderRegistry<ChatModel> providers, ModelConfig config) {
-        String provider = config.getProvider().trim();
-        boolean net = switch (provider) {
-            case DefaultModelProviderNames.DEFAULT, DefaultModelProviderNames.DEFAULT_COMPACT,
-                    DefaultModelProviderNames.NET_CHAT, DefaultModelProviderNames.ANTHROPIC,
-                    DefaultModelProviderNames.ANTHROPIC_COMPACT -> true;
-            default -> false;
-        };
-        if (!net || config.getMaxRetries() <= 0) return providers.get(provider).create(config);
+        if (config.getMaxRetries() <= 0) return providers.create(config);
 
-        DefaultChatModelInvoker invoker = new DefaultChatModelInvoker(
-                providers.get(provider).create(config));
+        DefaultChatModelInvoker invoker = new DefaultChatModelInvoker(providers.create(config));
         ModelRetryConfig retry = ModelRetryConfig.builder().enabled(true).maxRetries(config.getMaxRetries())
                 .initialDelay(Duration.ofMillis(200)).maxDelay(Duration.ofSeconds(2)).build();
         return request -> {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Image;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.model.ModelProtocol;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.AiMessageEntity;
@@ -77,7 +78,7 @@ class AnthropicUserTurnMergeTest {
     private JsonNode messagesOf(Message... messages) throws Exception {
         ChatRequestEntity request = ChatRequestEntity.builder().messages(List.of(messages)).build();
         ModelConfig config = ModelConfig.builder()
-                .provider("anthropic").baseUrl("https://api.anthropic.com").apiKey("test-key")
+                .protocol(ModelProtocol.ANTHROPIC).baseUrl("https://api.anthropic.com").apiKey("test-key")
                 .modelName("claude-sonnet-4-5").build();
         return mapper.readTree(mapper.writeValueAsString(AnthropicModelRequest.from(request, config, mapper)))
                 .path("messages");

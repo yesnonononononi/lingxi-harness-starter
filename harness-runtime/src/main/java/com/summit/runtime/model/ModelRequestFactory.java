@@ -6,6 +6,7 @@ import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.event.InvokeRetryEvent;
 import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.ModelCommand;
 import com.summit.core.model.ModelInvocationUsage;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.utils.RetryUtil;
@@ -102,9 +103,9 @@ public class ModelRequestFactory {
      *                       run in its own transaction boundary or with a brand new command object
      * @param currentAttempt supplier of the attempt currently in flight, used for retry events
      */
-    public static RetryUtil.RetryConf<ChatResponseEntity> buildRetryConfig(ModelChatCommand command,
-                                                                           Supplier<RetryUtil.Task<ChatResponseEntity>> task,
-                                                                           Supplier<ModelChatCommand> currentAttempt
+    public static <R> RetryUtil.RetryConf<R> buildRetryConfig(ModelCommand command,
+                                                              Supplier<RetryUtil.Task<R>> task,
+                                                              Supplier<? extends ModelCommand> currentAttempt
     ) {
         ModelRetryConfig settings = Objects.requireNonNull(command.retryConfig(), "retryConfig");
         Duration initialDelay = Objects.requireNonNull(settings.getInitialDelay(), "initialDelay");
@@ -119,7 +120,7 @@ public class ModelRequestFactory {
                     return false;
                 },
                 retryContext -> {
-                    ModelChatCommand failed = currentAttempt.get();
+                    ModelCommand failed = currentAttempt.get();
                     String failedResponseId = failed != null ? failed.responseId() : command.responseId();
                     log.warn("retrying model invocation: executionId={}, responseId={}, retryCount={}/{}, delayMs={}",
                             command.executionId(), failedResponseId, retryContext.retryCount(),

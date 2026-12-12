@@ -8,6 +8,8 @@ import com.summit.core.conversation.api.ResponseIdGenerator;
 import com.summit.core.conversation.event.AgentEventPublisher;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.McpToolScope;
+import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.model.ModelChatCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.ExecutionRuntime;
 import com.summit.core.runtime.RuntimeFactory;
@@ -60,12 +62,14 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
     private final RuntimeBoundaryChecker boundaryChecker;
 
     @Override
-    public ExecutionRuntime createRuntime(ModelInvoker modelInvoker, Workspace workspace, McpToolScope mcpToolScope) {
+    public ExecutionRuntime createRuntime(ModelInvoker<ModelChatCommand, ChatResponseEntity> modelInvoker,
+                                         Workspace workspace, McpToolScope mcpToolScope) {
         return createRuntime(modelInvoker, workspace, mcpToolScope, null);
     }
 
     @Override
-    public ExecutionRuntime createRuntime(ModelInvoker modelInvoker, Workspace workspace, McpToolScope mcpToolScope,
+    public ExecutionRuntime createRuntime(ModelInvoker<ModelChatCommand, ChatResponseEntity> modelInvoker,
+                                         Workspace workspace, McpToolScope mcpToolScope,
                                          Boolean supportsVision) {
         return new RuntimeProcessorTemplate(
                 RuntimeContext.builder()

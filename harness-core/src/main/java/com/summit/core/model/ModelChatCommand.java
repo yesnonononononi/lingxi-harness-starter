@@ -26,11 +26,8 @@ public record ModelChatCommand(
         ModelInvocationUsage invocationUsage,
         Runnable beforeAttempt,
         Map<String, Object> eventMetaData
-) {
+) implements ModelCommand {
     public ModelChatCommand {
         eventMetaData = eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
-    }
-    public boolean requireRetry() {
-        return retryConfig != null && retryConfig.isEnabled();
     }
 }
