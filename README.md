@@ -523,7 +523,9 @@ AgentRequest request = AgentRequest.builder()
 `AudioGenerationOptions` carries `voice`, `responseFormat`, `speed` (0.25 - 4.0) and `instructions`;
 an absent field keeps the provider's own default. `responseFormat` decides the mime type of the
 attachment (`mp3`, the default, and `wav`, `opus`, `aac`, `flac`, `pcm` each map to their own).
-Speech reports no token usage, so `getTokenUsage()` stays null instead of claiming an empty one.
+Speech reports no token usage, so `getTokenUsage()` stays null instead of claiming an empty one, and a
+synthesized payload above `Audio.MAX_INLINE_BASE64_LENGTH` (20 MB of base64) is refused rather than
+carried into the conversation. A transcription upload has no such ceiling: it is read, not stored.
 
 Transcription is a direct call, because nothing in the loop reads the text it returns:
 
@@ -537,8 +539,7 @@ TokenUsageEntity usage = transcript.usage(); // token usage when the provider re
 ```
 
 Transcription reads inline audio only: `Audio.from(URI)` is a valid value but its URL is not fetched
-here, and a payload above `Audio.MAX_INLINE_BASE64_LENGTH` (20 MB of base64) is refused rather than
-carried. `language`, `prompt` and `responseFormat` are optional and omitted from the request when
+here. `language`, `prompt` and `responseFormat` are optional and omitted from the request when
 unset.
 
 Both modalities share one attachment holder: `AiMessageEntity.getImages()` / `getAudios()` read
