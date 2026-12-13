@@ -376,7 +376,7 @@ class CompactionStateMachineTest {
                 return 0; // These state-machine cases script the trigger; pruning size is tested separately.
             }
         };
-        DefaultModelCompacter modelCompacter = DefaultModelCompacter.builder().models(ignored -> model)
+        DefaultModelCompacter modelCompacter = TestCompactionModels.compacter(model)
                 .conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
         AgentConfig agentConfig = AgentConfig.builder()

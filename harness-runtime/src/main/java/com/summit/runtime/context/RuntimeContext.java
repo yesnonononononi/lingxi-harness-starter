@@ -11,7 +11,7 @@ import com.summit.core.conversation.api.ResponseIdGenerator;
 import com.summit.core.conversation.event.AgentEventPublisher;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.McpToolScope;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.loop.*;
 import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;

@@ -7,11 +7,14 @@ import com.summit.core.conf.McpConfig;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.mcp.ScopeMcpProvider;
+import com.summit.core.model.ModelGateway;
+import com.summit.core.model.ModelInvoker;
 import com.summit.core.model.ModelProtocol;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.model.command.ModelCommand;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
@@ -27,12 +30,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AgentSensitiveDataConfigurationTest {
 
-    private static final ModelConfig RESOLVED = ModelConfig.builder().protocol(ModelProtocol.OPENAI)
+    private static final TextModelConfig RESOLVED = TextModelConfig.builder().protocol(ModelProtocol.OPENAI)
             .baseUrl("http://localhost/v1").apiKey("resolved-key").modelName("resolved-model").build();
 
     @Test
@@ -43,9 +47,24 @@ class AgentSensitiveDataConfigurationTest {
             context.registerBean(RuntimeLifeStyleManager.class,
                     () -> new DefaultRuntimeLifeStyleManager(context.getBean(RuntimeEventPublisher.class)));
             context.registerBean(RuntimeFactory.class, () -> (invoker, workspace, scope) -> execution -> execution);
-            context.registerBean(RequestModelInvokerFactory.class, () -> (ModelConfig config) -> {
-                assertSame(RESOLVED, config);
-                return new RequestModelInvokerFactory.Selection(command -> null, false);
+            context.registerBean(ModelGateway.class, () -> new ModelGateway() {
+                @Override
+                public <CF extends ModelConfig, R, C extends ModelCommand<CF, R>> ModelInvoker<C, R> invoker(
+                        CF config, Class<C> commandType) {
+                    assertSame(RESOLVED, config);
+                    return command -> null;
+                }
+
+                @Override
+                public <CF extends ModelConfig, R, C extends ModelCommand<CF, R>> R invoke(
+                        CF config, Class<C> commandType, Supplier<C> command) {
+                    throw new AssertionError("The stubbed runtime never invokes the model");
+                }
+
+                @Override
+                public boolean supports(ModelProtocol protocol, Class<? extends ModelCommand<?, ?>> commandType) {
+                    throw new AssertionError("The stubbed runtime never routes by capability");
+                }
             });
             context.registerBean(WorkspaceResolver.class,
                     () -> new DefaultWorkspaceResolver(List.of(new LocalWorkspaceProvider())));

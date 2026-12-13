@@ -15,7 +15,6 @@ import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProvider;
-import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.runtime.conversation.DefaultConversationManager;
@@ -56,22 +55,15 @@ class CompactionThinkingResidueTest {
     private static final String THINKING_ATTR_SIGNATURE = "signature";
 
     private final AtomicReference<ChatRequestEntity> compactRequest = new AtomicReference<>();
-    private final ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>(List.of(new ModelProvider<>() {
-        public ModelProtocol protocol() { return ModelProtocol.OPENAI; }
-        public ChatModel create(ModelConfig config) {
-            return request -> {
-                compactRequest.set(request);
-                return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
-                        .text(SUMMARY_JSON).build()).build();
-            };
-        }
-    }));
+    private final ChatModel compactModel = request -> {
+        compactRequest.set(request);
+        return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
+                .text(SUMMARY_JSON).build()).build();
+    };
 
     private DefaultModelCompacter compacter() {
-        ChatModel compactModel = providers.create(ModelConfig.builder().modelName("compact")
-                .protocol(ModelProtocol.OPENAI).build());
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        return DefaultModelCompacter.builder().models(ignored -> compactModel)
+        return TestCompactionModels.compacter(compactModel)
                 .executions(new InMemoryActiveExecutionRegistry()).conversationManager(conversations)
                 .contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(new ContextUsageReporter(new DefaultTokenizer(), 10_000, new ContextEventPublisher(List.of()), 1))

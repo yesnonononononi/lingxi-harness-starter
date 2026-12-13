@@ -14,7 +14,7 @@ import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
@@ -347,7 +347,7 @@ class PrunedContextWireAcceptanceTest {
     /** Sends one request through the chosen provider and returns the JSON that reached the wire. */
     private static JsonNode wire(Endpoint endpoint, List<Message> messages, boolean anthropic)
             throws Exception {
-        ModelConfig config = ModelConfig.builder()
+        TextModelConfig config = TextModelConfig.builder()
                 .baseUrl(endpoint.endpoint(anthropic ? "/v1/messages" : "/v1/chat/completions"))
                 .apiKey("test-key")
                 .modelName(anthropic ? "claude-sonnet-4-6" : "gpt-test")

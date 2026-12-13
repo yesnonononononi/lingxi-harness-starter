@@ -2,6 +2,7 @@ package com.summit.core.model.audio;
 
 import com.summit.core.agent.Audio;
 import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.model.Model;
 
 /**
  * Audio modality model: reads text aloud and turns speech back into text.
@@ -10,7 +11,7 @@ import com.summit.core.conversation.api.ChatResponseEntity;
  * connection; a provider that cannot serve one of them fails that call loudly instead of silently
  * degrading.</p>
  */
-public interface AudioModel {
+public interface AudioModel extends Model {
 
     /**
      * Reads the given text aloud.

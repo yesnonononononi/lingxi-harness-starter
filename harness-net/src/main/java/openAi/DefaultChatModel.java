@@ -1,10 +1,9 @@
 package openAi;
 
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.model.chat.ChatModel;
-import com.summit.core.model.streaming.StreamingChatModel;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import com.summit.core.model.streaming.StreamingHandler;
 import lombok.Builder;
@@ -14,14 +13,14 @@ import java.net.http.HttpClient;
 import java.util.concurrent.atomic.AtomicBoolean;
 @Builder
 @RequiredArgsConstructor
-public class DefaultChatModel implements ChatModel , StreamingChatModel {
-    private final ModelConfig modelConfig;
+public class DefaultChatModel implements ChatModel {
+    private final TextModelConfig modelConfig;
     private final ModelChatResolver modelChatResolver;
     private final HttpClient httpClient;
 
     @Override
     public ChatResponseEntity chat(ChatRequestEntity request) {
-        ModelConfig synchronous = modelConfig.toBuilder().stream(false).build();
+        TextModelConfig synchronous = modelConfig.toBuilder().stream(false).build();
         return modelChatResolver.resolve(httpClient, synchronous, request, null, null);
     }
 

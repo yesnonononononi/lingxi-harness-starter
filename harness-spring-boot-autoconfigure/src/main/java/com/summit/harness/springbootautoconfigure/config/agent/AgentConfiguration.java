@@ -5,7 +5,7 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.ScopeMcpProvider;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.ExecutionControl;
 import com.summit.core.runtime.loop.ExecutionRepository;
@@ -33,7 +33,7 @@ public class AgentConfiguration {
     @ConditionalOnMissingBean(ChatAgent.class)
     public ChatAgent defaultChatAgent(
             RuntimeFactory defaultRuntimeFactory,
-            RequestModelInvokerFactory modelInvokerFactory,
+            ModelGateway modelGateway,
             WorkspaceResolver workspaceResolver,
             ScopeMcpProvider scopeMcpProvider,
             ExecutionRepository executionRepository,
@@ -49,7 +49,7 @@ public class AgentConfiguration {
                 .mcpConfigSensitiveDataProvider(mcpConfigSensitiveDataProvider.getIfAvailable())
                 .modelConfigSensitiveDataProvider(modelConfigSensitiveDataProvider.getIfAvailable())
                 .scopeMcpProvider(scopeMcpProvider)
-                .modelInvokerFactory(modelInvokerFactory)
+                .modelGateway(modelGateway)
                 .build();
     }
 

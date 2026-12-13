@@ -7,6 +7,7 @@ import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.conf.ModelRetryConfig;
+import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.event.AgentCompleteTextEvent;
 import com.summit.core.conversation.event.ExecutionCancelledEvent;
@@ -19,10 +20,9 @@ import com.summit.core.conversation.event.TokenInfo;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.model.chat.ChatModel;
-import com.summit.core.model.streaming.StreamingChatModel;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import com.summit.core.model.streaming.StreamingHandler;
 import com.summit.core.runtime.RuntimeListener;
@@ -42,11 +42,11 @@ import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
 import com.summit.runtime.loop.RuntimeProcessorTemplate;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
+import com.summit.runtime.model.invoker.DefaultChatModelInvoker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import com.summit.core.conversation.event.AgentEventPublisher;
@@ -64,6 +64,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -453,9 +454,20 @@ class ModelInvocationUsageIntegrationTest {
 
         private void runSync(ChatModel model) { execute(new DefaultChatModelInvoker(model)); }
 
-        private void runStream(StreamingChatModel model) {
+        private void runStream(BiConsumer<ChatRequestEntity, StreamingChatResponseHandler> stream) {
             execution.setStreaming(true);
-            execute(new DefaultStreamingModelInvoker(model));
+            ChatModel model = new ChatModel() {
+                @Override
+                public ChatResponseEntity chat(ChatRequestEntity request) {
+                    throw new AssertionError("a streaming fixture is driven through its handler");
+                }
+
+                @Override
+                public void chat(ChatRequestEntity request, StreamingChatResponseHandler handler) {
+                    stream.accept(request, handler);
+                }
+            };
+            execute(new DefaultChatModelInvoker(model));
         }
 
         private void execute(ModelInvoker<ModelChatCommand, ChatResponseEntity> invoker) {

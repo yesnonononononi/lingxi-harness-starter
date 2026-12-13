@@ -3,7 +3,8 @@ package openAi;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.summit.core.agent.Image;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.ImageOptions;
+import com.summit.core.conf.VisionModelConfig;
 import com.summit.core.model.image.ImageGenerationOptions;
 import com.summit.core.model.image.ImageModel;
 import openAi.image.DefaultImageModel;
@@ -40,7 +41,7 @@ class ImageProviderWireContractTest {
     @Test
     void perCallSpecificationsInheritDefaultsAndReuseOneTransportWithoutMutatingConfiguration() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            var config = config(endpoint, GENERATIONS).imageOptions(new ModelConfig.ImageOptions("high", "1024x1024",
+            var config = config(endpoint, GENERATIONS).imageOptions(new ImageOptions("high", "1024x1024",
                     Map.of("X-Route", "images"), 2)).build();
             var model = endpoint.create(config);
             assertEquals(2, model.generate("default").getMeta().getImages().size());
@@ -67,7 +68,7 @@ class ImageProviderWireContractTest {
     void concurrentOverridesAreIsolatedAndLeaveTheDefaultModelIntact() throws Exception {
         try (Endpoint endpoint = new Endpoint(); var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             var model = endpoint.create(config(endpoint, GENERATIONS)
-                    .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", null)).build());
+                    .imageOptions(new ImageOptions("high", "1024x1024", null)).build());
             CountDownLatch start = new CountDownLatch(1);
             var futures = new ArrayList<Future<?>>();
             for (int i = 0; i < 8; i++) {
@@ -105,7 +106,7 @@ class ImageProviderWireContractTest {
     void singleAndBatchGenerationCarryOptionsAndParseImagesAndUsage() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
             var model = endpoint.create(config(endpoint, GENERATIONS)
-                    .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", Map.of("X-Route", "images"))).build());
+                    .imageOptions(new ImageOptions("high", "1024x1024", Map.of("X-Route", "images"))).build());
             var single = model.generate("draw a tree");
             Request first = endpoint.take();
             var body = mapper.readTree(first.body());
@@ -138,7 +139,7 @@ class ImageProviderWireContractTest {
     void absentOrBlankImageOptionsUseSdkDefaults(boolean blankOptions) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
             var builder = config(endpoint, GENERATIONS);
-            if (blankOptions) builder.imageOptions(new ModelConfig.ImageOptions(" ", "", null));
+            if (blankOptions) builder.imageOptions(new ImageOptions(" ", "", null));
             endpoint.create(builder.build()).generate("draw");
             Request request = endpoint.take();
             var body = mapper.readTree(request.body());
@@ -153,7 +154,7 @@ class ImageProviderWireContractTest {
     void editsUploadImageAndOptionalMaskAsMultipart(boolean masked) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
             var model = endpoint.create(config(endpoint, EDITS)
-                    .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", Map.of("X-Route", "edits"))).build());
+                    .imageOptions(new ImageOptions("high", "1024x1024", Map.of("X-Route", "edits"))).build());
             Image image = Image.from(Base64.getEncoder().encodeToString("original-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)), "image/jpeg");
             Image mask = Image.from(Base64.getEncoder().encodeToString("mask-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)));
             var response = masked ? model.edit(image, mask, "replace sky") : model.edit(image, "replace sky");
@@ -205,7 +206,7 @@ class ImageProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void editOverridesReachMultipartWithoutMutatingDefaultsOrRebuildingTransport(boolean masked) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig configuration = config(endpoint, EDITS).imageOptions(new ModelConfig.ImageOptions(
+            VisionModelConfig configuration = config(endpoint, EDITS).imageOptions(new ImageOptions(
                     "high", "1024x1024", Map.of("X-Route", "edits"), 2)).build();
             ImageModel model = endpoint.create(configuration);
             Image image = Image.from(Base64.getEncoder().encodeToString("original-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)), "image/jpeg");
@@ -280,8 +281,8 @@ class ImageProviderWireContractTest {
         }
     }
 
-    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint, String path) {
-        return ModelConfig.builder().baseUrl(endpoint.endpoint(path)).apiKey("test-key").modelName("openAi.image-test")
+    private VisionModelConfig.VisionModelConfigBuilder<?, ?> config(Endpoint endpoint, String path) {
+        return VisionModelConfig.builder().baseUrl(endpoint.endpoint(path)).apiKey("test-key").modelName("openAi.image-test")
                 .timeout(Duration.ofSeconds(5)).maxRetries(0);
     }
 
@@ -290,7 +291,7 @@ class ImageProviderWireContractTest {
     private final class Endpoint implements AutoCloseable {
         private final HttpClient client = HttpClient.newHttpClient();
 
-        private ImageModel create(ModelConfig configuration) {
+        private ImageModel create(VisionModelConfig configuration) {
             return new DefaultImageModel(client, mapper, configuration.toBuilder().build());
         }
         private final HttpServer server;

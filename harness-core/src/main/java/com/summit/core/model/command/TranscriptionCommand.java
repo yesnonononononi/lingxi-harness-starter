@@ -1,29 +1,33 @@
-package com.summit.core.model;
+package com.summit.core.model.command;
 
+import com.summit.core.agent.Audio;
+import com.summit.core.conf.AudioModelConfig;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
-import com.summit.core.model.image.ImageGenerationOptions;
+import com.summit.core.model.ModelInvocationUsage;
+import com.summit.core.model.audio.Transcription;
+import com.summit.core.model.audio.TranscriptionOptions;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import lombok.Builder;
 
 import java.util.Map;
 
-/** One image invocation: the prompt, its per-call options, and the control surface of a model call. */
+/** One speech-to-text invocation: the recording to transcribe, and the per-call options for it. */
 @Builder
-public record ImageCommand(
+public record TranscriptionCommand(
         String executionId,
         String responseId,
-        String prompt,
-        ImageGenerationOptions imageOptions,
+        Audio audio,
+        TranscriptionOptions options,
         ExecutionControlSignal signal,
         RuntimeEventPublisher runtimeEventPublisher,
         ModelRetryConfig retryConfig,
         ModelInvocationUsage invocationUsage,
         Runnable beforeAttempt,
         Map<String, Object> eventMetaData
-) implements ModelCommand {
+) implements ModelCommand<AudioModelConfig, Transcription> {
 
-    public ImageCommand {
+    public TranscriptionCommand {
         eventMetaData = eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
     }
 }

@@ -80,33 +80,33 @@ public abstract class ModelConfig {
         return !Boolean.FALSE.equals(declared);
     }
 
-    /** This selection read as the text capability, for chat and summarization call sites. */
+    /** This configuration read as the text family, for chat and summarization call sites. */
     public TextModelConfig asText() {
-        return asCapability(TextModelConfig.class, "text");
+        return asFamily(TextModelConfig.class, "text");
     }
 
-    /** This selection read as the vision capability, for image generation and editing call sites. */
+    /** This configuration read as the vision family, for image generation and editing call sites. */
     public VisionModelConfig asVision() {
-        return asCapability(VisionModelConfig.class, "vision");
+        return asFamily(VisionModelConfig.class, "vision");
     }
 
-    /** This selection read as the audio capability, for speech synthesis and transcription call sites. */
+    /** This configuration read as the audio family, for speech synthesis and transcription call sites. */
     public AudioModelConfig asAudio() {
-        return asCapability(AudioModelConfig.class, "audio");
+        return asFamily(AudioModelConfig.class, "audio");
     }
 
     /**
-     * The single place one capability is demanded of a selection, so every call site fails the same way.
+     * The single place one configuration family is demanded, so every call site fails the same way.
      *
-     * @param capability the subclass that serves the capability the caller needs
-     * @param label      capability name used in the failure message
-     * @return this selection, typed
+     * @param family the subclass that serves the family the caller needs
+     * @param label  family name used in the failure message
+     * @return this configuration, typed
      */
-    private <C extends ModelConfig> C asCapability(Class<C> capability, String label) {
-        if (!capability.isInstance(this)) {
+    private <C extends ModelConfig> C asFamily(Class<C> family, String label) {
+        if (!family.isInstance(this)) {
             throw new IllegalArgumentException("A " + label + " model configuration is required, but this one is "
                     + getClass().getSimpleName());
         }
-        return capability.cast(this);
+        return family.cast(this);
     }
 }

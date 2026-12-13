@@ -13,7 +13,6 @@ import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.mcp.McpToolScope;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.ContextUsageReporter;
@@ -31,7 +30,7 @@ import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
-import com.summit.runtime.model.DefaultChatModelInvoker;
+import com.summit.runtime.model.invoker.DefaultChatModelInvoker;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

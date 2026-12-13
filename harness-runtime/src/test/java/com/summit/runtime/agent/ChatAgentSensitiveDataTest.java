@@ -8,10 +8,13 @@ import com.summit.core.conf.McpConfig;
 import com.summit.core.conf.McpTransport;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.mcp.McpToolScope;
+import com.summit.core.model.ModelGateway;
+import com.summit.core.model.ModelInvoker;
 import com.summit.core.model.ModelProtocol;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.model.command.ModelCommand;
 import com.summit.runtime.workspace.DefaultWorkspaceResolver;
 import com.summit.runtime.workspace.LocalWorkspaceProvider;
 import org.junit.jupiter.api.Test;
@@ -30,7 +33,7 @@ class ChatAgentSensitiveDataTest {
     @Test
     void restoredExecutionResolvesBothExactRevisionsWithoutPersistingResolvedSecrets() throws Exception {
         ObjectMapper mapper = ExecutionJson.newObjectMapper();
-        ModelConfig model = ModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
+        TextModelConfig model = TextModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
                 .modelName("model").apiKey("model-secret-canary").build();
         McpConfig mcp = servers();
         assertTrue(mapper.writeValueAsString(model).contains("model-secret-canary"));
@@ -47,12 +50,24 @@ class ChatAgentSensitiveDataTest {
                     references.add("mcp:" + id + ":" + version);
                     return mcp;
                 })
-                .modelInvokerFactory(new RequestModelInvokerFactory() {
-                    public Selection select(ModelConfig config) {
+                .modelGateway(new ModelGateway() {
+                    @Override
+                    public <CF extends ModelConfig, R, C extends ModelCommand<CF, R>> ModelInvoker<C, R> invoker(
+                            CF config, Class<C> commandType) {
                         selectedModel.set(config);
-                        return new Selection(command -> null, false);
+                        return command -> null;
                     }
-                    public Selection select(String provider) { throw new AssertionError("configuration is required"); }
+
+                    @Override
+                    public <CF extends ModelConfig, R, C extends ModelCommand<CF, R>> R invoke(
+                            CF config, Class<C> commandType, java.util.function.Supplier<C> command) {
+                        throw new AssertionError("a single invocation is not part of this contract");
+                    }
+
+                    @Override
+                    public boolean supports(ModelProtocol protocol, Class<? extends ModelCommand<?, ?>> commandType) {
+                        return true;
+                    }
                 })
                 .workspaceResolver(new DefaultWorkspaceResolver(List.of(new LocalWorkspaceProvider())))
                 .scopeMcpProvider(config -> {
@@ -96,7 +111,7 @@ class ChatAgentSensitiveDataTest {
     @Test
     void aRequestWithoutAReferenceIsRejected() {
         ChatAgent agent = DefaultChatAgent.builder()
-                .modelConfigSensitiveDataProvider((id, version) -> ModelConfig.builder().build()).build();
+                .modelConfigSensitiveDataProvider((id, version) -> TextModelConfig.builder().build()).build();
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> agent.resolveModelConfig(AgentRequest.builder().build()));
         assertTrue(failure.getMessage().contains("modelConfigSpec"));

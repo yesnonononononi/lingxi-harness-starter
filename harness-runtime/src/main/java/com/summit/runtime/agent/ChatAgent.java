@@ -11,7 +11,8 @@ import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.mcp.ScopeMcpProvider;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.model.ModelGateway;
+import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.runtime.ExecutionRuntime;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.ExecutionControl;
@@ -41,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @SuperBuilder
 public abstract class ChatAgent implements Agent {
     protected final RuntimeFactory defaultRuntimeFactory;
-    protected final RequestModelInvokerFactory modelInvokerFactory;
+    protected final ModelGateway modelGateway;
     protected final WorkspaceResolver workspaceResolver;
     private final ScopeMcpProvider scopeMcpProvider;
     private final ExecutionRepository executionRepository;
@@ -111,27 +112,33 @@ public abstract class ChatAgent implements Agent {
 
         Workspace workspace = resolveWorkspace(agentRequest);
 
-        RequestModelInvokerFactory.Selection model = findSelection(agentRequest);
+        TextModelConfig config = invocationConfig(agentRequest);
 
-        execution.setStreaming(model.streaming());
+        execution.setStreaming(config.isStream());
 
         McpToolScope mcpToolScope = openMcpScope(execution, workspace);
 
         return defaultRuntimeFactory.createRuntime(
-                model.invoker(),
+                modelGateway.invoker(config, ModelChatCommand.class),
                 workspace,
                 mcpToolScope,
-                model.supportsVision()
+                config.visionSupported()
         );
     }
 
-    protected RequestModelInvokerFactory.Selection findSelection(AgentRequest agentRequest) {
+    /**
+     * The configuration this invocation runs on.
+     *
+     * <p>Runtime retries own control, attempt identity and budget, so a request that configured them
+     * switches the SDK's own retries off: multiplying the two would turn one logical attempt into
+     * several wire calls nobody can account for.</p>
+     */
+    protected TextModelConfig invocationConfig(AgentRequest agentRequest) {
         TextModelConfig config = resolveModelConfig(agentRequest);
         if (agentRequest.getRetryConfig() != null && agentRequest.getRetryConfig().isEnabled()) {
-            // Runtime retries own control, attempt identity and budget; SDK retries must not multiply them.
-            config = config.toBuilder().maxRetries(0).build();
+            return config.toBuilder().maxRetries(0).build();
         }
-        return this.modelInvokerFactory.select(config);
+        return config;
     }
 
     /**

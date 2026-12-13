@@ -16,7 +16,8 @@ import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.ContextUpdateEvent;
 import com.summit.core.conversation.message.*;
-import com.summit.core.model.chat.ChatModel;
+import com.summit.core.model.ModelGateway;
+import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.tool.ToolExecuteResult;
@@ -50,7 +51,8 @@ import java.util.function.Function;
 @Builder
 public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private final Function<AgentRequest, ChatModel> models;
+    private final Function<AgentRequest, RequestCompactModelResolver.CompactionModel> compactionModels;
+    private final ModelGateway modelGateway;
     private final ExecutionRepository executions;
     private final ConversationManager conversationManager;
     private final ContextAttachmentProvider contextAttachmentProvider;
@@ -118,15 +120,26 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
         StringBuilder payload = new StringBuilder(ContextCompactionPrompt.INPUT_HEADER).append(history);
         attachment.ifPresent(value -> payload.append("\n\n[PROTECTED APPLICATION STATE]\n").append(value));
         payload.append(ContextCompactionPrompt.INPUT_FOOTER);
-        ChatResponseEntity response = models.apply(request)
-                .chat(ChatRequestEntity.builder()
-                        .messages(List.of(
-                                SystemMessageEntity.builder()
-                                        .text(prompt)
-                                        .build(),
-                                UserMessageEntity.from(payload.toString()))
-                        )
-                        .build());
+        ChatRequestEntity chatRequest = ChatRequestEntity.builder()
+                .messages(List.of(
+                        SystemMessageEntity.builder()
+                                .text(prompt)
+                                .build(),
+                        UserMessageEntity.from(payload.toString())))
+                .build();
+        RequestCompactModelResolver.CompactionModel model = compactionModels.apply(request);
+        ChatResponseEntity response;
+        try {
+            response = modelGateway.invoke(model.config(), ModelChatCommand.class,
+                    () -> ModelChatCommand.builder()
+                            .chatRequest(chatRequest)
+                            .retryConfig(model.retryConfig())
+                            .build());
+        } catch (RuntimeException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IllegalStateException("Context compaction model call failed", error);
+        }
         return response.getAiMessageEntity().text();
     }
 

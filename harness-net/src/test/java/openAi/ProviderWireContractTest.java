@@ -4,7 +4,8 @@ import anthropic.AnthropicChatModel;
 import java.net.http.HttpClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.AnthropicOptions;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.message.Message;
@@ -39,7 +40,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void openAiReportsTransportIoAsRetryable(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint(true)) {
-            ModelConfig config = config(endpoint, "gpt-test", CHAT).build();
+            TextModelConfig config = config(endpoint, "gpt-test", CHAT).build();
             List<Message> messages = List.of(UserMessageEntity.from("question"));
             Throwable failure = streaming
                     ? assertThrows(ExecutionException.class, () -> call(endpoint, config, true, messages, false)).getCause()
@@ -53,7 +54,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicEffortAndSignedThinkingSurviveTwoModelRounds(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
             ChatResponseEntity first = call(endpoint, config, streaming, List.of(UserMessageEntity.from("question")), true);
             JsonNode firstRequest = endpoint.requests.poll(10, TimeUnit.SECONDS);
             assertNotNull(firstRequest);
@@ -104,8 +105,8 @@ class ProviderWireContractTest {
     private static final String CHAT = "/v1/chat/completions";
     private static final String MESSAGES = "/v1/messages";
 
-    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint, String model, String path) {
-        return ModelConfig.builder().baseUrl(endpoint.endpoint(path)).apiKey("test-key").modelName(model)
+    private TextModelConfig.TextModelConfigBuilder<?, ?> config(Endpoint endpoint, String model, String path) {
+        return TextModelConfig.builder().baseUrl(endpoint.endpoint(path)).apiKey("test-key").modelName(model)
                 .timeout(Duration.ofSeconds(10)).maxTokens(4096).sendThinking(true).returnThinking(true);
     }
 
@@ -158,7 +159,7 @@ class ProviderWireContractTest {
     @Test
     void openAiCompactionOmitsUnspecifiedReasoningEffortAndRetainsExplicitValues() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "gpt-test", CHAT).sendThinking(false).returnThinking(false).build();
+            TextModelConfig config = config(endpoint, "gpt-test", CHAT).sendThinking(false).returnThinking(false).build();
             ChatRequestEntity request = ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("summarize"))).build();
             endpoint.openAi(config).chat(request);
@@ -181,7 +182,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicMarksReusablePrefixOnlyWhenPromptCacheEnabled(boolean enabled) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).anthropicOptions(ModelConfig.AnthropicOptions.builder().promptCache(enabled).build()).build();
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).anthropicOptions(AnthropicOptions.builder().promptCache(enabled).build()).build();
             ToolDefinition<?> lookup = ToolDefinition.builder()
                     .id("lookup").name("lookup").description("Lookup something")
                     .maxOutput(100).timeout(5L)
@@ -211,8 +212,8 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicSendsAutomaticCacheControlOnlyWhenConversationCachingEnabled(boolean enabled) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES)
-                    .anthropicOptions(ModelConfig.AnthropicOptions.builder()
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES)
+                    .anthropicOptions(AnthropicOptions.builder()
                             .promptCacheConversation(enabled).promptCacheTtl("1h").build()).build();
             call(endpoint, config, false, List.of(UserMessageEntity.from("question")), true);
 
@@ -234,7 +235,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicDropsThinkingBoundToAnotherToolList(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
             ToolDefinition<?> lookup = definition("lookup");
             ChatRequestEntity firstRequest = ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("question"))).tools(List.of(lookup)).build();
@@ -265,7 +266,7 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void anthropicKeepsThinkingWhileTheToolListIsUnchanged(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            ModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
             ToolDefinition<?> lookup = definition("lookup");
             ChatResponseEntity first = call(endpoint, config, streaming, ChatRequestEntity.builder()
                     .messages(List.of(UserMessageEntity.from("question"))).tools(List.of(lookup)).build(), true);
@@ -294,20 +295,20 @@ class ProviderWireContractTest {
                 .build();
     }
 
-    private ChatResponseEntity call(Endpoint endpoint, ModelConfig config, boolean streaming, List<Message> messages,
+    private ChatResponseEntity call(Endpoint endpoint, TextModelConfig config, boolean streaming, List<Message> messages,
                                     boolean anthropic) throws Exception {
         return call(endpoint, config, streaming, ChatRequestEntity.builder().messages(messages).build(), anthropic);
     }
 
-    private ChatResponseEntity call(Endpoint endpoint, ModelConfig config, boolean streaming, ChatRequestEntity request,
+    private ChatResponseEntity call(Endpoint endpoint, TextModelConfig config, boolean streaming, ChatRequestEntity request,
                                     boolean anthropic) throws Exception {
         if (!streaming) {
             com.summit.core.model.chat.ChatModel model = anthropic ? endpoint.anthropic(config) : endpoint.openAi(config);
             return model.chat(request);
         }
         CompletableFuture<ChatResponseEntity> completed = new CompletableFuture<>();
-        com.summit.core.model.streaming.StreamingChatModel model = anthropic ? endpoint.anthropic(config) : endpoint.openAi(config);
-        model.chat(request, new StreamingChatResponseHandler() {
+        com.summit.core.model.chat.ChatModel streamingModel = anthropic ? endpoint.anthropic(config) : endpoint.openAi(config);
+        streamingModel.chat(request, new StreamingChatResponseHandler() {
             public void onPartialResponse(String text, StreamingHandler handle) {}
             public void onPartialThinking(String text, StreamingHandler handle) {}
             public void onFinalResponse(ChatResponseEntity response) { completed.complete(response); }
@@ -321,11 +322,11 @@ class ProviderWireContractTest {
         private final HttpClient client = HttpClient.newHttpClient();
         private final ObjectMapper mapper = new ObjectMapper();
 
-        private AnthropicChatModel anthropic(ModelConfig config) {
+        private AnthropicChatModel anthropic(TextModelConfig config) {
             return new AnthropicChatModel(config, client, mapper);
         }
 
-        private DefaultChatModel openAi(ModelConfig config) {
+        private DefaultChatModel openAi(TextModelConfig config) {
             var resolver = new ModelChatResolver(new RequestBodyFactory(new MessageSerializer(mapper), mapper),
                     mapper, new ResponseSerializer());
             return new DefaultChatModel(config, resolver, client);

@@ -6,13 +6,12 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.McpConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.Message;
-import com.summit.core.model.chat.ChatModel;
-import com.summit.core.model.ModelProviderRegistry;
-import com.summit.core.model.ModelProvider;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.skill.SkillLoader;
@@ -22,6 +21,7 @@ import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProp
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
 import com.summit.runtime.compact.RequestCompactModelResolver;
+import com.summit.runtime.model.DefaultModelGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -29,35 +29,23 @@ import org.springframework.context.annotation.Configuration;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConversationSkillConfigurationTest {
     @Test
     void compactionResolvesTheTypedRequestRevisionProvider() {
-        List<ModelConfig> selected = new ArrayList<>();
-        ModelProvider<ChatModel> recorder = new ModelProvider<>() {
-            @Override
-            public ModelProtocol protocol() {
-                return ModelProtocol.OPENAI;
-            }
-
-            @Override
-            public ChatModel create(ModelConfig config) {
-                selected.add(config);
-                return request -> null;
-            }
-        };
-        try (AnnotationConfigApplicationContext context = context(false, List.of(recorder))) {
+        try (AnnotationConfigApplicationContext context = context(false)) {
             context.register(RequestRevisionConfiguration.class);
             context.refresh();
-            context.getBean(RequestCompactModelResolver.class).resolve(AgentRequest.builder()
-                    .modelConfigSpec(new SensitiveDataSpec(31L, 2)).build());
-            assertEquals("https://request.example/v1", selected.getFirst().getBaseUrl());
-            assertEquals("request-key", selected.getFirst().getApiKey());
-            // 压缩调用跟它服务的请求同一种线路：复用连接不等于重建协议
-            assertEquals(ModelProtocol.OPENAI, selected.getFirst().getProtocol());
+            TextModelConfig compaction = context.getBean(RequestCompactModelResolver.class)
+                    .resolve(AgentRequest.builder()
+                            .modelConfigSpec(new SensitiveDataSpec(31L, 2)).build())
+                    .config();
+            assertEquals("https://request.example/v1", compaction.getBaseUrl());
+            assertEquals("request-key", compaction.getApiKey());
+            // Same protocol as the request it serves: reusing the connection is not rebuilding the wire.
+            assertEquals(ModelProtocol.OPENAI, compaction.getProtocol());
         }
     }
 
@@ -68,7 +56,7 @@ class ConversationSkillConfigurationTest {
             return (id, version) -> {
                 assertEquals(31L, id.longValue());
                 assertEquals(2, version);
-                return ModelConfig.builder().baseUrl("https://request.example/v1").apiKey("request-key")
+                return TextModelConfig.builder().baseUrl("https://request.example/v1").apiKey("request-key")
                         .modelName("request-model").protocol(ModelProtocol.OPENAI).reuseModelForCompaction(true).build();
             };
         }
@@ -81,7 +69,7 @@ class ConversationSkillConfigurationTest {
 
     @Test
     void customResolverReplacesDefault() {
-        try (AnnotationConfigApplicationContext context = context(false, List.of())) {
+        try (AnnotationConfigApplicationContext context = context(false)) {
             SkillResolver custom = path -> new SkillResume("custom", "custom format", path.toString());
             context.registerBean("customResolver", SkillResolver.class, () -> custom);
             context.refresh();
@@ -92,7 +80,7 @@ class ConversationSkillConfigurationTest {
 
     @Test
     void missingCommonMarkDoesNotBreakStartupWithoutSkillRequests() {
-        try (AnnotationConfigApplicationContext context = context(true, List.of())) {
+        try (AnnotationConfigApplicationContext context = context(true)) {
             context.refresh();
             assertTrue(context.getBeansOfType(SkillResolver.class).isEmpty());
             assertNotNull(context.getBean(ConversationManager.class));
@@ -103,7 +91,7 @@ class ConversationSkillConfigurationTest {
 
     @Test
     void customLoaderDoesNotRequireCommonMark() {
-        try (AnnotationConfigApplicationContext context = context(true, List.of())) {
+        try (AnnotationConfigApplicationContext context = context(true)) {
             SkillLoader custom = new SkillLoader() {
                 public SkillResolver provideSkillResolver() { return null; }
                 public List<SkillResume> load(SkillConfig config) {
@@ -117,7 +105,7 @@ class ConversationSkillConfigurationTest {
         }
     }
 
-    private AnnotationConfigApplicationContext context(boolean hideCommonMark, List<ModelProvider<ChatModel>> providers) {
+    private AnnotationConfigApplicationContext context(boolean hideCommonMark) {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         if (hideCommonMark) context.setClassLoader(new ClassLoader(getClass().getClassLoader()) {
             @Override
@@ -133,7 +121,7 @@ class ConversationSkillConfigurationTest {
         context.registerBean(AgentConfig.class, () -> AgentConfig.builder().build());
         context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
         context.registerBean(AgentLoopProperties.class, AgentLoopProperties::new);
-        context.registerBean(ModelProviderRegistry.class, () -> new ModelProviderRegistry<>(providers));
+        context.registerBean(ModelGateway.class, () -> DefaultModelGateway.withBuiltInBindings(List.of()));
         context.registerBean(ExecutionRepository.class, () -> new InMemoryActiveExecutionRegistry());
         context.register(ConversationConfig.class);
         return context;

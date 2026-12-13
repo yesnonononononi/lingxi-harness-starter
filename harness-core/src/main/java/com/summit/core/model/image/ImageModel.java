@@ -2,6 +2,7 @@ package com.summit.core.model.image;
 
 import com.summit.core.agent.Image;
 import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.model.Model;
 
 import java.util.List;
 
@@ -10,8 +11,7 @@ import java.util.List;
  */
 
 @FunctionalInterface
-public interface ImageModel {
-
+public interface ImageModel extends Model {
 
     /**
      * Given a prompt, generate an image.

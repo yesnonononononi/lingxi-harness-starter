@@ -9,9 +9,7 @@ import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.model.ModelProtocol;
-import com.summit.core.model.ModelProviderRegistry;
-import com.summit.core.model.chat.ChatModel;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.loop.ExecutionRepository;
@@ -21,6 +19,7 @@ import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
+import com.summit.runtime.model.DefaultModelGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -143,8 +142,8 @@ class ConversationConfigContextTest {
         }
 
         @Bean
-        ModelProviderRegistry<ChatModel> modelProviderRegistry() {
-            return new ModelProviderRegistry<>(List.of());
+        ModelGateway modelGateway() {
+            return DefaultModelGateway.withBuiltInBindings(List.of());
         }
     }
 

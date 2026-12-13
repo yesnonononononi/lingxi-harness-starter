@@ -1,9 +1,12 @@
-package com.summit.runtime.model;
+package com.summit.runtime.model.invoker;
 
-import com.summit.core.model.ModelCommand;
+import com.summit.core.conversation.message.TokenUsageEntity;
+import com.summit.core.model.command.ModelCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.loop.suspension.ExecutionInterruptedException;
 import com.summit.core.utils.RetryUtil;
+import com.summit.runtime.model.ModelRequestFactory;
+import com.summit.runtime.model.ModelRetryPolicy;
 
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
@@ -22,9 +25,21 @@ import java.util.function.Supplier;
  * @param <C> the capability's command type
  * @param <R> what the capability produces
  */
-public abstract class AbstractInvoker<C extends ModelCommand, R> implements ModelInvoker<C, R> {
+public abstract class AbstractInvoker<C extends ModelCommand<?,R>, R> implements ModelInvoker<C, R> {
 
     protected abstract R action(C command);
+
+    /**
+     * Settles one attempt's usage under the command's response identity.
+     *
+     * <p>Every capability reports the same way, and a detached call may carry no settlement at all.
+     * That null check belongs here rather than in each {@link #action(ModelCommand)}.</p>
+     */
+    protected final void recordUsage(C command, TokenUsageEntity usage) {
+        if (command.invocationUsage() != null) {
+            command.invocationUsage().recordUsage(command.responseId(), usage);
+        }
+    }
 
     @Override
     public R invoke(Supplier<C> commandSupplier) throws Exception {

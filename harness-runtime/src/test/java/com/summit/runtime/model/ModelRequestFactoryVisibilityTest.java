@@ -16,7 +16,7 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.mcp.McpSession;
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.mcp.McpToolScope;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.runtime.loop.LoopMessages;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;

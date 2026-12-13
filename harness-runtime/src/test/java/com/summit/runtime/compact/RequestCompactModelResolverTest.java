@@ -5,64 +5,58 @@ import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
+import com.summit.core.conf.AnthropicOptions;
+import com.summit.core.conf.CompactModelConfig;
 import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.conf.TextModelConfig;
+import com.summit.core.conversation.CheckpointSaver;
 import com.summit.core.conversation.api.ChatResponseEntity;
+import com.summit.core.conversation.event.ContextEventPublisher;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.json.ExecutionJson;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProvider;
-import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.tool.ToolExecution;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
+import com.summit.runtime.model.DefaultModelGateway;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import com.summit.core.conversation.event.ContextEventPublisher;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
-import com.summit.core.conversation.CheckpointSaver;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RequestCompactModelResolverTest {
     /** Summarization semantics come from the framework, never from the chat request's effort. */
     private static final ModelBehavior COMPACT_BEHAVIOR = ModelBehavior.COMPACT;
-    private final List<ModelConfig> selected = new ArrayList<>();
-    private final List<ModelProvider<ChatModel>> providerList = new ArrayList<>();
-
-    private ModelProviderRegistry<ChatModel> providers() {
-        return new ModelProviderRegistry<>(providerList);
-    }
 
     private RequestCompactModelResolver resolver(SensitiveDataProvider<ModelConfig> configurations) {
-        return new RequestCompactModelResolver(configurations, providers());
+        return new RequestCompactModelResolver(configurations);
     }
 
-    private void register(ModelProtocol protocol) {
-        providerList.add(new ModelProvider<>() {
-            public ModelProtocol protocol() { return protocol; }
-            public ChatModel create(ModelConfig config) {
-                selected.add(config);
-                return request -> ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
-                        .text("{\"summary\":\"" + config.getModelName() + "\"}").build()).build();
-            }
-        });
-    }
-
-    private ModelConfig current(String name, ModelProtocol protocol) {
-        return ModelConfig.builder().baseUrl("https://" + name + ".example/v1").apiKey(name + "-key")
+    private TextModelConfig current(String name, ModelProtocol protocol) {
+        return TextModelConfig.builder().baseUrl("https://" + name + ".example/v1").apiKey(name + "-key")
                 .modelName(name).protocol(protocol).timeout(Duration.ofSeconds(17)).maxTokens(5000)
                 .reasoningEffort("high").returnThinking(true).sendThinking(true).maxRetries(2)
-                .anthropicOptions(new ModelConfig.AnthropicOptions("adaptive", null, true, "1h", true))
+                .compactModel(null)
+                .anthropicOptions(new AnthropicOptions("adaptive", null, true, "1h", true))
                 .reuseModelForCompaction(true).build();
     }
 
@@ -73,15 +67,15 @@ class RequestCompactModelResolverTest {
 
     @Test
     void reuseKeepsTheRequestConnectionAndTakesSummarizationSemanticsFromTheFramework() {
-        register(ModelProtocol.OPENAI);
-        ModelConfig config = current("request-model", ModelProtocol.OPENAI);
+        TextModelConfig config = current("request-model", ModelProtocol.OPENAI);
         RequestCompactModelResolver resolver = resolver((id, version) -> {
             assertEquals(7L, id.longValue());
             assertEquals(3, version);
             return config;
         });
-        resolver.resolve(request(7, 3));
-        ModelConfig summary = selected.getFirst();
+
+        TextModelConfig summary = resolver.resolve(request(7, 3)).config();
+
         // 连接、凭据、超时与重试仍来自这条请求的精确版本
         assertEquals(config.getBaseUrl(), summary.getBaseUrl());
         assertEquals("request-model-key", summary.getApiKey());
@@ -99,30 +93,28 @@ class RequestCompactModelResolverTest {
 
     @Test
     void reuseRetainsTheRequestProtocolAndTakesPrecedenceOverIndependentSettings() {
-        register(ModelProtocol.OPENAI);
-        register(ModelProtocol.ANTHROPIC);
-        ModelConfig anthropic = current("claude-model", ModelProtocol.ANTHROPIC)
-                .toBuilder().compactModel(new ModelConfig.CompactModelConfig(null, null, null)).build();
-        resolver((id, version) -> anthropic).resolve(request(1, 1));
-        ModelConfig openai = current("business-model", ModelProtocol.OPENAI);
-        resolver((id, version) -> openai).resolve(request(2, 1));
-        assertEquals(ModelProtocol.ANTHROPIC, selected.getFirst().getProtocol());
-        assertEquals("claude-model", selected.getFirst().getModelName());
-        assertEquals(COMPACT_BEHAVIOR.maxTokens(), selected.getFirst().getMaxTokens());
-        assertEquals(ModelProtocol.OPENAI, selected.getLast().getProtocol());
-        assertEquals("business-model", selected.getLast().getModelName());
-        assertNull(selected.getLast().getReasoningEffort());
+        TextModelConfig anthropic = current("claude-model", ModelProtocol.ANTHROPIC)
+                .toBuilder().compactModel(new CompactModelConfig(null, null, null)).build();
+        TextModelConfig anthropicSummary = resolver((id, version) -> anthropic).resolve(request(1, 1)).config();
+
+        TextModelConfig openai = current("business-model", ModelProtocol.OPENAI);
+        TextModelConfig openaiSummary = resolver((id, version) -> openai).resolve(request(2, 1)).config();
+
+        assertEquals(ModelProtocol.ANTHROPIC, anthropicSummary.getProtocol());
+        assertEquals("claude-model", anthropicSummary.getModelName());
+        assertEquals(COMPACT_BEHAVIOR.maxTokens(), anthropicSummary.getMaxTokens());
+        assertEquals(ModelProtocol.OPENAI, openaiSummary.getProtocol());
+        assertEquals("business-model", openaiSummary.getModelName());
+        assertNull(openaiSummary.getReasoningEffort());
     }
 
     @Test
     void independentConnectionIsExplicitAndDoesNotBorrowMainCredentials() {
-        register(ModelProtocol.OPENAI);
-        register(ModelProtocol.ANTHROPIC);
         for (ModelProtocol protocol : ModelProtocol.values()) {
-            ModelConfig config = current("main", protocol).toBuilder().reuseModelForCompaction(false)
-                    .compactModel(new ModelConfig.CompactModelConfig("https://compact.example/v1", "compact-key", "summary-model")).build();
-            resolver((id, version) -> config).resolve(request(1, 1));
-            ModelConfig compact = selected.getLast();
+            TextModelConfig config = current("main", protocol).toBuilder().reuseModelForCompaction(false)
+                    .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key", "summary-model")).build();
+            TextModelConfig compact = resolver((id, version) -> config).resolve(request(1, 1)).config();
+
             assertEquals("https://compact.example/v1", compact.getBaseUrl());
             assertEquals("compact-key", compact.getApiKey());
             assertEquals("summary-model", compact.getModelName());
@@ -137,16 +129,16 @@ class RequestCompactModelResolverTest {
 
     @Test
     void partialIndependentConfigurationAndUnavailableRevisionsNeverFallBack() {
-        for (ModelConfig.CompactModelConfig partial : List.of(
-                new ModelConfig.CompactModelConfig(null, "key", "summary"),
-                new ModelConfig.CompactModelConfig("https://compact.example", " ", "summary"),
-                new ModelConfig.CompactModelConfig("https://compact.example", "key", null))) {
-            ModelConfig config = current("main", ModelProtocol.OPENAI).toBuilder().reuseModelForCompaction(false).compactModel(partial).build();
+        for (CompactModelConfig partial : List.of(
+                new CompactModelConfig(null, "key", "summary"),
+                new CompactModelConfig("https://compact.example", " ", "summary"),
+                new CompactModelConfig("https://compact.example", "key", null))) {
+            TextModelConfig config = current("main", ModelProtocol.OPENAI).toBuilder()
+                    .reuseModelForCompaction(false).compactModel(partial).build();
             assertThrows(IllegalArgumentException.class, () -> resolver((id, version) -> config).resolve(request(1, 1)));
         }
         assertThrows(IllegalStateException.class, () -> resolver((id, version) -> null).resolve(request(1, 2)));
         assertThrows(IllegalStateException.class, () -> resolver(null).resolve(request(1, 2)));
-        assertTrue(selected.isEmpty());
     }
 
     /**
@@ -155,47 +147,92 @@ class RequestCompactModelResolverTest {
      */
     @Test
     void aRequestThatNamesNoCompactModelIsRejected() {
-        register(ModelProtocol.OPENAI);
-        ModelConfig config = current("main", ModelProtocol.OPENAI).toBuilder().reuseModelForCompaction(false).build();
+        TextModelConfig config = current("main", ModelProtocol.OPENAI).toBuilder().reuseModelForCompaction(false).build();
         assertThrows(IllegalStateException.class, () -> resolver((id, version) -> config).resolve(request(1, 1)));
-        assertTrue(selected.isEmpty());
     }
 
     @Test
     void aRequestWithoutAReferenceCannotCompact() {
-        register(ModelProtocol.OPENAI);
-        ModelConfig config = current("main", ModelProtocol.OPENAI);
+        TextModelConfig config = current("main", ModelProtocol.OPENAI);
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> resolver((id, version) -> config).resolve(AgentRequest.builder().build()));
         assertTrue(failure.getMessage().contains("modelConfigSpec"));
-        assertTrue(selected.isEmpty());
+    }
+
+    /**
+     * The retry budget travels with the resolution instead of being wrapped into a fake model.
+     */
+    @Test
+    void theRetryBudgetFollowsTheResolvedConfiguration() {
+        TextModelConfig config = current("main", ModelProtocol.OPENAI);
+        RequestCompactModelResolver.CompactionModel resolved = resolver((id, version) -> config).resolve(request(1, 1));
+
+        ModelRetryConfig retry = resolved.retryConfig();
+        assertNotNull(retry);
+        assertTrue(retry.isEnabled());
+        assertEquals(2, retry.getMaxRetries());
+
+        TextModelConfig noRetries = config.toBuilder().maxRetries(0).build();
+        assertNull(resolver((id, version) -> noRetries).resolve(request(1, 1)).retryConfig());
     }
 
     @Test
     void automaticAndToolCompactionResolveTheirOwnExecutionAndKeepCredentialsOutOfSnapshots() throws Exception {
-        register(ModelProtocol.OPENAI);
-        ModelConfig first = current("first", ModelProtocol.OPENAI);
-        ModelConfig second = current("second", ModelProtocol.OPENAI);
-        Map<Long, ModelConfig> configs = Map.of(1L, first, 2L, second);
+        TextModelConfig first = current("first", ModelProtocol.OPENAI);
+        TextModelConfig second = current("second", ModelProtocol.OPENAI);
+        Map<Long, TextModelConfig> configs = Map.of(1L, first, 2L, second);
         RequestCompactModelResolver resolver = resolver((id, version) -> configs.get(id.longValue()));
+
         InMemoryActiveExecutionRegistry executions = new InMemoryActiveExecutionRegistry();
         Execution automatic = Execution.create(request(1, 1), "test");
         automatic.setMessages(new ArrayList<>(List.of(UserMessageEntity.from("history"))));
         Execution tool = Execution.create(request(2, 1), "test");
         executions.save(tool);
+
+        List<String> served = new ArrayList<>();
         ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(), 10_000,
                 new ContextEventPublisher(List.of()), 1);
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(resolver::resolve).executions(executions)
+        DefaultModelCompacter compacter = DefaultModelCompacter.builder()
+                .compactionModels(resolver::resolve)
+                .modelGateway(gateway(served))
+                .executions(executions)
                 .conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
 
         assertTrue(compacter.compact(new ContextCompactRequest(automatic, null)));
         assertTrue(compacter.execute(ToolExecution.builder().executionId(tool.getId()).args("history").build()).isSuccess());
-        assertEquals(List.of("first", "second"), selected.stream().map(ModelConfig::getModelName).toList());
+        assertEquals(List.of("first", "second"), served);
         String snapshot = ExecutionJson.newObjectMapper().writeValueAsString(automatic);
         assertTrue(ExecutionJson.newObjectMapper().writeValueAsString(first).contains("first-key"));
         assertFalse(snapshot.contains("first-key"));
         assertThrows(IllegalStateException.class, () -> compacter.execute(ToolExecution.builder().executionId("missing").build()));
+    }
+
+    private static ModelGateway gateway(List<String> served) {
+        ModelProvider<TextModelConfig, ChatModel> provider = new ModelProvider<>() {
+            @Override
+            public ModelProtocol protocol() {
+                return ModelProtocol.OPENAI;
+            }
+
+            @Override
+            public Class<TextModelConfig> configType() {
+                return TextModelConfig.class;
+            }
+
+            @Override
+            public Class<ChatModel> modelType() {
+                return ChatModel.class;
+            }
+
+            @Override
+            public ChatModel create(TextModelConfig config) {
+                served.add(config.getModelName());
+                return request -> ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
+                        .text("{\"summary\":\"" + config.getModelName() + "\"}").build()).build();
+            }
+        };
+        return DefaultModelGateway.withBuiltInBindings(List.of(provider));
     }
 }

@@ -2,7 +2,7 @@ package openAi;
 
 import anthropic.AnthropicChatModel;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
@@ -10,7 +10,6 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.chat.ChatModel;
-import com.summit.core.model.streaming.StreamingChatModel;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import com.summit.core.model.streaming.StreamingHandler;
 import com.sun.net.httpserver.HttpExchange;
@@ -243,7 +242,7 @@ class QuotaErrorClassificationTest {
     }
 
     private void anthropicStreamingCall() throws Exception {
-        StreamingChatModel model = new AnthropicChatModel(config("claude-sonnet-4-6"), client, json);
+        ChatModel model = new AnthropicChatModel(config("claude-sonnet-4-6"), client, json);
         CompletableFuture<ChatResponseEntity> completed = new CompletableFuture<>();
         model.chat(request(), new StreamingChatResponseHandler() {
             public void onPartialResponse(String text, StreamingHandler handle) {}
@@ -260,9 +259,9 @@ class QuotaErrorClassificationTest {
 
     private String endpoint(String path) { return baseUrl + path + query; }
 
-    private ModelConfig config(String modelName) {
+    private TextModelConfig config(String modelName) {
         String path = modelName.startsWith("claude") ? MESSAGES : CHAT;
-        return ModelConfig.builder().protocol(modelName.startsWith("claude") ? ModelProtocol.ANTHROPIC : ModelProtocol.OPENAI).baseUrl(endpoint(path)).apiKey("test-key")
+        return TextModelConfig.builder().protocol(modelName.startsWith("claude") ? ModelProtocol.ANTHROPIC : ModelProtocol.OPENAI).baseUrl(endpoint(path)).apiKey("test-key")
                 .modelName(modelName).timeout(Duration.ofSeconds(10)).maxTokens(4096).build();
     }
 

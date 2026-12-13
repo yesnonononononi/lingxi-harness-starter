@@ -1,44 +1,43 @@
-package com.summit.runtime.model;
-
+package com.summit.runtime.model.invoker;
 
 import com.summit.core.conversation.api.ChatResponseEntity;
-import com.summit.core.model.ModelChatCommand;
-import com.summit.core.model.streaming.StreamingChatModel;
+import com.summit.core.model.command.ModelChatCommand;
+import com.summit.core.model.chat.ChatModel;
+import com.summit.core.model.streaming.StreamingModelResponseHandler;
 import com.summit.core.runtime.loop.suspension.ExecutionInterruptedException;
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import lombok.AllArgsConstructor;
 
-@Getter
-@RequiredArgsConstructor
-public class DefaultStreamingModelInvoker extends AbstractInvoker<ModelChatCommand, ChatResponseEntity> {
-    private final StreamingChatModel model;
+import java.util.concurrent.*;
+
+@AllArgsConstructor
+public class DefaultChatModelInvoker extends ChatResponseInvoker<ModelChatCommand> {
+    private ChatModel chatModel;
 
     @Override
-    protected ChatResponseEntity action(ModelChatCommand chatCommand) {
-
-        if (!chatCommand.streaming()) {
-            throw new IllegalStateException("streaming invoker only accepts a streaming model command");
+    protected ChatResponseEntity call(ModelChatCommand chatCommand) {
+        if(chatCommand.streaming()) {
+            return this.invokeWithStreaming(chatCommand);
+        }else{
+            return chatModel.chat(chatCommand.chatRequest());
         }
+    }
 
-        StreamingModelResponseBehaveDecider handler = (StreamingModelResponseBehaveDecider) chatCommand.streamingChatResponseHandler();
+
+    private ChatResponseEntity invokeWithStreaming(ModelChatCommand chatCommand){
+
+        StreamingModelResponseHandler handler = chatCommand.streamingChatResponseHandler();
         if (handler == null) {
             throw new IllegalStateException("streamingChatResponseHandler must not be null for a streaming invocation");
         }
         try {
             handler.markInvocationStart();
-            this.model.chat(chatCommand.chatRequest(), handler);
+            this.chatModel.chat(chatCommand.chatRequest(), handler);
         } catch (RuntimeException | Error error) {
             handler.onError(error);
             throw error;
         }
 
-        CompletableFuture<ChatResponseEntity> future = handler.getStreamingResponseContext().future();
+        CompletableFuture<ChatResponseEntity> future = handler.completion();
 
         while (true) {
             handler.interruptIfRequested();
@@ -60,7 +59,4 @@ public class DefaultStreamingModelInvoker extends AbstractInvoker<ModelChatComma
             }
         }
     }
-
-
-
 }

@@ -5,11 +5,11 @@ import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.compact.Tokenizer;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProvider;
-import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.api.ChatRequestEntity;
@@ -28,6 +28,7 @@ import com.summit.runtime.compact.DefaultModelCompacter;
 import com.summit.runtime.compact.RequestCompactModelResolver;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
+import com.summit.runtime.model.DefaultModelGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
@@ -86,11 +87,13 @@ class ContextAttachmentAutoConfigurationTest {
         context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
         context.registerBean(AgentLoopProperties.class, AgentLoopProperties::new);
         context.registerBean(ExecutionRepository.class, SnapshotRepository::new);
-        ModelConfig compact = ModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
+        TextModelConfig compact = TextModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
                 .apiKey("compact-key").modelName("compact-model").reuseModelForCompaction(true).build();
-        ModelProvider<ChatModel> provider = new ModelProvider<>() {
+        ModelProvider<TextModelConfig, ChatModel> provider = new ModelProvider<>() {
             @Override public ModelProtocol protocol() { return ModelProtocol.OPENAI; }
-            @Override public ChatModel create(ModelConfig config) {
+            @Override public Class<TextModelConfig> configType() { return TextModelConfig.class; }
+            @Override public Class<ChatModel> modelType() { return ChatModel.class; }
+            @Override public ChatModel create(TextModelConfig config) {
                 return request -> {
                     compactRequest.set(request);
                     return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
@@ -98,8 +101,9 @@ class ContextAttachmentAutoConfigurationTest {
                 };
             }
         };
-        context.registerBean(RequestCompactModelResolver.class, () -> new RequestCompactModelResolver(
-                (id, version) -> compact, new ModelProviderRegistry<ChatModel>(List.of(provider))));
+        context.registerBean(RequestCompactModelResolver.class,
+                () -> new RequestCompactModelResolver((id, version) -> compact));
+        context.registerBean(ModelGateway.class, () -> DefaultModelGateway.withBuiltInBindings(List.of(provider)));
         context.register(ConversationConfig.class);
         return context;
     }

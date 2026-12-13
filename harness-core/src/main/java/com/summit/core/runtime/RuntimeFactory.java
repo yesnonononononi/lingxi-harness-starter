@@ -2,7 +2,7 @@ package com.summit.core.runtime;
 
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.mcp.McpToolScope;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.workspace.Workspace;
 

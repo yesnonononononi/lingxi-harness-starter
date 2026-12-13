@@ -2,13 +2,27 @@ package com.summit.core.model;
 
 import com.summit.core.conf.ModelConfig;
 
-/** Builds one capability's model for a given wire protocol. */
-public interface ModelProvider<T extends Model> {
+/**
+ * Builds one wire model for a given protocol and configuration family.
+ *
+ * <p>A provider is a transport fact only: it knows how to speak a protocol, and nothing about
+ * invokers, retries or commands. That is what lets the implementations live next to the protocol
+ * instead of inside the assembly layer.</p>
+ *
+ * @param <CF> the configuration family this implementation reads
+ * @param <T>  the model interface it produces
+ */
+public interface ModelProvider<CF extends ModelConfig, T extends Model> {
 
-    /** The protocol this implementation speaks. One provider per protocol per capability. */
+    /** The protocol this implementation speaks. */
     ModelProtocol protocol();
 
-    Capability contribute();
+    /** The configuration family this implementation accepts, stated exactly once. */
+    Class<CF> configType();
 
-    T create(ModelConfig config);
+    /** The model interface it produces; the transport axis' routing key. */
+    Class<T> modelType();
+
+    /** Builds the model. The caller has already checked that the configuration is of {@link #configType()}. */
+    T create(CF config);
 }

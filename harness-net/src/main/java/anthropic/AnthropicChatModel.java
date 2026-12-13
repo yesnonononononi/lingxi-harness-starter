@@ -3,13 +3,12 @@ package anthropic;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.chat.ChatModel;
-import com.summit.core.model.streaming.StreamingChatModel;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import lombok.RequiredArgsConstructor;
 import transport.ModelEndpoints;
@@ -23,7 +22,7 @@ import java.util.Locale;
 import java.util.Set;
 
 @RequiredArgsConstructor
-public class AnthropicChatModel implements ChatModel, StreamingChatModel {
+public class AnthropicChatModel implements ChatModel {
 
     /**
      * Anthropic error codes that mean "the account cannot spend anymore".
@@ -34,7 +33,7 @@ public class AnthropicChatModel implements ChatModel, StreamingChatModel {
     private static final Set<String> QUOTA_ERROR_CODES = Set.of("insufficient_quota",
             "billing_error", "billing_hard_limit_reached");
 
-    private final ModelConfig modelConfig;
+    private final TextModelConfig modelConfig;
     private final HttpClient httpClient;
     private final ObjectMapper JSON;
 

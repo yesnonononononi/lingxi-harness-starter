@@ -96,7 +96,7 @@ class SummaryRebuildContractTest {
         StubContextTokenizer tokenizer = new StubContextTokenizer(OVER_THRESHOLD);
         ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 100_000,
                 new ContextEventPublisher(List.of()), 1);
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
+        DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             requests.add(request);
             return ChatResponseEntity.builder()
                     .aiMessageEntity(AiMessageEntity.builder().text(SUMMARY_JSON).build())

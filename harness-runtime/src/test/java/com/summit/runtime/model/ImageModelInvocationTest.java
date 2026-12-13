@@ -3,10 +3,11 @@ package com.summit.runtime.model;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.TokenUsageEntity;
-import com.summit.core.model.ImageCommand;
+import com.summit.core.model.command.ImageCommand;
 import com.summit.core.model.ModelInvocationUsage;
 import com.summit.core.model.image.ImageGenerationOptions;
 import com.summit.core.model.image.ImageModel;
+import com.summit.runtime.model.invoker.ImageInvoker;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

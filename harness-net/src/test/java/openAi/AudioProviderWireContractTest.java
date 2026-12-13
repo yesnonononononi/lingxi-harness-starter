@@ -3,7 +3,7 @@ package openAi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Audio;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.AudioModelConfig;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
@@ -141,8 +141,8 @@ class AudioProviderWireContractTest {
         }
     }
 
-    private ModelConfig.ModelConfigBuilder config(Endpoint endpoint, String path) {
-        return ModelConfig.builder()
+    private AudioModelConfig.AudioModelConfigBuilder<?, ?> config(Endpoint endpoint, String path) {
+        return AudioModelConfig.builder()
                 .baseUrl(endpoint.endpoint(path))
                 .apiKey("test-key")
                 .modelName("tts-model")
@@ -182,7 +182,7 @@ class AudioProviderWireContractTest {
             return "http://127.0.0.1:" + server.getAddress().getPort() + path;
         }
 
-        DefaultAudioModel create(ModelConfig config) {
+        DefaultAudioModel create(AudioModelConfig config) {
             return new DefaultAudioModel(client, mapper, config);
         }
 

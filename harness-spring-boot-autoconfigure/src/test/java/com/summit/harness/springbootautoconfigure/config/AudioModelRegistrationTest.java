@@ -1,13 +1,12 @@
 package com.summit.harness.springbootautoconfigure.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.AudioModelConfig;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelProtocol;
-import com.summit.core.model.ModelProviderRegistry;
-import com.summit.core.model.SpeechCommand;
+import com.summit.core.model.ModelProvider;
+import com.summit.core.model.command.SpeechCommand;
 import com.summit.core.model.audio.AudioGenerationOptions;
-import com.summit.core.model.audio.AudioModel;
-import com.summit.runtime.model.SpeechInvoker;
 import com.sun.net.httpserver.HttpServer;
 import openAi.audio.DefaultAudioModel;
 import org.junit.jupiter.api.Test;
@@ -22,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
- * Checks that speech works from the request-level {@link ModelConfig} alone: the audio provider is
+ * Checks that speech works from the request-level {@link AudioModelConfig} alone: the audio provider is
  * registered by the framework, and no {@code lingxi.agent.model.conf.audio.*} property exists.
  */
 class AudioModelRegistrationTest {
@@ -46,19 +45,20 @@ class AudioModelRegistrationTest {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.register(ModelProviderConfig.class, ModelConfiguration.class);
             context.refresh();
-            var config = ModelConfig.builder()
+            var config = AudioModelConfig.builder()
                     .protocol(ModelProtocol.OPENAI)
                     .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/audio/speech")
                     .apiKey("openAi.audio-key")
                     .modelName("openAi.tts-model")
                     .build();
-            var registry = context.getBean("audioModelProviderRegistry", ModelProviderRegistry.class);
-            assertInstanceOf(DefaultAudioModel.class, registry.create(config));
+            assertInstanceOf(DefaultAudioModel.class,
+                    context.getBean("openAiAudioModelProvider", ModelProvider.class).create(config));
             assertFalse(context.containsBean("audioModelConfig"), "audio must not be configured through yaml");
 
             var voice = AudioGenerationOptions.builder().voice("coral").build();
-            var response = new SpeechInvoker((AudioModel) registry.create(config)).invoke(() -> SpeechCommand.builder()
-                    .responseId("openAi.audio-response").text("read me aloud").audioOptions(voice).build());
+            var response = context.getBean(ModelGateway.class).invoke(config, SpeechCommand.class,
+                    () -> SpeechCommand.builder()
+                            .responseId("openAi.audio-response").text("read me aloud").audioOptions(voice).build());
 
             var body = new ObjectMapper().readTree(request.get());
             assertEquals("Bearer openAi.audio-key", authorization.get());

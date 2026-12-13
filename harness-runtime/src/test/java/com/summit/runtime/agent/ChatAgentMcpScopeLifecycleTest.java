@@ -13,7 +13,11 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.mcp.McpSession;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.mcp.ScopeMcpProvider;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.conf.TextModelConfig;
+import com.summit.core.model.ModelGateway;
+import com.summit.core.model.ModelInvoker;
+import com.summit.core.model.ModelProtocol;
+import com.summit.core.model.command.ModelCommand;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.workspace.Workspace;
@@ -268,7 +272,7 @@ class ChatAgentMcpScopeLifecycleTest {
 
         private TestAgent(RuntimeFactory factory, ScopeMcpProvider register,
                           InMemoryActiveExecutionRegistry repository, RuntimeEventPublisher events) {
-            super(factory, null, null, register, repository,
+            super(factory, gateway(), null, register, repository,
                     new DefaultExecutionController(() -> null, repository, events, new DefaultRuntimeLifeStyleManager(events)),
                     (id, version) -> mcpConfig(), null);
         }
@@ -284,8 +288,29 @@ class ChatAgentMcpScopeLifecycleTest {
         }
 
         @Override
-        protected RequestModelInvokerFactory.Selection findSelection(AgentRequest agentRequest) {
-            return new RequestModelInvokerFactory.Selection(command -> null, false);
+        protected TextModelConfig resolveModelConfig(AgentRequest agentRequest) {
+            return TextModelConfig.builder().protocol(ModelProtocol.OPENAI).modelName("test-model").build();
+        }
+
+        private static ModelGateway gateway() {
+            return new ModelGateway() {
+                @Override
+                public <CF extends com.summit.core.conf.ModelConfig, R, C extends ModelCommand<CF, R>>
+                ModelInvoker<C, R> invoker(CF config, Class<C> commandType) {
+                    return command -> null;
+                }
+
+                @Override
+                public <CF extends com.summit.core.conf.ModelConfig, R, C extends ModelCommand<CF, R>> R invoke(
+                        CF config, Class<C> commandType, java.util.function.Supplier<C> command) {
+                    throw new AssertionError("a single invocation is not part of this contract");
+                }
+
+                @Override
+                public boolean supports(ModelProtocol protocol, Class<? extends ModelCommand<?, ?>> commandType) {
+                    return true;
+                }
+            };
         }
     }
 }

@@ -54,8 +54,7 @@ class CompactInputCustomizerTest {
     private DefaultModelCompacter compacter(CompactInputCustomizer customizer) {
         DefaultConversationManager conversations = DefaultConversationManager.builder()
                 .contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        return DefaultModelCompacter.builder()
-                .models(ignored -> compactModel)
+        return TestCompactionModels.compacter(compactModel)
                 .executions(new InMemoryActiveExecutionRegistry())
                 .conversationManager(conversations)
                 .contextAttachmentProvider(ContextAttachmentProvider.NONE)

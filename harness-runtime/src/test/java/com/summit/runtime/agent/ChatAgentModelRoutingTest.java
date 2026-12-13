@@ -1,12 +1,11 @@
 package com.summit.runtime.agent;
 
 import com.summit.core.agent.AgentRequest;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.AnthropicOptions;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.model.ModelProtocol;
-import com.summit.core.model.RequestModelInvokerFactory;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,9 +29,9 @@ class ChatAgentModelRoutingTest {
 
     @Test
     void requestRevisionIsUsedAsIs() {
-        var explicit = ModelConfig.builder().protocol(ModelProtocol.ANTHROPIC).baseUrl("http://localhost/v1")
+        TextModelConfig explicit = TextModelConfig.builder().protocol(ModelProtocol.ANTHROPIC).baseUrl("http://localhost/v1")
                 .apiKey("request-key").modelName("claude-opus-4-6")
-                .anthropicOptions(ModelConfig.AnthropicOptions.builder()
+                .anthropicOptions(AnthropicOptions.builder()
                         .thinkingType("enabled").thinkingBudgetTokens(2048).build())
                 .maxTokens(4096).build();
         ChatAgent agent = DefaultChatAgent.builder()
@@ -47,7 +46,7 @@ class ChatAgentModelRoutingTest {
      */
     @Test
     void aRevisionWithoutProtocolIsRejectedInsteadOfGuessed() {
-        var protocolLess = ModelConfig.builder().baseUrl("http://localhost/v1").apiKey("key")
+        TextModelConfig protocolLess = TextModelConfig.builder().baseUrl("http://localhost/v1").apiKey("key")
                 .modelName("claude-opus-4-6").stream(true).build();
         ChatAgent agent = DefaultChatAgent.builder()
                 .modelConfigSensitiveDataProvider((id, version) -> protocolLess).build();
@@ -60,23 +59,19 @@ class ChatAgentModelRoutingTest {
 
     @Test
     void runtimeRetryOwnershipDisablesSdkRetriesWithoutChangingTheStoredConfig() {
-        AtomicReference<ModelConfig> selected = new AtomicReference<>();
-        RequestModelInvokerFactory factory = config -> {
-            selected.set(config);
-            return new RequestModelInvokerFactory.Selection(command -> null, false);
-        };
-        ModelConfig config = ModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
+        TextModelConfig config = TextModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
                 .apiKey("request-key").modelName("chat-model").maxRetries(3).build();
-        ChatAgent selectedAgent = DefaultChatAgent.builder().modelInvokerFactory(factory)
+        ChatAgent agent = DefaultChatAgent.builder()
                 .modelConfigSensitiveDataProvider((id, version) -> config).build();
 
-        selectedAgent.findSelection(AgentRequest.builder().modelConfigSpec(spec())
+        TextModelConfig withRuntimeRetries = agent.invocationConfig(AgentRequest.builder().modelConfigSpec(spec())
                 .retryConfig(ModelRetryConfig.builder().enabled(true).build()).build());
-        assertEquals(0, selected.get().getMaxRetries());
+        assertEquals(0, withRuntimeRetries.getMaxRetries());
         assertEquals(3, config.getMaxRetries());
 
-        selectedAgent.findSelection(AgentRequest.builder().modelConfigSpec(spec()).build());
-        assertEquals(3, selected.get().getMaxRetries());
+        TextModelConfig withoutRuntimeRetries = agent.invocationConfig(
+                AgentRequest.builder().modelConfigSpec(spec()).build());
+        assertEquals(3, withoutRuntimeRetries.getMaxRetries());
     }
 
     private static SensitiveDataSpec spec() {

@@ -4,7 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.GeneratedAttachments;
 import com.summit.core.agent.Image;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.ImageOptions;
+import com.summit.core.conf.VisionModelConfig;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.TokenUsageEntity;
@@ -17,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import openAi.transport.MultipartBody;
 import openAi.transport.ModelHttpErrors;
 import openAi.transport.OpenAiRequests;
+import org.jspecify.annotations.NonNull;
 import transport.ModelEndpoints;
 
 import java.io.IOException;
@@ -24,7 +26,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
@@ -38,7 +39,7 @@ public class DefaultImageModel implements ImageModel {
 
     private final HttpClient httpClient;
     private final ObjectMapper mapper;
-    private final ModelConfig modelConfig;
+    private final VisionModelConfig modelConfig;
 
     @Override
     public ChatResponseEntity generate(String prompt) {
@@ -104,12 +105,7 @@ public class DefaultImageModel implements ImageModel {
     }
 
     private ImageRequest requestOf(String prompt, ImageGenerationOptions options, boolean edit) {
-        if (nonBlank(prompt) == null) throw new NonRetriableModelException("Image prompt must be non-blank", null);
-        ModelConfig.ImageOptions imageOptions = modelConfig.getImageOptions();
-        ImageGenerationOptions defaults = imageOptions == null ? ImageGenerationOptions.EMPTY
-                : new ImageGenerationOptions(nonBlank(imageOptions.size()), nonBlank(imageOptions.quality()),
-                        edit ? Integer.valueOf(1) : imageOptions.count());
-        ImageGenerationOptions effective = Objects.requireNonNullElse(options, ImageGenerationOptions.EMPTY).withDefaults(defaults);
+        ImageGenerationOptions effective = generationOptionsOf(prompt, options, edit);
         if (edit && effective.count() != 1) {
             throw new UnsupportedOperationException("Image editing supports exactly one output openAi.image");
         }
@@ -123,6 +119,19 @@ public class DefaultImageModel implements ImageModel {
                 .outputFormat(effective.outputFormat())
                 .build();
     }
+
+    private @NonNull ImageGenerationOptions generationOptionsOf(String prompt, ImageGenerationOptions options, boolean edit) {
+        if (nonBlank(prompt) == null) throw new NonRetriableModelException("Image prompt must be non-blank", null);
+
+        ImageOptions imageOptions = modelConfig.getImageOptions();
+
+        ImageGenerationOptions defaults = imageOptions == null ? ImageGenerationOptions.EMPTY
+                : new ImageGenerationOptions(nonBlank(imageOptions.size()), nonBlank(imageOptions.quality()),
+                        edit ? Integer.valueOf(1) : imageOptions.count());
+
+        return Objects.requireNonNullElse(options, ImageGenerationOptions.EMPTY).withDefaults(defaults);
+    }
+
 
     private ChatResponseEntity send(String operation, String contentType, HttpRequest.BodyPublisher body) {
         HttpRequest request = buildRequest(operation, contentType, body);
@@ -139,7 +148,7 @@ public class DefaultImageModel implements ImageModel {
     }
 
     private HttpRequest buildRequest(String operation, String contentType, HttpRequest.BodyPublisher body) {
-        ModelConfig.ImageOptions imageOptions = modelConfig.getImageOptions();
+        ImageOptions imageOptions = modelConfig.getImageOptions();
         return OpenAiRequests.post(modelConfig, ModelEndpoints.resolve(modelConfig, LABEL),
                 contentType, DEFAULT_TIMEOUT, imageOptions == null ? null : imageOptions.customHeaders())
                 .POST(body).build();

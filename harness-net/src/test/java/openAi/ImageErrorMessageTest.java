@@ -1,7 +1,7 @@
 package openAi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.VisionModelConfig;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
@@ -116,7 +116,7 @@ class ImageErrorMessageTest {
     }
 
     private void generate() {
-        DefaultImageModel model = new DefaultImageModel(client, json, ModelConfig.builder()
+        DefaultImageModel model = new DefaultImageModel(client, json, VisionModelConfig.builder()
                 .protocol(ModelProtocol.OPENAI).baseUrl(baseUrl).apiKey("test-key").modelName("gpt-image-1")
                 .timeout(Duration.ofSeconds(10)).build());
         model.generate("a red bicycle");

@@ -50,7 +50,7 @@ class CompactionRegressionTest {
     void automaticAndToolCompactionUseTheSamePromptAndProtectedAttachment() {
         List<ChatRequestEntity> requests = new ArrayList<>();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
+        DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             requests.add(request);
             return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
                     .text("{\"summary\":\"summary\"}").build()).build();
@@ -91,7 +91,7 @@ class CompactionRegressionTest {
         List<ChatRequestEntity> requests = new ArrayList<>();
         DefaultConversationManager conversations = DefaultConversationManager.builder()
                 .contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
+        DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             requests.add(request);
             return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
                     .text("{\"summary\":\"summary\"}").build()).build();
@@ -120,8 +120,7 @@ class CompactionRegressionTest {
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         Execution execution = executionWith(UserMessageEntity.from("history"));
         List<String> outputs = new ArrayList<>();
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder()
-                .models(ignored -> request -> ChatResponseEntity.builder()
+        DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> ChatResponseEntity.builder()
                         .aiMessageEntity(AiMessageEntity.builder().text("business summary output").build()).build())
                 .conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier((raw, current) -> {
@@ -198,7 +197,7 @@ class CompactionRegressionTest {
         List<ContextUpdateEvent> events = new ArrayList<>();
         List<Integer> modelCalls = new ArrayList<>();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
+        DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             modelCalls.add(1);
             throw new IllegalStateException("model unavailable");
         }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)

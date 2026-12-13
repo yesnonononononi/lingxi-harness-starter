@@ -13,11 +13,10 @@ import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.exception.ResponseTimeoutException;
-import com.summit.core.model.ModelChatCommand;
+import com.summit.core.model.command.ModelChatCommand;
+import com.summit.core.model.chat.ChatModel;
+import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import com.summit.core.model.ModelInvocationUsage;
-import com.summit.core.model.ModalityOptions;
-import com.summit.core.model.image.ImageGenerationOptions;
-import com.summit.core.model.image.ImageModel;
 import com.summit.core.model.streaming.StreamingHandler;
 import com.summit.core.exception.RetriableModelException;
 import com.summit.core.runtime.RuntimeListener;
@@ -33,11 +32,12 @@ import com.summit.core.tool.ToolRegistry;
 import com.summit.core.utils.RetryUtil;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.conversation.DefaultConversationManager;
+import com.summit.runtime.model.invoker.AbstractInvoker;
+import com.summit.runtime.model.invoker.DefaultChatModelInvoker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +46,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -227,7 +228,7 @@ class ModelInvocationAttemptTest {
         List<RecordingTransport> transports = new ArrayList<>();
         AtomicInteger calls = new AtomicInteger();
 
-        DefaultStreamingModelInvoker invoker = new DefaultStreamingModelInvoker((request, handler) -> {
+        DefaultChatModelInvoker invoker = new DefaultChatModelInvoker(streaming((request, handler) -> {
             RecordingTransport transport = new RecordingTransport();
             transports.add(transport);
             int attempt = calls.incrementAndGet();
@@ -237,7 +238,7 @@ class ModelInvocationAttemptTest {
                 return;
             }
             handler.onFinalResponse(response());
-        });
+        }));
 
         ChatResponseEntity result = invoker.invoke(
                 streamingAttemptsWithTimeout(fixture, commands, Duration.ofMillis(80), Duration.ofMillis(20)));
@@ -261,12 +262,12 @@ class ModelInvocationAttemptTest {
         List<RecordingTransport> transports = new ArrayList<>();
         AtomicInteger calls = new AtomicInteger();
 
-        DefaultStreamingModelInvoker invoker = new DefaultStreamingModelInvoker((request, handler) -> {
+        DefaultChatModelInvoker invoker = new DefaultChatModelInvoker(streaming((request, handler) -> {
             RecordingTransport transport = new RecordingTransport();
             transports.add(transport);
             calls.incrementAndGet();
             handler.onStreamStart(transport);
-        });
+        }));
 
         CompletionException thrown = assertThrows(CompletionException.class, () -> invoker.invoke(
                 streamingAttemptsWithTimeout(fixture, commands, Duration.ofMillis(60), Duration.ofMillis(15))));
@@ -404,8 +405,26 @@ class ModelInvocationAttemptTest {
 
         private AbstractInvoker<ModelChatCommand, ChatResponseEntity> invoker(Function<ChatRequestEntity, ChatResponseEntity> behavior) {
             return execution.isStreaming()
-                    ? new DefaultStreamingModelInvoker((request, handler) -> handler.onFinalResponse(behavior.apply(request)))
+                    ? new DefaultChatModelInvoker(streaming((request, handler) -> handler.onFinalResponse(behavior.apply(request))))
                     : new DefaultChatModelInvoker(behavior::apply);
         }
+    }
+
+    /**
+     * A model whose streaming answer is driven through the handler; the non-streaming entry point is
+     * never used by a streaming attempt.
+     */
+    private static ChatModel streaming(BiConsumer<ChatRequestEntity, StreamingChatResponseHandler> stream) {
+        return new ChatModel() {
+            @Override
+            public ChatResponseEntity chat(ChatRequestEntity request) {
+                throw new AssertionError("a streaming fixture is driven through its handler");
+            }
+
+            @Override
+            public void chat(ChatRequestEntity request, StreamingChatResponseHandler handler) {
+                stream.accept(request, handler);
+            }
+        };
     }
 }

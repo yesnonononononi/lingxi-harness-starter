@@ -9,7 +9,7 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import com.summit.core.model.streaming.StreamingHandler;
 import com.sun.net.httpserver.HttpServer;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import java.net.http.HttpClient;
 import org.junit.jupiter.api.Test;
 
@@ -60,7 +60,7 @@ class MultiImageModelRequestTest {
         ObjectMapper mapper = new ObjectMapper();
         var resolver = new ModelChatResolver(new RequestBodyFactory(new MessageSerializer(mapper), mapper),
                 mapper, new ResponseSerializer());
-        ModelConfig config = ModelConfig.builder().baseUrl(endpoint.baseUrl()).apiKey("test-key").modelName("test-model")
+        TextModelConfig config = TextModelConfig.builder().baseUrl(endpoint.baseUrl()).apiKey("test-key").modelName("test-model")
                 .timeout(Duration.ofSeconds(10)).build();
         return new DefaultChatModel(config, resolver, client);
     }

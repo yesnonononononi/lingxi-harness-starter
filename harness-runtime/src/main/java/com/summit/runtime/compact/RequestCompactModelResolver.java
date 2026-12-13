@@ -1,21 +1,19 @@
 package com.summit.runtime.compact;
 
 import com.summit.core.agent.AgentRequest;
+import com.summit.core.conf.CompactModelConfig;
 import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
-import com.summit.core.model.ModelChatCommand;
-import com.summit.core.model.ModelProviderRegistry;
-import com.summit.core.model.chat.ChatModel;
-import com.summit.runtime.model.DefaultChatModelInvoker;
+import com.summit.core.conf.TextModelConfig;
 
 import java.time.Duration;
 import java.util.Objects;
 
 /**
- * Resolves the compaction model of one request from that request's own configuration reference.
+ * Resolves the compaction call of one request from that request's own configuration reference.
  *
  * <p>There is no application-level fallback: a run that compacts carries a
  * {@code modelConfigSpec}, the same one its chat calls use, and the summary runs on the connection
@@ -24,18 +22,28 @@ import java.util.Objects;
  *
  * <p>Call semantics come from {@link ModelBehavior#COMPACT}: a summary must not inherit the chat
  * request's effort or thinking flags, or it spends its own output budget reasoning.</p>
+ *
+ * <p>Resolution stops at the configuration. Building the model and running the attempt belongs to the
+ * gateway, so this class never fakes a model to carry a retry policy.</p>
  */
 public final class RequestCompactModelResolver {
-    private final SensitiveDataProvider<ModelConfig> configurations;
-    private final ModelProviderRegistry<ChatModel> providers;
 
-    public RequestCompactModelResolver(SensitiveDataProvider<ModelConfig> configurations,
-                                       ModelProviderRegistry<ChatModel> providers) {
+    private final SensitiveDataProvider<ModelConfig> configurations;
+
+    public RequestCompactModelResolver(SensitiveDataProvider<ModelConfig> configurations) {
         this.configurations = configurations;
-        this.providers = providers;
     }
 
-    public ChatModel resolve(AgentRequest request) {
+    /**
+     * The connection and the retry budget one compaction runs with.
+     *
+     * @param config      the configuration the summary call speaks
+     * @param retryConfig the budget to apply, {@code null} when the call must not be retried
+     */
+    public record CompactionModel(TextModelConfig config, ModelRetryConfig retryConfig) {
+    }
+
+    public CompactionModel resolve(AgentRequest request) {
         Objects.requireNonNull(request, "Agent request is required for context compaction");
 
         SensitiveDataSpec spec = request.getModelConfigSpec();
@@ -46,18 +54,19 @@ public final class RequestCompactModelResolver {
         if (configurations == null) {
             throw new IllegalStateException("A model configuration reference requires a SensitiveDataProvider<ModelConfig>");
         }
-        ModelConfig config = configurations.get(spec.getId(), spec.getVersion());
-        if (config == null) {
+        ModelConfig resolved = configurations.get(spec.getId(), spec.getVersion());
+        if (resolved == null) {
             throw new IllegalStateException("Model configuration revision is unavailable: id="
                     + spec.getId() + ", version=" + spec.getVersion());
         }
+        TextModelConfig config = resolved.asText();
 
-        ModelConfig selected;
+        TextModelConfig selected;
         if (config.isReuseModelForCompaction()) {
             // Connection from the request revision, call semantics from the summary profile.
             selected = ModelBehavior.COMPACT.applyTo(config);
         } else if (config.getCompactModel() != null) {
-            ModelConfig.CompactModelConfig compact = config.getCompactModel();
+            CompactModelConfig compact = config.getCompactModel();
 
             if (compact.baseUrl() == null || compact.baseUrl().isBlank()
                     || compact.apiKey() == null || compact.apiKey().isBlank()
@@ -67,7 +76,7 @@ public final class RequestCompactModelResolver {
 
             // The compact call speaks the same protocol as the request it serves: a dotted suffix in a
             // model name says nothing about the wire format.
-            selected = ModelBehavior.COMPACT.applyTo(ModelConfig.builder()
+            selected = ModelBehavior.COMPACT.applyTo(TextModelConfig.builder()
                     .baseUrl(compact.baseUrl())
                     .apiKey(compact.apiKey())
                     .modelName(compact.modelName())
@@ -80,23 +89,13 @@ public final class RequestCompactModelResolver {
             throw new IllegalStateException(
                     "Compaction requires either reuseModelForCompaction or a dedicated compact model configuration");
         }
-        return createCompactModel(providers, selected);
+        return new CompactionModel(selected, retryBudget(selected));
     }
 
     /** Applies the compact call's retry budget at the invocation boundary. */
-    public static ChatModel createCompactModel(ModelProviderRegistry<ChatModel> providers, ModelConfig config) {
-        if (config.getMaxRetries() <= 0) return providers.create(config);
-
-        DefaultChatModelInvoker invoker = new DefaultChatModelInvoker(providers.create(config));
-        ModelRetryConfig retry = ModelRetryConfig.builder().enabled(true).maxRetries(config.getMaxRetries())
+    private static ModelRetryConfig retryBudget(TextModelConfig config) {
+        if (config.getMaxRetries() <= 0) return null;
+        return ModelRetryConfig.builder().enabled(true).maxRetries(config.getMaxRetries())
                 .initialDelay(Duration.ofMillis(200)).maxDelay(Duration.ofSeconds(2)).build();
-        return request -> {
-            try {
-                return invoker.invoke(() -> ModelChatCommand.builder().chatRequest(request).retryConfig(retry).build());
-            } catch (Exception error) {
-                if (error instanceof RuntimeException runtime) throw runtime;
-                throw new IllegalStateException("Unexpected checked compaction failure", error);
-            }
-        };
     }
 }

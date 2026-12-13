@@ -4,7 +4,8 @@ import anthropic.AnthropicChatModel;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Image;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.AnthropicOptions;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ChatResponseEntity.FinishReason;
@@ -94,7 +95,7 @@ class AnthropicChatWireTest {
         server.start();
         try (HttpClient client = HttpClient.newHttpClient()) {
             var config = config(server).returnThinking(true)
-                    .anthropicOptions(ModelConfig.AnthropicOptions.builder().thinkingType("adaptive").build()).build();
+                    .anthropicOptions(AnthropicOptions.builder().thinkingType("adaptive").build()).build();
             var model = new AnthropicChatModel(config, client, mapper);
             var capture = new StreamCapture();
             var user = UserMessageEntity.from("Look this up");
@@ -189,8 +190,8 @@ class AnthropicChatWireTest {
         }
     }
 
-    private static ModelConfig.ModelConfigBuilder config(HttpServer server) {
-        return ModelConfig.builder().modelName("claude-test").apiKey("test-key").maxTokens(128)
+    private static TextModelConfig.TextModelConfigBuilder<?, ?> config(HttpServer server) {
+        return TextModelConfig.builder().modelName("claude-test").apiKey("test-key").maxTokens(128)
                 .timeout(Duration.ofSeconds(5))
                 .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/messages");
     }
@@ -240,7 +241,7 @@ class AnthropicChatWireTest {
         });
         server.start();
         try (HttpClient client = HttpClient.newHttpClient()) {
-            var config = ModelConfig.builder().modelName("claude-test").apiKey("test-key").maxTokens(128)
+            var config = TextModelConfig.builder().modelName("claude-test").apiKey("test-key").maxTokens(128)
                     .timeout(Duration.ofSeconds(5)).stream(true)
                     .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/messages").build();
             var model = new AnthropicChatModel(config, client, mapper);

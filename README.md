@@ -31,7 +31,7 @@ Select the model of a request through a `SensitiveDataProvider<ModelConfig>`:
 The framework supplies no model configuration of its own. Every request names the model it runs on with `modelConfigSpec`, a `SensitiveDataSpec` of id and version that an application-provided `SensitiveDataProvider<ModelConfig>` resolves. The resolved configuration states the wire format, the complete endpoint, the credentials and the model name:
 
 ```java
-ModelConfig model = ModelConfig.builder()
+TextModelConfig model = TextModelConfig.builder()
         .protocol(ModelProtocol.OPENAI)
         .baseUrl("https://api.example.com/v1/chat/completions")
         .apiKey(apiKey)
@@ -213,16 +213,18 @@ Source: [DefaultToolExecutionManager](harness-runtime/src/main/java/com/summit/r
 
 ## Model Protocol Selection
 
-A configuration states its wire format in `ModelConfig.protocol`, and only that fact selects an implementation. `ModelProviderRegistry` holds one provider per protocol per capability: a configuration without a protocol, or with a protocol the capability does not implement, fails with `NoSuchModelProviderException` instead of being completed from its model name or falling back to another implementation. Media capabilities ship OpenAI only.
+A configuration states its wire format in `ModelConfig.protocol`, and a command states what the call produces. Those two facts select the invoker that answers both, and nothing else: `ModelGateway` routes, a `ModelProvider` builds the model for one protocol, and a `ModelInvokerBinding` wraps that model for one command type. A route that does not exist fails with `NoSuchModelProviderException` naming the protocol, the command and the model interface it needs, instead of being completed from the model name or falling back to another implementation. Media capabilities ship OpenAI only.
 
 | Protocol | Provider beans |
 | --- | --- |
-| OpenAI | `chatModelModelProvider`, `streamingChatModelModelProvider`, `commonImageModelProvider`, `commonAudioModelProvider` |
-| Anthropic | `anthropicChatModelProvider`, `anthropicStreamingModelProvider` |
+| OpenAI | `openAiChatModelProvider`, `openAiImageModelProvider`, `openAiAudioModelProvider` |
+| Anthropic | `anthropicChatModelProvider` |
 
-The registries are the beans `chatModelProviderRegistry`, `streamingModelProviderRegistry`, `imageModelProviderRegistry` and `audioModelProviderRegistry`; each is built once from the providers of its capability and never mutated, so an application replaces a built-in by defining a bean of the same name. Context compaction resolves the request's own reference through the chat registry.
+The registries are gone: `modelGateway` is the one routing bean. It is built from every provider bean plus the built-in bindings and any application binding, and it is never mutated, so an application extends routing by registering a provider or a binding and replaces a built-in by defining a bean of the same name.
 
-Every capability has its own invoker — `DefaultChatModelInvoker`, `DefaultStreamingModelInvoker`, `ImageInvoker`, `SpeechInvoker`, `TranscriptionInvoker` — and all of them extend `AbstractInvoker`, which owns retries, interruption, attempt identity and usage settlement. A media call carries its own command (`ImageCommand`, `SpeechCommand`, `TranscriptionCommand`) instead of a chat request.
+Every command has its own invoker — `DefaultChatModelInvoker`, `ImageInvoker`, `SpeechInvoker`, `TranscriptionInvoker` — and all of them extend `AbstractInvoker`, which owns retries, interruption, attempt identity and usage settlement. Chat, image generation and speech additionally share `ChatResponseInvoker`, which settles one call's duration and metrics. A media call carries its own command (`ImageCommand`, `SpeechCommand`, `TranscriptionCommand`) instead of a chat request.
+
+Streaming is a property of the command, not of the provider: `ModelChatCommand.streaming` selects the streaming entry point of one `ChatModel`, so a single provider serves both shapes. `ChatModel.chat(request)` is required and `chat(request, handler)` is optional, and the handler a streaming attempt needs is a `StreamingModelResponseHandler`, which the runtime decider implements.
 
 OpenAI passes `reasoningEffort` unchanged. Anthropic maps effort to native `output_config.effort` with adaptive thinking on modern Claude models. `minimal` maps to `low`, `xhigh` maps to `high`, and `none` disables thinking. Claude 3 and early Claude 4 models use manual thinking budgets (1024/4096/8192/16384 for low/medium/high/max); budgets must be at least 1024 and below `maxTokens`. Opus 4.5 also receives native effort. Explicit `thinkingType` and `thinkingBudgetTokens` override the inferred mode/budget, so custom model aliases and capability differences can be configured without relying on their name.
 
@@ -430,44 +432,51 @@ lingxi:
           count: 1
 ```
 
-Spring exposes `imageModelConfig` and `imageModelProviderRegistry`. A business service or tool can
-receive them with qualifiers and create a model when needed:
+Spring exposes the `modelGateway` bean together with the provider beans. A business service or tool
+resolves its own configuration and asks the gateway for the call:
 
 ```java
-public ImageGenerationService(
-        @Qualifier("imageModelProviderRegistry") ModelProviderRegistry<ImageModel> providers,
-        @Qualifier("imageModelConfig") ModelConfig config) {
-    this.imageModel = providers.create(config);
+public ImageGenerationService(ModelGateway gateway) {
+    this.gateway = gateway;
 }
 
-public ChatResponseEntity generate(String prompt) {
-    return imageModel.generate(prompt);
+public ChatResponseEntity generate(VisionModelConfig config, String prompt) throws Exception {
+    return gateway.invoke(config, ImageCommand.class, () -> ImageCommand.builder()
+            .responseId("image-1")
+            .prompt(prompt)
+            .build());
 }
 
-public ChatResponseEntity generateWide(String prompt) {
-    return imageModel.generate(prompt, ImageGenerationOptions.builder()
-            .size("1536x1024")
-            .count(2)
+public ChatResponseEntity generateWide(VisionModelConfig config, String prompt) throws Exception {
+    return gateway.invoke(config, ImageCommand.class, () -> ImageCommand.builder()
+            .responseId("image-2")
+            .prompt(prompt)
+            .imageOptions(ImageGenerationOptions.builder()
+                    .size("1536x1024")
+                    .count(2)
+                    .build())
             .build());
 }
 ```
 
-Use `com.summit.core.model.image.ImageModel`, `com.summit.core.model.ModelProviderRegistry`,
-`com.summit.core.model.image.ImageGenerationOptions`,
-`com.summit.core.conf.ModelConfig`, `com.summit.core.conversation.api.ChatResponseEntity`, and
-Spring's `Qualifier`. The service declares an `ImageModel imageModel` field. Without Spring,
-construct `openAi.image.DefaultImageModel` with a JDK `HttpClient`, Jackson mapper, and `ModelConfig`.
+Use `com.summit.core.model.ModelGateway`, `com.summit.core.conf.VisionModelConfig`,
+`com.summit.core.model.command.ImageCommand`,
+`com.summit.core.model.image.ImageGenerationOptions` and
+`com.summit.core.conversation.api.ChatResponseEntity`. Without Spring, construct
+`DefaultModelGateway` with the providers and bindings of your choice, or construct
+`openAi.image.DefaultImageModel` directly with a JDK `HttpClient`, Jackson mapper and
+`VisionModelConfig`.
 Each call may override `size`, `quality`, and `count` through `ImageGenerationOptions`. Fields are
-resolved independently: a non-null request field wins over `ModelConfig.imageOptions`; absent
+resolved independently: a non-null request field wins over `VisionModelConfig.imageOptions`; absent
 size/quality retain the SDK/server default, and absent count ultimately means one image. Blank
 request strings and non-positive counts are rejected. The existing `generate(prompt, n)` overrides
 only the count; `generate(prompt)` uses all configured defaults. Connection headers remain in
-`ModelConfig.ImageOptions.customHeaders` and are not generation specifications.
+`ImageOptions.customHeaders` and are not generation specifications.
 
-Image options travel on the invoking command, not on the request. Generation and editing run through `ImageInvoker`, which supplies the retries, interruption and usage settlement every model call shares:
+Image options travel on the invoking command, not on the request. Generation runs through `ImageInvoker`, reached as `gateway.invoker(config, ImageCommand.class)` (or `gateway.invoke(...)` for a single call), which supplies the retries, interruption and usage settlement every model call shares:
 
 ```java
-ChatResponseEntity response = new ImageInvoker(imageModel).invoke(() -> ImageCommand.builder()
+ChatResponseEntity response = gateway.invoke(config, ImageCommand.class, () -> ImageCommand.builder()
         .responseId("image-1")
         .prompt("Draw a forest")
         .imageOptions(ImageGenerationOptions.builder().size("1536x1024").build())
@@ -475,15 +484,15 @@ ChatResponseEntity response = new ImageInvoker(imageModel).invoke(() -> ImageCom
 Image drawn = response.getMeta().getImages().getFirst();
 ```
 
-`imageModel` is `providers.create(config)` from `imageModelProviderRegistry`. Options travel on the command, so a retry keeps the same specifications; `AgentRequest.modalityOptions` is still carried into the chat request, but no invoker reads it. The configured URL is used verbatim for generation and for editing alike, so a provider serving them at two paths needs two configurations; a `modelConfigSpec` on the request resolves that exact revision without merging application credentials or image defaults. Direct business callers may instead pass a complete connection configuration of their own to the registry.
+`ImageInvoker` drives the image interface and settles usage and metrics. Options travel on the command, so a retry keeps the same specifications; `AgentRequest.modalityOptions` is still carried into the chat request, but no invoker reads it. The configured URL is used verbatim, so a provider serving generation and editing at two paths needs two configurations; a `modelConfigSpec` on the request resolves that exact revision without merging application credentials or image defaults. The binding drives generation only: editing is reached through the `ImageModel` interface itself.
 
 The built-in provider uses a shared HTTP client and resolves the options independently for every call.
 Custom image providers implement the corresponding overloads to support per-call overrides.
 
-Applications may replace the named `imageModelConfig` bean, or replace the `commonImageModelProvider`
-bean with one of the same name. No image model is constructed until a caller uses the registry, so
-applications without image configuration can still start. This exposes generation and editing to
-business code; tools and UI that trigger generation remain application responsibilities.
+Applications may replace the `openAiImageModelProvider` bean with one of the same name. No image model is
+constructed until a call routes to the provider, so applications without image configuration can still
+start. This exposes generation to business code; tools and UI that trigger generation remain
+application responsibilities.
 
 Images are returned in `response.getMeta().getImages()`. Usage retains the existing
 `TokenUsageEntity` package, nested getters and JSON shape; `TextTokenUsage` and `ImageTokenUsage`
@@ -506,19 +515,18 @@ public interface AudioModel {
 Speech runs through `SpeechInvoker`, the same wrapper a chat call uses, so retries, interruption and
 usage settlement behave identically; the produced bytes land in `response.getMeta().getAudios()` as an
 `Audio` carrying `base64Data` and `mimeType`. There is no `lingxi.agent.model.conf.audio.*` property
-block: the starter registers `commonAudioModelProvider` with no configuration of its own, so the caller
-supplies the connection in a `ModelConfig` of its own:
+block: the starter registers `openAiAudioModelProvider` with no configuration of its own, so the caller
+supplies the connection in an `AudioModelConfig` of its own:
 
 ```java
-ModelConfig config = ModelConfig.builder()
+AudioModelConfig config = AudioModelConfig.builder()
         .protocol(ModelProtocol.OPENAI)
         .baseUrl("https://api.example.com/v1/audio/speech")
         .apiKey(apiKey)
         .modelName("gpt-4o-mini-tts")
         .build();
-AudioModel model = providers.create(config);   // providers: @Qualifier("audioModelProviderRegistry")
 
-ChatResponseEntity spoken = new SpeechInvoker(model).invoke(() -> SpeechCommand.builder()
+ChatResponseEntity spoken = gateway.invoke(config, SpeechCommand.class, () -> SpeechCommand.builder()
         .responseId("speech-1")
         .text("Read this aloud")
         .audioOptions(AudioGenerationOptions.builder().voice("coral").responseFormat("mp3").speed(1.25).build())
@@ -535,9 +543,11 @@ carried into the conversation. A transcription upload has no such ceiling: it is
 Transcription is a direct call, because nothing in the loop reads the text it returns:
 
 ```java
-AudioModel model = providers.create(config);
-Transcription transcript = model.transcribe(Audio.from(base64, "audio/webm"),
-        TranscriptionOptions.builder().language("zh").build());
+Transcription transcript = gateway.invoke(config, TranscriptionCommand.class, () -> TranscriptionCommand.builder()
+        .responseId("transcription-1")
+        .audio(Audio.from(base64, "audio/webm"))
+        .options(TranscriptionOptions.builder().language("zh").build())
+        .build());
 String text = transcript.text();          // recognized text
 Double seconds = transcript.durationSeconds();
 TokenUsageEntity usage = transcript.usage(); // token usage when the provider reports that shape
@@ -573,7 +583,7 @@ carries the same `modelConfigSpec` its chat calls use, and the summary either re
 uses the independent one the configuration declares:
 
 ```java
-ModelConfig request = ModelConfig.builder()
+TextModelConfig request = TextModelConfig.builder()
         .protocol(ModelProtocol.OPENAI)
         .baseUrl("https://api.example.com/v1/chat/completions")
         .apiKey(apiKey)
@@ -583,9 +593,9 @@ ModelConfig request = ModelConfig.builder()
         .build();
 
 // Or name a separate endpoint; it speaks the request's protocol.
-ModelConfig withDedicatedCompact = request.toBuilder()
+TextModelConfig withDedicatedCompact = request.toBuilder()
         .reuseModelForCompaction(false)
-        .compactModel(new ModelConfig.CompactModelConfig(
+        .compactModel(new CompactModelConfig(
                 "https://api.example.com/v1/chat/completions", compactApiKey, "your-compact-model"))
         .build();
 ```

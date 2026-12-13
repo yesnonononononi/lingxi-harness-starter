@@ -15,8 +15,7 @@ import com.summit.core.conversation.event.ContextEventPublisher;
 import com.summit.core.conversation.event.ContextListener;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.runtime.AgentStreamListener;
-import com.summit.core.model.chat.ChatModel;
-import com.summit.core.model.ModelProviderRegistry;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.prompt.PromptAssembler;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionRepository;
@@ -175,13 +174,15 @@ public class ConversationConfig {
     public DefaultModelCompacter modelCompacter(RequestCompactModelResolver models, ExecutionRepository executions,
                                                 ConversationManager conversations, List<ContextAttachmentProvider> attachments,
                                                 ContextUsageReporter usage, CompactSummaryApplier compactSummaryApplier,
-                                                List<CompactInputCustomizer> inputCustomizers) {
+                                                List<CompactInputCustomizer> inputCustomizers,
+                                                ModelGateway modelGateway) {
         return DefaultModelCompacter.builder()
                 .contextAttachmentProvider(ContextAttachmentProvider.compose(attachments))
                 .usage(usage)
                 .conversationManager(conversations)
                 .executions(executions)
-                .models(models::resolve)
+                .compactionModels(models::resolve)
+                .modelGateway(modelGateway)
                 .summaryApplier(compactSummaryApplier)
                 .inputCustomizer(CompactInputCustomizer.compose(inputCustomizers))
                 .build();
@@ -198,9 +199,8 @@ public class ConversationConfig {
     @Bean
     @ConditionalOnMissingBean
     public RequestCompactModelResolver requestCompactModelResolver(
-            ObjectProvider<SensitiveDataProvider<ModelConfig>> configurations,
-            ModelProviderRegistry<ChatModel> providers) {
-        return new RequestCompactModelResolver(configurations.getIfAvailable(), providers);
+            ObjectProvider<SensitiveDataProvider<ModelConfig>> configurations) {
+        return new RequestCompactModelResolver(configurations.getIfAvailable());
     }
 
     @Bean

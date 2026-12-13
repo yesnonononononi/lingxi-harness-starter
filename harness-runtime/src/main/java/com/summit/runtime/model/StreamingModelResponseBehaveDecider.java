@@ -363,7 +363,8 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
      *
      * @return {@code true} when the stream was aborted and the current delta must be dropped
      */
-    boolean interruptIfRequested() {
+    @Override
+    public boolean interruptIfRequested() {
         if (reject.get()) return true;
 
         ExecutionInterruptedException.Kind kind = resolveInterruption();
@@ -379,11 +380,17 @@ public class StreamingModelResponseBehaveDecider implements StreamingModelRespon
     }
 
 
-    void interrupt(ExecutionInterruptedException.Kind kind) {
+    @Override
+    public void interrupt(ExecutionInterruptedException.Kind kind) {
         if (reject.compareAndSet(false, true)) {
             this.watchDog.stop();
             completeInterruption(kind);
         }
+    }
+
+    @Override
+    public CompletableFuture<ChatResponseEntity> completion() {
+        return streamingResponseContext.future();
     }
 
     private ExecutionInterruptedException.Kind resolveInterruption() {

@@ -6,7 +6,6 @@ import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.compact.Tokenizer;
-import com.summit.core.conf.ModelConfig;
 import com.summit.core.conversation.api.ResponseIdGenerator;
 import com.summit.core.conversation.event.AgentAuditRecordedEvent;
 import com.summit.core.conversation.event.AgentTokenAuditRecordedEvent;
@@ -16,7 +15,7 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.mcp.ScopeMcpProvider;
-import com.summit.core.model.RequestModelInvokerFactory;
+import com.summit.core.model.ModelGateway;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.*;
@@ -38,6 +37,7 @@ import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
 import com.summit.runtime.loop.DefaultExecutionController;
 import com.summit.runtime.loop.LoopInterceptorFactory;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
+import com.summit.runtime.model.DefaultModelGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -160,8 +160,7 @@ class ExecutionRuntimeConfigTest {
                             context.getBeanProvider(ExecutionTokenAuditRecorder.class)));
             context.registerBean(RuntimeFactory.class, () -> DefaultRuntimeFactory.builder()
                     .executionControl(context.getBean(ExecutionControl.class)).build());
-            context.registerBean(RequestModelInvokerFactory.class, () -> (ModelConfig config) ->
-                    new RequestModelInvokerFactory.Selection(null, false));
+            context.registerBean(ModelGateway.class, () -> DefaultModelGateway.withBuiltInBindings(List.of()));
             context.registerBean(WorkspaceResolver.class, () -> (WorkspaceResolver) Proxy.newProxyInstance(
                     WorkspaceResolver.class.getClassLoader(), new Class<?>[]{WorkspaceResolver.class},
                     (proxy, method, args) -> { throw new UnsupportedOperationException("workspace is unused"); }));

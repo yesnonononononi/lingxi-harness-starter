@@ -12,7 +12,6 @@ import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.ContextUpdateEvent;
-import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.SystemMessageEntity;
@@ -20,7 +19,6 @@ import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.exception.TokenBudgetExceededException;
 import com.summit.core.json.ExecutionJson;
-import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.runtime.agent.AgentConfig;
@@ -30,7 +28,7 @@ import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.loop.BoundaryChecker;
 import com.summit.runtime.loop.AgentLoopStepRunner;
 import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
-import com.summit.runtime.model.DefaultChatModelInvoker;
+import com.summit.runtime.model.invoker.DefaultChatModelInvoker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -299,7 +297,7 @@ class DefaultContextPrunerTest {
         AgentConfig config = AgentConfig.builder().maxTokens(1_000).build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(id -> Optional.empty()).build();
         ContextUsageReporter usage = reporter(1_000);
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
+        DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             modelCalls.incrementAndGet();
             throw new IllegalStateException("offline model failure");
         }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
@@ -582,7 +580,7 @@ class DefaultContextPrunerTest {
         AgentConfig config = AgentConfig.builder().maxTokens(1_000).maxSummaryAttempts(2).build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         ContextUsageReporter usage = reporter(1_000);
-        DefaultModelCompacter summaries = DefaultModelCompacter.builder().models(ignored -> request -> {
+        DefaultModelCompacter summaries = TestCompactionModels.compacter(request -> {
             summaryCalls.incrementAndGet();
             return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
                     .text("{\"summary\":\"usable summary\"}").build()).build();

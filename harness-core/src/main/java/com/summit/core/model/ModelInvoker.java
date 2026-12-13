@@ -1,6 +1,8 @@
 package com.summit.core.model;
 
 
+import com.summit.core.model.command.ModelCommand;
+
 import java.util.function.Supplier;
 
 /**
@@ -9,8 +11,9 @@ import java.util.function.Supplier;
  * @param <C> the command carrying everything this invocation needs
  * @param <R> what the capability produces
  */
-@FunctionalInterface
-public interface ModelInvoker<C extends ModelCommand, R> {
+
+public interface ModelInvoker<CMD extends ModelCommand<?,R>, R> {
     /** Reports collected usage through the command's invocationUsage before response delivery. */
-    R invoke(Supplier<C> command) throws Exception;
+    R invoke(Supplier<CMD> command) throws Exception;
+
 }

@@ -18,6 +18,7 @@ import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
 import com.summit.runtime.compact.DefaultContextPruner;
 import com.summit.runtime.compact.DefaultModelCompacter;
+import com.summit.runtime.compact.TestCompactionModels;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import openAi.OpenAiTokenizer;
@@ -185,7 +186,7 @@ class ContextUsageBaselineTest {
         TokenUsageEntity baseline = usage.baseline(execution);
         AtomicInteger attempts = new AtomicInteger();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        DefaultModelCompacter compacter = DefaultModelCompacter.builder().models(ignored -> request -> {
+        DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             int attempt = attempts.incrementAndGet();
             String summary = alwaysOversized || attempt == 1 ? "x".repeat(6000) : "short summary";
             return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()

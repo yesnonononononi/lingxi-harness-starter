@@ -3,7 +3,7 @@ package openAi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Image;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.Message;
@@ -44,7 +44,7 @@ class ToolImageWireContractTest {
                         List.of(Image.from(BASE64, "image/png")))
                 .markRuntimeAuthored(UserMessageEntity.TOOL_IMAGE));
 
-        JsonNode wire = new MessageSerializer(json).messagesArrayOf(messages, ModelConfig.builder().build());
+        JsonNode wire = new MessageSerializer(json).messagesArrayOf(messages, TextModelConfig.builder().build());
 
         assertEquals(4, wire.size(), "the tool message must survive next to the image turn: " + wire);
         assertEquals(List.of("user", "assistant", "tool", "user"), roles(wire));
