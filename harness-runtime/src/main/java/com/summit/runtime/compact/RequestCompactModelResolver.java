@@ -75,7 +75,9 @@ public final class RequestCompactModelResolver {
             }
 
             // The compact call speaks the same protocol as the request it serves: a dotted suffix in a
-            // model name says nothing about the wire format.
+            // model name says nothing about the wire format. The endpoint switch travels with it for the
+            // same reason: a base URL that still needs its operation path appended is stated once, by the
+            // request, and the summary reaches the same endpoint its caller does.
             selected = ModelBehavior.COMPACT.applyTo(TextModelConfig.builder()
                     .baseUrl(compact.baseUrl())
                     .apiKey(compact.apiKey())
@@ -83,6 +85,8 @@ public final class RequestCompactModelResolver {
                     .protocol(config.getProtocol())
                     .timeout(config.getTimeout())
                     .maxRetries(config.getMaxRetries())
+                    .appendEndpoint(compact.appendEndpoint() == null
+                            ? config.getAppendEndpoint() : compact.appendEndpoint())
                     .build());
 
         } else {

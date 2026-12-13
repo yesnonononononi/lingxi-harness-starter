@@ -128,6 +128,30 @@ class RequestCompactModelResolverTest {
     }
 
     @Test
+    void theEndpointSwitchTravelsWithBothCompactionConnections() {
+        TextModelConfig reused = current("main", ModelProtocol.OPENAI).toBuilder().appendEndpoint(true).build();
+        assertTrue(resolver((id, version) -> reused).resolve(request(1, 1)).config().getAppendEndpoint());
+
+        TextModelConfig independent = current("main", ModelProtocol.OPENAI).toBuilder()
+                .reuseModelForCompaction(false).appendEndpoint(true)
+                .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key", "summary-model"))
+                .build();
+        assertTrue(resolver((id, version) -> independent).resolve(request(2, 1)).config().getAppendEndpoint());
+    }
+
+    @Test
+    void anIndependentConnectionMayStateItsOwnEndpointForm() {
+        TextModelConfig complete = current("main", ModelProtocol.OPENAI).toBuilder()
+                .reuseModelForCompaction(false).appendEndpoint(true)
+                .compactModel(new CompactModelConfig("https://compact.example/v1/chat/completions",
+                        "compact-key", "summary-model", false))
+                .build();
+
+        assertEquals(Boolean.FALSE,
+                resolver((id, version) -> complete).resolve(request(1, 1)).config().getAppendEndpoint());
+    }
+
+    @Test
     void partialIndependentConfigurationAndUnavailableRevisionsNeverFallBack() {
         for (CompactModelConfig partial : List.of(
                 new CompactModelConfig(null, "key", "summary"),
