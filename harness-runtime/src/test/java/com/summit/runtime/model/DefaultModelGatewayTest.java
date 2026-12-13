@@ -6,6 +6,7 @@ import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.exception.NoSuchModelProviderException;
 import com.summit.core.model.Model;
+import com.summit.core.model.ModelConfigProcessor;
 import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelInvocationUsage;
 import com.summit.core.model.ModelInvoker;
@@ -16,14 +17,14 @@ import com.summit.core.model.command.ModelCommand;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -231,24 +232,85 @@ class DefaultModelGatewayTest {
     }
 
     @Test
-    void supportsAnswersFromTheSameTablesTheRoutingUses() {
+    void aProtocolWithNoProviderFailsRoutingInsteadOfBeingAskedWhetherItCould() {
         ModelGateway gateway = new DefaultModelGateway(
                 List.of(provider(ModelProtocol.OPENAI, TextModelConfig.class, Alpha.class, name -> input -> input)),
                 List.of(binding(FirstCommand.class, TextModelConfig.class, Alpha.class)));
 
-        assertTrue(gateway.supports(ModelProtocol.OPENAI, FirstCommand.class));
-        assertFalse(gateway.supports(ModelProtocol.ANTHROPIC, FirstCommand.class));
-        assertFalse(gateway.supports(ModelProtocol.OPENAI, AudioCommand.class));
+        assertEquals("FirstCommand", invoke(gateway, textConfig(), FirstCommand.class, FirstCommand::new));
+
+        NoSuchModelProviderException error = assertThrows(NoSuchModelProviderException.class,
+                () -> gateway.invoker(textConfig(ModelProtocol.ANTHROPIC), FirstCommand.class));
+        assertTrue(error.getMessage().contains("ANTHROPIC"));
     }
 
     @Test
-    void aBoundCommandTheProtocolCannotDriveIsNotSupported() {
+    void aBoundCommandTheProtocolCannotDriveFailsWhenItIsInvoked() {
         ModelGateway gateway = new DefaultModelGateway(
                 List.of(provider(ModelProtocol.OPENAI, TextModelConfig.class, Alpha.class, name -> input -> input)),
                 List.of(binding(AudioCommand.class, AudioModelConfig.class, Beta.class)));
 
-        // Bound and registered, but this protocol builds no Beta: the second table decides.
-        assertFalse(gateway.supports(ModelProtocol.OPENAI, AudioCommand.class));
+        // Bound and registered, but this protocol builds no Beta: routing says so when asked to route.
+        NoSuchModelProviderException error = assertThrows(NoSuchModelProviderException.class,
+                () -> gateway.invoker(audioConfig(), AudioCommand.class));
+        assertTrue(error.getMessage().contains("AudioCommand"));
+        assertTrue(error.getMessage().contains("Beta"));
+    }
+
+    @Test
+    void everyProcessorSeesTheResultOfTheOneBeforeIt() {
+        List<String> seen = new ArrayList<>();
+        ModelConfigProcessor completeEndpoint = (config, commandType) -> {
+            seen.add("first:" + config.getModelName());
+            return ((TextModelConfig) config).toBuilder().baseUrl("https://completed" + commandType.getSimpleName()).build();
+        };
+        ModelConfigProcessor readEndpoint = (config, commandType) -> {
+            seen.add("second:" + config.getBaseUrl());
+            return config;
+        };
+
+        ModelGateway gateway = new DefaultModelGateway(
+                List.of(provider(ModelProtocol.OPENAI, TextModelConfig.class, Alpha.class, name -> input -> name)),
+                List.of(binding(FirstCommand.class, TextModelConfig.class, Alpha.class)),
+                List.of(completeEndpoint, readEndpoint));
+
+        assertEquals("openai", invoke(gateway, textConfig(), FirstCommand.class, FirstCommand::new));
+        assertEquals(List.of("first:openai", "second:https://completedFirstCommand"), seen);
+    }
+
+    @Test
+    void theProviderReceivesWhatTheProcessorsCompleted() {
+        AtomicReference<ModelConfig> created = new AtomicReference<>();
+        ModelGateway gateway = new DefaultModelGateway(
+                List.of(new ModelProvider<TextModelConfig, Alpha>() {
+                    @Override
+                    public ModelProtocol protocol() {
+                        return ModelProtocol.OPENAI;
+                    }
+
+                    @Override
+                    public Class<TextModelConfig> configType() {
+                        return TextModelConfig.class;
+                    }
+
+                    @Override
+                    public Class<Alpha> modelType() {
+                        return Alpha.class;
+                    }
+
+                    @Override
+                    public Alpha create(TextModelConfig config) {
+                        created.set(config);
+                        return input -> config.getBaseUrl();
+                    }
+                }),
+                List.of(binding(FirstCommand.class, TextModelConfig.class, Alpha.class)),
+                List.of((config, commandType) -> ((TextModelConfig) config).toBuilder()
+                        .baseUrl("https://api.example/v1/chat/completions").build()));
+
+        assertEquals("https://api.example/v1/chat/completions",
+                invoke(gateway, textConfig(), FirstCommand.class, FirstCommand::new));
+        assertEquals("https://api.example/v1/chat/completions", created.get().getBaseUrl());
     }
 
     @Test

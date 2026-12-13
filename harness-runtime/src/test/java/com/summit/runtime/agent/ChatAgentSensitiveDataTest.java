@@ -63,11 +63,6 @@ class ChatAgentSensitiveDataTest {
                             CF config, Class<C> commandType, java.util.function.Supplier<C> command) {
                         throw new AssertionError("a single invocation is not part of this contract");
                     }
-
-                    @Override
-                    public boolean supports(ModelProtocol protocol, Class<? extends ModelCommand<?, ?>> commandType) {
-                        return true;
-                    }
                 })
                 .workspaceResolver(new DefaultWorkspaceResolver(List.of(new LocalWorkspaceProvider())))
                 .scopeMcpProvider(config -> {

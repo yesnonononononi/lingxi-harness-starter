@@ -60,11 +60,6 @@ class AgentSensitiveDataConfigurationTest {
                         CF config, Class<C> commandType, Supplier<C> command) {
                     throw new AssertionError("The stubbed runtime never invokes the model");
                 }
-
-                @Override
-                public boolean supports(ModelProtocol protocol, Class<? extends ModelCommand<?, ?>> commandType) {
-                    throw new AssertionError("The stubbed runtime never routes by capability");
-                }
             });
             context.registerBean(WorkspaceResolver.class,
                     () -> new DefaultWorkspaceResolver(List.of(new LocalWorkspaceProvider())));

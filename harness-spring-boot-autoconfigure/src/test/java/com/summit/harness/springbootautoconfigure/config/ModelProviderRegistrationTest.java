@@ -1,12 +1,15 @@
 package com.summit.harness.springbootautoconfigure.config;
 
 import com.summit.core.agent.Image;
+import com.summit.core.conf.AudioModelConfig;
 import com.summit.core.conf.ImageOptions;
 import com.summit.core.conf.ModelRetryConfig;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.VisionModelConfig;
+import com.summit.core.exception.NoSuchModelProviderException;
 import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
+import com.summit.core.model.ModelConfigProcessor;
 import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelInvocationUsage;
 import com.summit.core.model.ModelInvoker;
@@ -18,7 +21,9 @@ import com.summit.core.model.command.ModelCommand;
 import com.summit.core.model.image.ImageModel;
 import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.model.command.ImageCommand;
+import com.summit.core.model.command.ImageEditCommand;
 import com.summit.core.model.command.SpeechCommand;
+import com.summit.core.model.command.TranscriptionCommand;
 import com.summit.core.model.image.ImageGenerationOptions;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
@@ -38,6 +43,7 @@ import openAi.image.DefaultImageModel;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Map;
 import com.summit.core.conversation.event.AgentEventPublisher;
 import java.util.List;
@@ -204,17 +210,26 @@ class ModelProviderRegistrationTest {
             context.refresh();
             ModelGateway gateway = context.getBean(ModelGateway.class);
             // Chat is served over both protocols, and one route serves streaming and plain alike.
-            assertTrue(gateway.supports(ModelProtocol.OPENAI, ModelChatCommand.class));
-            assertTrue(gateway.supports(ModelProtocol.ANTHROPIC, ModelChatCommand.class));
-            assertTrue(gateway.supports(ModelProtocol.OPENAI, ImageCommand.class));
-            assertTrue(gateway.supports(ModelProtocol.OPENAI, SpeechCommand.class));
+            assertNotNull(gateway.invoker(chatConfig(ModelProtocol.OPENAI), ModelChatCommand.class));
+            assertNotNull(gateway.invoker(chatConfig(ModelProtocol.ANTHROPIC), ModelChatCommand.class));
+            assertNotNull(gateway.invoker(imageConfig(), ImageCommand.class));
+            assertNotNull(gateway.invoker(imageConfig(), ImageEditCommand.class));
+            assertNotNull(gateway.invoker(audioConfig(), SpeechCommand.class));
+            assertNotNull(gateway.invoker(audioConfig(), TranscriptionCommand.class));
             // Media traffic has one OpenAI route only: declaring Anthropic must not fall back to it.
-            assertFalse(gateway.supports(ModelProtocol.ANTHROPIC, ImageCommand.class));
-            assertFalse(gateway.supports(ModelProtocol.ANTHROPIC, SpeechCommand.class));
+            assertRouteMissing(() -> gateway.invoker(imageConfig(ModelProtocol.ANTHROPIC), ImageCommand.class));
+            assertRouteMissing(() -> gateway.invoker(imageConfig(ModelProtocol.ANTHROPIC), ImageEditCommand.class));
+            assertRouteMissing(() -> gateway.invoker(audioConfig(ModelProtocol.ANTHROPIC), SpeechCommand.class));
             assertNotNull(context.getBean("openAiImageModelProvider", ModelProvider.class)
                     .create(VisionModelConfig.builder().protocol(ModelProtocol.OPENAI)
                             .apiKey("test-key").modelName("openAi.image-test").build()));
         }
+    }
+
+    /** A route the protocol does not serve has to fail when it is asked to route, not silently fall back. */
+    private static void assertRouteMissing(Runnable routing) {
+        NoSuchModelProviderException error = assertThrows(NoSuchModelProviderException.class, routing::run);
+        assertTrue(error.getMessage().contains("ANTHROPIC"));
     }
 
     @Test
@@ -299,11 +314,61 @@ class ModelProviderRegistrationTest {
             ModelGateway gateway = context.getBean(ModelGateway.class);
 
             // Only a collected bean can make a command the framework never bound routable.
-            assertTrue(gateway.supports(ModelProtocol.OPENAI, ApplicationCommand.class));
             assertNotNull(gateway.invoker(TextModelConfig.builder().protocol(ModelProtocol.OPENAI)
                     .apiKey("test-key").modelName("test-model").build(), ApplicationCommand.class));
             // The built-ins are still there next to it.
-            assertTrue(gateway.supports(ModelProtocol.OPENAI, ModelChatCommand.class));
+            assertNotNull(gateway.invoker(chatConfig(ModelProtocol.OPENAI), ModelChatCommand.class));
+        }
+    }
+
+    private static TextModelConfig chatConfig(ModelProtocol protocol) {
+        return TextModelConfig.builder().protocol(protocol).apiKey("test-key").modelName("test-model").build();
+    }
+
+    private static VisionModelConfig imageConfig() {
+        return imageConfig(ModelProtocol.OPENAI);
+    }
+
+    private static VisionModelConfig imageConfig(ModelProtocol protocol) {
+        return VisionModelConfig.builder().protocol(protocol).apiKey("test-key").modelName("test-image").build();
+    }
+
+    private static AudioModelConfig audioConfig() {
+        return audioConfig(ModelProtocol.OPENAI);
+    }
+
+    private static AudioModelConfig audioConfig(ModelProtocol protocol) {
+        return AudioModelConfig.builder().protocol(protocol).apiKey("test-key").modelName("test-audio").build();
+    }
+
+    @Test
+    void theEndpointPipelineCompletesTheUrlBeforeApplicationProcessorsSeeIt() {
+        RecordingProcessor.seen.clear();
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.register(RecordingProcessor.class, ModelProviderConfig.class);
+            context.refresh();
+            ModelGateway gateway = context.getBean(ModelGateway.class);
+
+            TextModelConfig baseUrl = TextModelConfig.builder().protocol(ModelProtocol.OPENAI)
+                    .apiKey("test-key").modelName("test-model")
+                    .baseUrl("https://api.example/v1").appendEndpoint(true).build();
+
+            assertNotNull(gateway.invoker(baseUrl, ModelChatCommand.class));
+            assertEquals(List.of("https://api.example/v1/chat/completions"), RecordingProcessor.seen);
+        }
+    }
+
+    /** An application processor that records what it was handed, so the order of the chain is visible. */
+    @Configuration(proxyBeanMethods = false)
+    static class RecordingProcessor {
+        static final List<String> seen = new ArrayList<>();
+
+        @Bean
+        ModelConfigProcessor recordingConfigProcessor() {
+            return (config, commandType) -> {
+                seen.add(config.getBaseUrl());
+                return config;
+            };
         }
     }
 

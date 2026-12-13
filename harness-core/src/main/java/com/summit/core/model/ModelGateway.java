@@ -48,13 +48,4 @@ public interface ModelGateway {
     <CF extends ModelConfig, R, C extends ModelCommand<CF, R>> R invoke(CF config,
                                                                        Class<C> commandType,
                                                                        Supplier<C> command) throws Exception;
-
-    /**
-     * Whether this gateway can drive that command over that protocol, for configuration validation.
-     *
-     * <p>Deliberately not a precondition of {@link #invoker}: a caller that invokes describes the
-     * failure better than a boolean check can, and asking twice would turn one routing decision into
-     * two sources of truth.</p>
-     */
-    boolean supports(ModelProtocol protocol, Class<? extends ModelCommand<?, ?>> commandType);
 }

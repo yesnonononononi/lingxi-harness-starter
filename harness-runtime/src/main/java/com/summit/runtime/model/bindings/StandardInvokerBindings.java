@@ -8,7 +8,7 @@ import java.util.List;
  * The bindings every deployment needs, so a gateway can be assembled without Spring.
  *
  * <p>An application that adds a command to an existing model interface adds one binding; it does not
- * have to restate these four, and it cannot accidentally drop one.</p>
+ * have to restate these five, and it cannot accidentally drop one.</p>
  */
 public final class StandardInvokerBindings {
 
@@ -19,6 +19,7 @@ public final class StandardInvokerBindings {
         return List.of(
                 new ChatModelInvokerBinding(),
                 new ImageModelInvokerBinding(),
+                new ImageEditModelInvokerBinding(),
                 new SpeechAudioModelInvokerBinding(),
                 new TranscriptionAudioModelInvokerBinding());
     }

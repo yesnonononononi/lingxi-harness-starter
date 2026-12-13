@@ -57,6 +57,20 @@ public abstract class ModelConfig {
     private Boolean supportsVision;
 
     /**
+     * Whether the gateway may complete this endpoint from the protocol's own path table.
+     *
+     * <p>{@code baseUrl} is the complete request endpoint by default, so nothing is appended unless
+     * the configuration says so: an appended segment silently replaces whatever path a relay serves,
+     * and a request that then fails at the wire cannot tell which of the two the caller meant.</p>
+     *
+     * <p>Set to {@code true} to state a base URL that ends in {@code /v1} and let the gateway add the
+     * operation path; a URL that ends differently is refused rather than joined, because guessing
+     * where the operation starts is what makes the request reach a path nobody configured. Nullable:
+     * unstated means "use the URL verbatim".</p>
+     */
+    private Boolean appendEndpoint;
+
+    /**
      * Effective vision capability of this selection.
      *
      * <p>The single place the null case is decided; consumers ask here instead of repeating

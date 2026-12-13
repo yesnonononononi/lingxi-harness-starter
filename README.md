@@ -40,7 +40,9 @@ TextModelConfig model = TextModelConfig.builder()
         .build();
 ```
 
-`base-url` is the complete request endpoint and is sent verbatim: point it at the exact URL the provider serves (here `/v1/chat/completions`), not at the API root. `protocol` states the wire format, `openai` or `anthropic`, and is the only fact that selects an implementation. A request without a reference fails instead of borrowing a model from a properties file.
+`base-url` is the complete request endpoint and is sent verbatim by default: point it at the exact URL the provider serves (here `/v1/chat/completions`), not at the API root. `protocol` states the wire format, `openai` or `anthropic`, and is the only fact that selects an implementation. A request without a reference fails instead of borrowing a model from a properties file.
+
+To state a base URL instead of every operation path, set `appendEndpoint(true)`: the gateway completes it from the protocol's own path table before routing (see [Endpoint completion](#endpoint-completion)).
 
 Only loop policy remains as Spring properties:
 
@@ -220,9 +222,41 @@ A configuration states its wire format in `ModelConfig.protocol`, and a command 
 | OpenAI | `openAiChatModelProvider`, `openAiImageModelProvider`, `openAiAudioModelProvider` |
 | Anthropic | `anthropicChatModelProvider` |
 
-The registries are gone: `modelGateway` is the one routing bean. It is built from every provider bean plus the built-in bindings and any application binding, and it is never mutated, so an application extends routing by registering a provider or a binding and replaces a built-in by defining a bean of the same name.
+The registries are gone: `modelGateway` is the one routing bean. It is built from every provider bean plus the built-in bindings and any application binding, and it is never mutated, so an application extends routing by registering a provider or a binding and replaces a built-in by defining a bean of the same name. There is no separate "can this protocol drive that command" query: routing answers it, and a caller that cannot route gets the failure that names what is missing.
 
-Every command has its own invoker — `DefaultChatModelInvoker`, `ImageInvoker`, `SpeechInvoker`, `TranscriptionInvoker` — and all of them extend `AbstractInvoker`, which owns retries, interruption, attempt identity and usage settlement. Chat, image generation and speech additionally share `ChatResponseInvoker`, which settles one call's duration and metrics. A media call carries its own command (`ImageCommand`, `SpeechCommand`, `TranscriptionCommand`) instead of a chat request.
+Every command has its own invoker — `DefaultChatModelInvoker`, `ImageInvoker`, `ImageEditInvoker`, `SpeechInvoker`, `TranscriptionInvoker` — and all of them extend `AbstractInvoker`, which owns retries, interruption, attempt identity and usage settlement. Chat, image generation, image editing and speech additionally share `ChatResponseInvoker`, which settles one call's duration and metrics. A media call carries its own command (`ImageCommand`, `ImageEditCommand`, `SpeechCommand`, `TranscriptionCommand`) instead of a chat request.
+
+Image generation and image editing are two commands over one `ImageModel`: generation reads a prompt, editing also reads the pixels it starts from. `ImageEditCommand` carries an ordered `images` list and an optional `mask`, and `ImageInvoker` / `ImageEditInvoker` decide which of the interface's overloads answers it — one image without a mask, one image with a mask, or `editWithReferences` for several. A command without a reference image fails at construction, so an editing call can never reach a model that has nothing to edit.
+
+```java
+ChatResponseEntity edited = modelGateway.invoke(imageConfig, ImageEditCommand.class,
+        () -> ImageEditCommand.builder()
+                .images(List.of(Image.from(base64, "image/png")))
+                .prompt("remove the cable from the desk")
+                .build());
+```
+
+### Endpoint completion
+
+`ModelConfig.appendEndpoint` decides whether the endpoint is completed from the base URL. It is nullable so every configuration written before it existed keeps working, and it is off by default:
+
+| Value | Behaviour |
+| --- | --- |
+| `null` / `false` | `base-url` is the complete endpoint and is sent verbatim |
+| `true` | `base-url` must end with `/v1`; the operation path is appended before routing |
+
+The path table is the protocol's, not the provider's:
+
+| Protocol | Command | Appended path |
+| --- | --- | --- |
+| `OPENAI` | `ModelChatCommand` | `/chat/completions` |
+| `OPENAI` | `ImageCommand` | `/images/generations` |
+| `OPENAI` | `ImageEditCommand` | `/images/edits` |
+| `OPENAI` | `SpeechCommand` | `/audio/speech` |
+| `OPENAI` | `TranscriptionCommand` | `/audio/transcriptions` |
+| `ANTHROPIC` | `ModelChatCommand` | `/messages` |
+
+Completion happens in `ProtocolEndpointProcessor`, one node in the pipeline the gateway runs before it routes. Nothing is appended when the switch is off, and a URL that does not end with `/v1` while the switch is on fails with `NonRetriableModelException` naming the configured URL, the required `/v1` suffix and the endpoint it would have produced — the request is never silently sent to a path nobody configured. An operation the protocol does not serve is left untouched, so routing reports the missing route instead of this step inventing a path. An application adds its own step by registering a `ModelConfigProcessor` bean; the built-in node runs first, so a custom processor sees the completed endpoint.
 
 Streaming is a property of the command, not of the provider: `ModelChatCommand.streaming` selects the streaming entry point of one `ChatModel`, so a single provider serves both shapes. `ChatModel.chat(request)` is required and `chat(request, handler)` is optional, and the handler a streaming attempt needs is a `StreamingModelResponseHandler`, which the runtime decider implements.
 

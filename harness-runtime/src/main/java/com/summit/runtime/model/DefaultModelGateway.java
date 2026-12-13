@@ -3,6 +3,7 @@ package com.summit.runtime.model;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.exception.NoSuchModelProviderException;
 import com.summit.core.model.Model;
+import com.summit.core.model.ModelConfigProcessor;
 import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.model.ModelInvokerBinding;
@@ -33,16 +34,29 @@ import java.util.function.Supplier;
  *
  * <p>The gateway never caches an invoker: a model is built per call, so a configuration change takes
  * effect on the next invocation rather than on the next restart.</p>
+ *
+ * <p>Before it routes, the gateway runs the configuration through the processors it was given. That is
+ * where a fact the caller left implicit gets completed — an endpoint stated as a base URL, for
+ * instance — so every provider receives a configuration that is ready to use, and no provider has to
+ * repeat the same normalization.</p>
  */
 public final class DefaultModelGateway implements ModelGateway {
 
     private final Map<ModelProtocol, Map<Class<? extends Model>, ModelProvider<?, ?>>> providersByProtocol;
     private final Map<Class<? extends ModelCommand<?, ?>>, ModelInvokerBinding<?, ?, ?, ?>> bindingsByCommand;
+    private final List<ModelConfigProcessor> processors;
 
     public DefaultModelGateway(List<? extends ModelProvider<?, ?>> providers,
-                               List<? extends ModelInvokerBinding<?, ?, ?, ?>> bindings) {
+                              List<? extends ModelInvokerBinding<?, ?, ?, ?>> bindings) {
+        this(providers, bindings, List.of());
+    }
+
+    public DefaultModelGateway(List<? extends ModelProvider<?, ?>> providers,
+                              List<? extends ModelInvokerBinding<?, ?, ?, ?>> bindings,
+                              List<? extends ModelConfigProcessor> processors) {
         this.providersByProtocol = indexProviders(providers);
         this.bindingsByCommand = indexBindings(bindings);
+        this.processors = List.copyOf(processors);
         verifyConfigFamilies();
     }
 
@@ -65,7 +79,8 @@ public final class DefaultModelGateway implements ModelGateway {
                     "No invoker binding registered for command: " + commandType.getName());
         }
 
-        ModelProtocol protocol = config.getProtocol();
+        CF prepared = applyProcessors(config, commandType);
+        ModelProtocol protocol = prepared.getProtocol();
         if (protocol == null) {
             throw new IllegalArgumentException("A model configuration must state its protocol to be routed");
         }
@@ -79,22 +94,29 @@ public final class DefaultModelGateway implements ModelGateway {
             throw new NoSuchModelProviderException("Protocol " + protocol + " does not serve command "
                     + commandType.getSimpleName() + "; it needs a " + binding.modelType().getSimpleName());
         }
-        return binding.bind(provider.create(config));
+        return binding.bind(provider.create(prepared));
+    }
+
+    /**
+     * Completes the configuration before anything looks at it.
+     *
+     * <p>The cast is what a processor promises by returning a copy of the same family; the family is
+     * fixed by the command's own type argument, so a processor that changed it fails here instead of
+     * building a model that reads the wrong configuration.</p>
+     */
+    @SuppressWarnings("unchecked")
+    private <CF extends ModelConfig> CF applyProcessors(CF config, Class<? extends ModelCommand<?, ?>> commandType) {
+        ModelConfig current = config;
+        for (ModelConfigProcessor processor : processors) {
+            current = processor.process(current, commandType);
+        }
+        return (CF) current;
     }
 
     @Override
     public <CF extends ModelConfig, R, C extends ModelCommand<CF, R>> R invoke(
             CF config, Class<C> commandType, Supplier<C> command) throws Exception {
         return invoker(config, commandType).invoke(command);
-    }
-
-    @Override
-    public boolean supports(ModelProtocol protocol, Class<? extends ModelCommand<?, ?>> commandType) {
-        if (protocol == null || commandType == null) return false;
-        ModelInvokerBinding<?, ?, ?, ?> binding = bindingsByCommand.get(commandType);
-        if (binding == null) return false;
-        Map<Class<? extends Model>, ModelProvider<?, ?>> byModel = providersByProtocol.get(protocol);
-        return byModel != null && byModel.containsKey(binding.modelType());
     }
 
     private static Map<ModelProtocol, Map<Class<? extends Model>, ModelProvider<?, ?>>> indexProviders(

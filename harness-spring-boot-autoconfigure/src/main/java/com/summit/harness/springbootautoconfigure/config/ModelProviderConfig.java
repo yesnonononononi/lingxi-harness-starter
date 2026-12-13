@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conf.AudioModelConfig;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.VisionModelConfig;
+import com.summit.core.model.ModelConfigProcessor;
 import com.summit.core.model.ModelGateway;
 import com.summit.core.model.ModelInvokerBinding;
 import com.summit.core.model.ModelProvider;
@@ -25,6 +26,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
+import transport.ProtocolEndpointProcessor;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -92,14 +94,22 @@ public class ModelProviderConfig {
      *
      * <p>An application adds a protocol by registering a provider and a command by registering a
      * binding; neither requires touching this class. The built-in bindings are always merged in, so an
-     * application that adds one does not restate the four it inherited.</p>
+     * application that adds one does not restate the five it inherited.</p>
+     *
+     * <p>The configuration pipeline starts with {@link ProtocolEndpointProcessor}, which completes a
+     * base URL into the operation endpoint when the configuration asks for it. Application processors
+     * run after it, in their own order, and see a configuration that is already complete.</p>
      */
     @Bean
     @ConditionalOnMissingBean
     public ModelGateway modelGateway(List<ModelProvider<?, ?>> providers,
-                                     ObjectProvider<ModelInvokerBinding<?, ?, ?, ?>> bindings) {
-        List<ModelInvokerBinding<?, ?, ?, ?>> all = new ArrayList<>(StandardInvokerBindings.all());
-        bindings.orderedStream().forEach(all::add);
-        return new DefaultModelGateway(providers, all);
+                                     ObjectProvider<ModelInvokerBinding<?, ?, ?, ?>> bindings,
+                                     ObjectProvider<ModelConfigProcessor> processors) {
+        List<ModelInvokerBinding<?, ?, ?, ?>> allBindings = new ArrayList<>(StandardInvokerBindings.all());
+        bindings.orderedStream().forEach(allBindings::add);
+        List<ModelConfigProcessor> pipeline = new ArrayList<>();
+        pipeline.add(new ProtocolEndpointProcessor());
+        processors.orderedStream().forEach(pipeline::add);
+        return new DefaultModelGateway(providers, allBindings, pipeline);
     }
 }
