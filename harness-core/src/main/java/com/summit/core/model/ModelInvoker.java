@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 /**
  * One capability's invocation entry point.
  *
- * @param <C> the command carrying everything this invocation needs
+ * @param <CMD> the command carrying everything this invocation needs
  * @param <R> what the capability produces
  */
 
