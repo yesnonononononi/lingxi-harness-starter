@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.summit.core.agent.GeneratedAttachments;
 import com.summit.core.agent.Image;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.*;
 import com.summit.core.conversation.message.content.Content;
@@ -26,7 +26,7 @@ public class MessageSerializer {
     private final ObjectMapper JSON;
 
 
-    public ArrayNode messagesArrayOf(List<Message> messages, ModelConfig modelConfig) throws JsonProcessingException {
+    public ArrayNode messagesArrayOf(List<Message> messages, TextModelConfig modelConfig) throws JsonProcessingException {
         ArrayNode array = JSON.createArrayNode();
         for (Object m : messages) {
             if (m instanceof UserMessageEntity userMessageEntity) array.add(JSON.readTree(userMessageOf(userMessageEntity)));

@@ -9,7 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.summit.core.agent.Image;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.AiMessageEntity;
@@ -56,7 +56,7 @@ public class AnthropicModelRequest {
         private ArrayNode content;
     }
 
-    static AnthropicModelRequest from(ChatRequestEntity request, ModelConfig config, ObjectMapper mapper)
+    static AnthropicModelRequest from(ChatRequestEntity request, TextModelConfig config, ObjectMapper mapper)
             throws JsonProcessingException {
         AnthropicModelSettings settings = AnthropicModelSettings.resolve(config);
         if (request.getMessages() == null || request.getMessages().isEmpty()) {

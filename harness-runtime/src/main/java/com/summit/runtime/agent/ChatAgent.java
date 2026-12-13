@@ -6,6 +6,7 @@ import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.conf.McpConfig;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.mcp.McpToolScope;
@@ -125,7 +126,7 @@ public abstract class ChatAgent implements Agent {
     }
 
     protected RequestModelInvokerFactory.Selection findSelection(AgentRequest agentRequest) {
-        ModelConfig config = resolveModelConfig(agentRequest);
+        TextModelConfig config = resolveModelConfig(agentRequest);
         if (agentRequest.getRetryConfig() != null && agentRequest.getRetryConfig().isEnabled()) {
             // Runtime retries own control, attempt identity and budget; SDK retries must not multiply them.
             config = config.toBuilder().maxRetries(0).build();
@@ -141,7 +142,7 @@ public abstract class ChatAgent implements Agent {
      * @throws IllegalStateException when the request states no reference, no provider can resolve
      *                               one, or the referenced revision is unavailable
      */
-    protected ModelConfig resolveModelConfig(@NonNull AgentRequest agentRequest) {
+    protected TextModelConfig resolveModelConfig(@NonNull AgentRequest agentRequest) {
         SensitiveDataSpec modelConfigSpec = agentRequest.getModelConfigSpec();
         if (modelConfigSpec == null) {
             throw new IllegalStateException(
@@ -163,8 +164,12 @@ public abstract class ChatAgent implements Agent {
      *
      * <p>The protocol is required here: it is the fact that selects an implementation, and a
      * configuration that does not state it cannot be completed without guessing from the model name.</p>
+     * @return the configuration stated as the text capability this agent runs on
+     * @throws IllegalStateException when the request states no reference, no provider can resolve
+     *                               one, or the referenced revision is unavailable
+     * @throws IllegalArgumentException when the referenced revision serves another capability
      */
-    protected ModelConfig completeRequestConfig(@NonNull ModelConfig requestConfig) {
+    protected TextModelConfig completeRequestConfig(@NonNull ModelConfig requestConfig) {
         if (requestConfig.getProtocol() == null) {
             throw new IllegalArgumentException(
                     "A request-level model configuration must state its protocol: OPENAI or ANTHROPIC");
@@ -172,7 +177,7 @@ public abstract class ChatAgent implements Agent {
         ensureNotBlank(requestConfig.getBaseUrl(), "baseUrl");
         ensureNotBlank(requestConfig.getApiKey(), "apiKey");
         ensureNotBlank(requestConfig.getModelName(), "modelName");
-        return requestConfig;
+        return requestConfig.asText();
     }
 
 

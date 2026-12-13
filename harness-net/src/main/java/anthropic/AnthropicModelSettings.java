@@ -1,6 +1,7 @@
 package anthropic;
 
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.AnthropicOptions;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.ReasoningEffortPlan;
 import java.util.Locale;
 import java.util.Set;
@@ -8,8 +9,8 @@ import java.util.Set;
 /** Maps harness effort to Anthropic adaptive or manual thinking without changing OpenAI settings. */
 record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens, boolean cachePrefix, String cacheTtl,
                               boolean cacheAutomatically, String outputEffort) {
-    static AnthropicModelSettings resolve(ModelConfig config) {
-        ModelConfig.AnthropicOptions options = config.getAnthropicOptions();
+    static AnthropicModelSettings resolve(TextModelConfig config) {
+        AnthropicOptions options = config.getAnthropicOptions();
         int maxTokens = config.getMaxTokens() == null ? 32768 : config.getMaxTokens();
         if (maxTokens <= 0) throw new IllegalArgumentException("Anthropic maxTokens must be positive");
         String effort = normalize(config.getReasoningEffort());
@@ -63,7 +64,7 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
     }
 
     /** Anthropic sends the TTL verbatim inside every cache breakpoint, so only its two values pass. */
-    private static String cacheTtl(ModelConfig.AnthropicOptions options) {
+    private static String cacheTtl(AnthropicOptions options) {
         String ttl = normalize(options == null ? null : options.promptCacheTtl());
         if (ttl == null) return null;
         if (!Set.of("5m", "1h").contains(ttl)) {

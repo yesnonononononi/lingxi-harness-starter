@@ -5,7 +5,7 @@ package openAi;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.exception.NonRetriableModelException;
@@ -85,7 +85,7 @@ public class ModelChatResolver {
     }
 
     public ChatResponseEntity resolve(HttpClient httpClient,
-                                      ModelConfig modelConfig,
+                                      TextModelConfig modelConfig,
                                       ChatRequestEntity chatRequestEntity,
                                       ExecutionControlSignal signal,
                                       StreamingChatResponseHandler streamingModelResponseHandler
@@ -137,7 +137,7 @@ public class ModelChatResolver {
                           HttpRequest httpRequest,
                           ExecutionControlSignal signal,
                           StreamingChatResponseHandler streamingModelResponseHandler,
-                          ModelConfig modelConfig
+                          TextModelConfig modelConfig
     ) throws IOException, InterruptedException {
 
         TreeMap<Integer, StreamingBuffer> toolCallBuffer = new TreeMap<>();

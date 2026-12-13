@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Audio;
 import com.summit.core.agent.GeneratedAttachments;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.AudioModelConfig;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.TokenUsageEntity;
@@ -46,7 +46,7 @@ public class DefaultAudioModel implements AudioModel {
 
     private final HttpClient httpClient;
     private final ObjectMapper mapper;
-    private final ModelConfig modelConfig;
+    private final AudioModelConfig modelConfig;
 
     @Override
     public ChatResponseEntity speech(String text, AudioGenerationOptions options) {

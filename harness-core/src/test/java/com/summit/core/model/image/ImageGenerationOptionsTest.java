@@ -2,7 +2,7 @@ package com.summit.core.model.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.AgentRequest;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.ImageOptions;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.model.ModalityOptions;
 import org.junit.jupiter.api.Test;
@@ -20,10 +20,10 @@ class ImageGenerationOptionsTest {
         assertNull(mapper.readValue("{\"imageGenerationOptions\":{\"size\":\"1536x1024\",\"quality\":\"high\",\"count\":2}}",
                 AgentRequest.class).getModalityOptions().image());
         assertNull(mapper.readValue("{}", AgentRequest.class).getModalityOptions().image());
-        var oldDefaults = mapper.readValue("{\"size\":\"1024x1024\",\"quality\":\"high\"}", ModelConfig.ImageOptions.class);
+        var oldDefaults = mapper.readValue("{\"size\":\"1024x1024\",\"quality\":\"high\"}", ImageOptions.class);
         assertNull(oldDefaults.count());
         var defaults = oldDefaults.toBuilder().count(2).build();
-        assertEquals(defaults, mapper.readValue(mapper.writeValueAsBytes(defaults), ModelConfig.ImageOptions.class));
+        assertEquals(defaults, mapper.readValue(mapper.writeValueAsBytes(defaults), ImageOptions.class));
     }
 
     @Test

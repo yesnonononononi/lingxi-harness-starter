@@ -12,22 +12,22 @@ class CompactModelConfigJsonTest {
 
     @Test
     void compactionSelectionSurvivesJsonAndBuilderCopies() throws Exception {
-        ModelConfig config = ModelConfig.builder().reuseModelForCompaction(true)
-                .compactModel(new ModelConfig.CompactModelConfig("https://compact.example/v1", "compact-key", "summary"))
+        TextModelConfig config = TextModelConfig.builder().reuseModelForCompaction(true)
+                .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key", "summary"))
                 .build();
-        ModelConfig restored = mapper.readValue(mapper.writeValueAsString(config), ModelConfig.class);
+        TextModelConfig restored = mapper.readValue(mapper.writeValueAsString(config), TextModelConfig.class);
         assertEquals(config, restored);
         assertTrue(restored.isReuseModelForCompaction());
         assertEquals(config.getCompactModel(), restored.toBuilder().protocol(ModelProtocol.OPENAI).build().getCompactModel());
         assertTrue(restored.toBuilder().protocol(ModelProtocol.OPENAI).build().isReuseModelForCompaction());
-        assertEquals(config.getCompactModel(), ModelConfig.CompactModelConfig.builder()
+        assertEquals(config.getCompactModel(), CompactModelConfig.builder()
                 .baseUrl("https://compact.example/v1").apiKey("compact-key").modelName("summary").build());
     }
 
     @Test
-    void legacyConfigurationsRetainApplicationCompactionSelection() throws Exception {
-        ModelConfig legacy = mapper.readValue("{}", ModelConfig.class);
-        assertFalse(legacy.isReuseModelForCompaction());
-        assertNull(legacy.getCompactModel());
+    void aSelectionWithoutCompactionStaysOnTheApplicationsModel() throws Exception {
+        TextModelConfig plain = mapper.readValue("{}", TextModelConfig.class);
+        assertFalse(plain.isReuseModelForCompaction());
+        assertNull(plain.getCompactModel());
     }
 }

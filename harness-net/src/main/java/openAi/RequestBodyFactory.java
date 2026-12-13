@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.tool.ToolDefinition;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +21,7 @@ import java.util.Map;
 public class RequestBodyFactory {
     private final MessageSerializer messageSerializer;
     private final ObjectMapper JSON;
-    public String build(ChatRequestEntity chatRequestEntity, ModelConfig modelConfig){
+    public String build(ChatRequestEntity chatRequestEntity, TextModelConfig modelConfig){
         try{
 
             ArrayNode jsonNodes = messageSerializer.messagesArrayOf(chatRequestEntity.getMessages(),modelConfig);
