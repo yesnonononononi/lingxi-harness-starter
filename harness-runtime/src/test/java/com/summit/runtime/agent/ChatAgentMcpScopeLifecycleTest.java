@@ -268,7 +268,7 @@ class ChatAgentMcpScopeLifecycleTest {
 
         private TestAgent(RuntimeFactory factory, ScopeMcpProvider register,
                           InMemoryActiveExecutionRegistry repository, RuntimeEventPublisher events) {
-            super(factory, null, null, register, null, repository,
+            super(factory, null, null, register, repository,
                     new DefaultExecutionController(() -> null, repository, events, new DefaultRuntimeLifeStyleManager(events)),
                     (id, version) -> mcpConfig(), null);
         }

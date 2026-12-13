@@ -5,8 +5,12 @@ import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.compact.Tokenizer;
-import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.SensitiveDataSpec;
+import com.summit.core.model.ModelProtocol;
+import com.summit.core.model.ModelProvider;
+import com.summit.core.model.ModelProviderRegistry;
+import com.summit.core.model.chat.ChatModel;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
@@ -17,7 +21,7 @@ import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultContextPruner;
 import com.summit.runtime.compact.DefaultModelCompacter;
@@ -80,21 +84,29 @@ class ContextAttachmentAutoConfigurationTest {
         context.registerBean(AgentConfig.class, () -> AgentConfig.builder().maxTokens(10_000).build());
         context.registerBean(Tokenizer.class, () -> new DefaultTokenizer());
         context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
-        context.registerBean(AgentChatProperties.class, AgentChatProperties::new);
+        context.registerBean(AgentLoopProperties.class, AgentLoopProperties::new);
         context.registerBean(ExecutionRepository.class, SnapshotRepository::new);
-        context.registerBean(RequestCompactModelResolver.class, () -> new RequestCompactModelResolver(
-                ModelConfig.builder().build(), ModelBehavior.of(ModelConfig.builder().maxTokens(1024).build()),
-                null, null, request -> {
+        ModelConfig compact = ModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
+                .apiKey("compact-key").modelName("compact-model").reuseModelForCompaction(true).build();
+        ModelProvider<ChatModel> provider = new ModelProvider<>() {
+            @Override public ModelProtocol protocol() { return ModelProtocol.OPENAI; }
+            @Override public ChatModel create(ModelConfig config) {
+                return request -> {
                     compactRequest.set(request);
                     return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
                             .text("A compact summary.").build()).build();
-                }));
+                };
+            }
+        };
+        context.registerBean(RequestCompactModelResolver.class, () -> new RequestCompactModelResolver(
+                (id, version) -> compact, new ModelProviderRegistry<ChatModel>(List.of(provider))));
         context.register(ConversationConfig.class);
         return context;
     }
 
     private Execution execution() {
-        return Execution.builder().id("123").agentRequest(AgentRequest.builder().build())
+        return Execution.builder().id("123").agentRequest(AgentRequest.builder()
+                        .modelConfigSpec(SensitiveDataSpec.builder().id(1L).version(1).build()).build())
                 .messages(new ArrayList<>(List.of(SystemMessageEntity.builder().text("core prompt").build(),
                         UserMessageEntity.from("task"), AiMessageEntity.builder().text("work").build()))).build();
     }

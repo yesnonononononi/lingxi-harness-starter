@@ -21,6 +21,19 @@ public record ModelBehavior(
         boolean sendThinking,
         ModelConfig.AnthropicOptions anthropicOptions) {
 
+    /**
+     * Call semantics of context summarization.
+     *
+     * <p>A summary is not a chat turn: it must not spend its output budget on reasoning, so it asks
+     * for no effort, no thinking and no thinking replay. The framework states this itself, because
+     * "how a summary is asked" is loop behavior rather than an application's model selection; an
+     * application that wants different summary semantics supplies its own
+     * {@code RequestCompactModelResolver} bean.</p>
+     */
+    public static final ModelBehavior COMPACT = new ModelBehavior(
+            32768, null, false, false,
+            new ModelConfig.AnthropicOptions("disabled", null, true, null, false));
+
     /** The call semantics a configuration currently carries. */
     public static ModelBehavior of(ModelConfig config) {
         Objects.requireNonNull(config, "model config");

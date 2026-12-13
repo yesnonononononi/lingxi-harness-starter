@@ -12,15 +12,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ChatAgentModelRoutingTest {
+    /**
+     * The framework owns no application-level model, so a run that names none has nothing to run on:
+     * silently borrowing a model from configuration is the coupling this contract removes.
+     */
     @Test
-    void applicationConfigurationServesRequestsWithoutARevision() {
-        var chat = ModelConfig.builder().protocol(ModelProtocol.OPENAI).apiKey("chat-key")
-                .modelName("chat-model").build();
-        ChatAgent agent = DefaultChatAgent.builder().modelConfig(chat).build();
+    void aRequestWithoutARevisionIsRejectedInsteadOfBorrowingOne() {
+        ChatAgent agent = DefaultChatAgent.builder().build();
 
-        assertSame(chat, agent.resolveModelConfig(AgentRequest.builder().build()));
+        var error = assertThrows(IllegalStateException.class,
+                () -> agent.resolveModelConfig(AgentRequest.builder().build()));
+        assertTrue(error.getMessage().contains("modelConfigSpec"));
     }
 
     @Test
@@ -31,7 +36,6 @@ class ChatAgentModelRoutingTest {
                         .thinkingType("enabled").thinkingBudgetTokens(2048).build())
                 .maxTokens(4096).build();
         ChatAgent agent = DefaultChatAgent.builder()
-                .modelConfig(ModelConfig.builder().protocol(ModelProtocol.OPENAI).apiKey("chat-key").build())
                 .modelConfigSensitiveDataProvider((id, version) -> explicit).build();
 
         assertSame(explicit, agent.resolveModelConfig(AgentRequest.builder().modelConfigSpec(spec()).build()));

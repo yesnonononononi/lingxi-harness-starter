@@ -34,21 +34,17 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.summit.core.conversation.CheckpointSaver;
 
 class RequestCompactModelResolverTest {
-    /** Summarization profile: its own budget, no thinking — never the chat request's effort. */
-    private static final ModelBehavior COMPACT_BEHAVIOR = ModelBehavior.of(ModelConfig.builder()
-            .maxTokens(4096).reasoningEffort("off").returnThinking(false).sendThinking(false)
-            .anthropicOptions(new ModelConfig.AnthropicOptions("disabled", null, true, "5m", true)).build());
+    /** Summarization semantics come from the framework, never from the chat request's effort. */
+    private static final ModelBehavior COMPACT_BEHAVIOR = ModelBehavior.COMPACT;
     private final List<ModelConfig> selected = new ArrayList<>();
     private final List<ModelProvider<ChatModel>> providerList = new ArrayList<>();
-    private final ChatModel fallback = request -> { throw new AssertionError("Application compact model must not be called"); };
 
     private ModelProviderRegistry<ChatModel> providers() {
         return new ModelProviderRegistry<>(providerList);
     }
 
     private RequestCompactModelResolver resolver(SensitiveDataProvider<ModelConfig> configurations) {
-        return new RequestCompactModelResolver(ModelConfig.builder().modelName("application").protocol(ModelProtocol.OPENAI).build(),
-                COMPACT_BEHAVIOR, configurations, providers(), fallback);
+        return new RequestCompactModelResolver(configurations, providers());
     }
 
     private void register(ModelProtocol protocol) {
@@ -76,7 +72,7 @@ class RequestCompactModelResolverTest {
     }
 
     @Test
-    void reuseKeepsTheRequestConnectionAndTakesCallSemanticsFromTheCompactProfile() {
+    void reuseKeepsTheRequestConnectionAndTakesSummarizationSemanticsFromTheFramework() {
         register(ModelProtocol.OPENAI);
         ModelConfig config = current("request-model", ModelProtocol.OPENAI);
         RequestCompactModelResolver resolver = resolver((id, version) -> {
@@ -93,8 +89,8 @@ class RequestCompactModelResolverTest {
         assertEquals(config.getTimeout(), summary.getTimeout());
         assertEquals(config.getMaxRetries(), summary.getMaxRetries());
         // 调用语义来自压缩档：对话的 high / returnThinking / 5000 上限一个都不许漏进来
-        assertEquals(4096, summary.getMaxTokens());
-        assertEquals("off", summary.getReasoningEffort());
+        assertEquals(32768, summary.getMaxTokens());
+        assertNull(summary.getReasoningEffort());
         assertFalse(summary.isReturnThinking());
         assertFalse(summary.isSendThinking());
         assertEquals(COMPACT_BEHAVIOR.anthropicOptions(), summary.getAnthropicOptions());
@@ -115,7 +111,7 @@ class RequestCompactModelResolverTest {
         assertEquals(COMPACT_BEHAVIOR.maxTokens(), selected.getFirst().getMaxTokens());
         assertEquals(ModelProtocol.OPENAI, selected.getLast().getProtocol());
         assertEquals("business-model", selected.getLast().getModelName());
-        assertEquals("off", selected.getLast().getReasoningEffort());
+        assertNull(selected.getLast().getReasoningEffort());
     }
 
     @Test
@@ -135,7 +131,7 @@ class RequestCompactModelResolverTest {
             assertEquals(config.getTimeout(), compact.getTimeout());
             assertEquals(COMPACT_BEHAVIOR.maxTokens(), compact.getMaxTokens());
             assertFalse(compact.isSendThinking());
-            assertEquals("off", compact.getReasoningEffort());
+            assertNull(compact.getReasoningEffort());
         }
     }
 
@@ -153,14 +149,26 @@ class RequestCompactModelResolverTest {
         assertTrue(selected.isEmpty());
     }
 
+    /**
+     * No application-level compact model exists: a request that neither reuses its connection nor
+     * names an independent one has nothing to summarize with.
+     */
     @Test
-    void applicationConfigAndLegacyRequestsRetainTheirSelectionRules() {
+    void aRequestThatNamesNoCompactModelIsRejected() {
         register(ModelProtocol.OPENAI);
-        RequestCompactModelResolver resolver = new RequestCompactModelResolver(current("main", ModelProtocol.OPENAI),
-                COMPACT_BEHAVIOR, null, providers(), fallback);
-        resolver.resolve(AgentRequest.builder().build());
-        assertEquals("main", selected.getFirst().getModelName());
-        assertSame(fallback, resolver((id, version) -> ModelConfig.builder().build()).resolve(request(1, 1)));
+        ModelConfig config = current("main", ModelProtocol.OPENAI).toBuilder().reuseModelForCompaction(false).build();
+        assertThrows(IllegalStateException.class, () -> resolver((id, version) -> config).resolve(request(1, 1)));
+        assertTrue(selected.isEmpty());
+    }
+
+    @Test
+    void aRequestWithoutAReferenceCannotCompact() {
+        register(ModelProtocol.OPENAI);
+        ModelConfig config = current("main", ModelProtocol.OPENAI);
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> resolver((id, version) -> config).resolve(AgentRequest.builder().build()));
+        assertTrue(failure.getMessage().contains("modelConfigSpec"));
+        assertTrue(selected.isEmpty());
     }
 
     @Test

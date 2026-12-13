@@ -26,24 +26,33 @@ Requires Java 21. Add the starter to a Spring Boot application:
 </dependency>
 ```
 
-Configure an OpenAI-compatible endpoint in `application.yaml`:
+Select the model of a request through a `SensitiveDataProvider<ModelConfig>`:
+
+The framework supplies no model configuration of its own. Every request names the model it runs on with `modelConfigSpec`, a `SensitiveDataSpec` of id and version that an application-provided `SensitiveDataProvider<ModelConfig>` resolves. The resolved configuration states the wire format, the complete endpoint, the credentials and the model name:
+
+```java
+ModelConfig model = ModelConfig.builder()
+        .protocol(ModelProtocol.OPENAI)
+        .baseUrl("https://api.example.com/v1/chat/completions")
+        .apiKey(apiKey)
+        .modelName("your-model")
+        .timeout(Duration.ofSeconds(60))
+        .build();
+```
+
+`base-url` is the complete request endpoint and is sent verbatim: point it at the exact URL the provider serves (here `/v1/chat/completions`), not at the API root. `protocol` states the wire format, `openai` or `anthropic`, and is the only fact that selects an implementation. A request without a reference fails instead of borrowing a model from a properties file.
+
+Only loop policy remains as Spring properties:
 
 ```yaml
 lingxi:
   agent:
-    model:
-      conf:
-        chat:
-          protocol: openai
-          base-url: https://api.example.com/v1/chat/completions
-          api-key: ${MODEL_API_KEY}
-          model-name: your-model
-          timeout: 60s
-          max-iterations: 50
-          max-tokens: 102400
+    loop:
+      max-tokens: 102400
+      max-iterations: 50
+      max-consecutive-compactions: 3
+      usage-report-interval: 5
 ```
-
-`base-url` is the complete request endpoint and is sent verbatim: point it at the exact URL the provider serves (here `/v1/chat/completions`), not at the API root. `protocol` states the wire format, `openai` or `anthropic`, and is the only fact that selects an implementation.
 
 Inject `DefaultChatAgent` and submit the full context:
 
@@ -51,6 +60,7 @@ Inject `DefaultChatAgent` and submit the full context:
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
+import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.runtime.agent.DefaultChatAgent;
 import java.util.List;
@@ -62,6 +72,7 @@ Execution execution = agent.execute(AgentRequest.builder()
                 .systemPrompt("You are a project assistant. Answer based on facts.")
                 .memory(List.of("Project conventions and user preferences"))
                 .build())
+        .modelConfigSpec(SensitiveDataSpec.builder().id(modelId).version(7).build())
         .build());
 ```
 
@@ -71,7 +82,7 @@ Execution execution = agent.execute(AgentRequest.builder()
 - Callers and persisted request JSON using the former top-level `messages` / `systemPrompt` fields must move them into `contextSpec.context` / `contextSpec.systemPrompt` before reuse.
 - `contextSpec.systemPrompt` is provided by the application; the framework separately assembles workspace, MCP, and Skills information.
 - `contextSpec.memory` supplies optional memory bodies rendered in the system prompt. Null and blank entries are omitted. In token audits, `otherTokens.memoryTokens` estimates the joined memory body (without the section heading or message framing); `attachmentTokens` estimates retained non-text user content. These are attribution details already covered by the corresponding system/user context estimates and must not be added to them. An unsupported attachment estimate reports `FAILED` without discarding the other audit fields.
-- A request selects a stored model configuration with `modelConfigSpec`, a `SensitiveDataSpec` of id and version resolved through a `SensitiveDataProvider<ModelConfig>` bean; without it the application configuration applies as is. Nothing is merged field by field.
+- A request selects a stored model configuration with `modelConfigSpec`, a `SensitiveDataSpec` of id and version resolved through a `SensitiveDataProvider<ModelConfig>` bean. The reference is required: there is no framework-level configuration to fall back to, and nothing is merged field by field.
 - `agent.createExecution(request)` creates a `CREATED` execution and saves it through the repository; `agent.execute(execution)` runs an existing object. Resuming preserves the original execution identity.
 
 ## Workspace
@@ -209,15 +220,13 @@ A configuration states its wire format in `ModelConfig.protocol`, and only that 
 | OpenAI | `chatModelModelProvider`, `streamingChatModelModelProvider`, `commonImageModelProvider`, `commonAudioModelProvider` |
 | Anthropic | `anthropicChatModelProvider`, `anthropicStreamingModelProvider` |
 
-The registries are the beans `chatModelProviderRegistry`, `streamingModelProviderRegistry`, `imageModelProviderRegistry` and `audioModelProviderRegistry`; each is built once from the providers of its capability and never mutated, so an application replaces a built-in by defining a bean of the same name. Context compaction uses the chat registry with the compact configuration.
+The registries are the beans `chatModelProviderRegistry`, `streamingModelProviderRegistry`, `imageModelProviderRegistry` and `audioModelProviderRegistry`; each is built once from the providers of its capability and never mutated, so an application replaces a built-in by defining a bean of the same name. Context compaction resolves the request's own reference through the chat registry.
 
 Every capability has its own invoker — `DefaultChatModelInvoker`, `DefaultStreamingModelInvoker`, `ImageInvoker`, `SpeechInvoker`, `TranscriptionInvoker` — and all of them extend `AbstractInvoker`, which owns retries, interruption, attempt identity and usage settlement. A media call carries its own command (`ImageCommand`, `SpeechCommand`, `TranscriptionCommand`) instead of a chat request.
 
 OpenAI passes `reasoningEffort` unchanged. Anthropic maps effort to native `output_config.effort` with adaptive thinking on modern Claude models. `minimal` maps to `low`, `xhigh` maps to `high`, and `none` disables thinking. Claude 3 and early Claude 4 models use manual thinking budgets (1024/4096/8192/16384 for low/medium/high/max); budgets must be at least 1024 and below `maxTokens`. Opus 4.5 also receives native effort. Explicit `thinkingType` and `thinkingBudgetTokens` override the inferred mode/budget, so custom model aliases and capability differences can be configured without relying on their name.
 
 `sendThinking` controls replay of historical thinking; `returnThinking` controls retention of returned thinking. Neither is a substitute for the provider's reasoning configuration. `AiMessageEntity.attributes` preserves thinking signatures and redacted blocks across execution snapshots and subsequent model rounds. Anthropic usage includes uncached input, cache creation and cache reads in the input total; cache reads remain available as a subcount.
-
-The corresponding Spring properties are `lingxi.agent.model.conf.chat.thinking-type` / `thinking-budget-tokens` and the same properties under `compact`.
 
 ## Human Interaction and Approval Resume
 
@@ -559,28 +568,35 @@ budget. MCP transports have their own HTTP configuration.
 
 ## Context Compaction
 
-When no dedicated compact model is configured, compaction reuses the full chat model configuration. To use a separate model, configure `lingxi.agent.model.conf.compact`:
+Compaction runs on a model the request names, never on a configuration of its own. A request that compacts
+carries the same `modelConfigSpec` its chat calls use, and the summary either reuses that connection or
+uses the independent one the configuration declares:
 
-```yaml
-lingxi:
-  agent:
-    model:
-      conf:
-        compact:
-          protocol: openai
-          base-url: https://api.example.com/v1/chat/completions
-          api-key: ${COMPACT_MODEL_API_KEY}
-          model-name: your-compact-model
-          timeout: 60s
+```java
+ModelConfig request = ModelConfig.builder()
+        .protocol(ModelProtocol.OPENAI)
+        .baseUrl("https://api.example.com/v1/chat/completions")
+        .apiKey(apiKey)
+        .modelName("your-model")
+        // Summarize on this same connection.
+        .reuseModelForCompaction(true)
+        .build();
+
+// Or name a separate endpoint; it speaks the request's protocol.
+ModelConfig withDedicatedCompact = request.toBuilder()
+        .reuseModelForCompaction(false)
+        .compactModel(new ModelConfig.CompactModelConfig(
+                "https://api.example.com/v1/chat/completions", compactApiKey, "your-compact-model"))
+        .build();
 ```
 
-A dedicated compact model may state its own `protocol`; absent, it follows the chat model's. Its URL is
-the complete endpoint, as everywhere else. The call semantics never fall back to the chat model: the
-compact profile owns the output budget and the thinking flags, otherwise a summary spends its own
-budget on reasoning.
+A request that does neither fails instead of summarizing on an application-level model. The call
+semantics never fall back to the chat model: `ModelBehavior.COMPACT` owns the output budget
+(32768) and the thinking flags, otherwise a summary spends its own budget reasoning. An application
+that wants different summary semantics supplies its own `RequestCompactModelResolver` bean.
 
 The runtime boundary decides when to compact based on budget and compaction thresholds. `ContextCompacter` decides how to compact; `ContextAttachmentProvider` supplies business state that must be preserved; `Tokenizer` / `TokenEstimator` provide budget calculation and truncation.
 
-When the model proactively calls `compact_context`, that tool must be registered and authorized in the request allowlist. Only a dedicated round with a single successful compaction tool result replaces the context; mixed tool batches keep all ordinary results. The number of consecutive compaction rounds is limited by `max-consecutive-compactions` to prevent a compaction loop that cannot converge.
+When the model proactively calls `compact_context`, that tool must be registered and authorized in the request allowlist. Only a dedicated round with a single successful compaction tool result replaces the context; mixed tool batches keep all ordinary results. The number of consecutive compaction rounds is limited by `lingxi.agent.loop.max-consecutive-compactions` to prevent a compaction loop that cannot converge.
 
 Source: [Core contracts](harness-core/src/main/java/com/summit/core), [Runtime implementation](harness-runtime/src/main/java/com/summit/runtime), [Spring auto-configuration](harness-spring-boot-autoconfigure/src/main/java/com/summit/harness/springbootautoconfigure/config), [LangChain4j Adapter](harness-adapter-langchain4j/src/main/java/com/summit/adapter/langchain4j).

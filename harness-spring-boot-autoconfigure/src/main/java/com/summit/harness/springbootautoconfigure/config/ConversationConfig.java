@@ -23,7 +23,7 @@ import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResolver;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.*;
 import com.summit.runtime.conversation.DefaultConversationManager;
@@ -32,7 +32,6 @@ import com.summit.runtime.prompt.SystemPromptAssembler;
 import com.summit.runtime.skill.DefaultSkillResolver;
 import com.summit.runtime.skill.FileSystemSkillLoader;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -152,9 +151,9 @@ public class ConversationConfig {
     @ConditionalOnMissingBean
     public ContextUsageReporter contextUsageReporter(
             Tokenizer tokenizer, AgentConfig config, ContextEventPublisher publisher,
-            AgentChatProperties agentChatProperties, ObjectProvider<ToolRegistry> toolRegistry) {
+            AgentLoopProperties loopProperties, ObjectProvider<ToolRegistry> toolRegistry) {
         return new ContextUsageReporter(tokenizer, config.maxTokens(), publisher,
-                agentChatProperties.getUsageReportInterval(), toolRegistry::getIfAvailable);
+                loopProperties.getUsageReportInterval(), toolRegistry::getIfAvailable);
     }
 
     /**
@@ -188,14 +187,20 @@ public class ConversationConfig {
                 .build();
     }
 
+    /**
+     * Compaction resolves its model from the request, never from an application-level default.
+     *
+     * <p>A request that compacts carries the configuration reference the rest of its calls use, so
+     * the summary runs on a model the application explicitly selected. The call semantics of a
+     * summary are the framework's own ({@link ModelBehavior#COMPACT}), not a second configuration
+     * file: connection and behavior are stated by whoever asked for the run.</p>
+     */
     @Bean
     @ConditionalOnMissingBean
-    public RequestCompactModelResolver requestCompactModelResolver(@Qualifier("chatModelConfig") ModelConfig config,
-            @Qualifier("compactContextModelConfig") ModelConfig compactProfile,
-            ObjectProvider<SensitiveDataProvider<ModelConfig>> configurations, ModelProviderRegistry<ChatModel> providers,
-            @Qualifier("defaultContextCompactModel") ChatModel applicationCompactModel) {
-        return new RequestCompactModelResolver(config, ModelBehavior.of(compactProfile),
-                configurations.getIfAvailable(), providers, applicationCompactModel);
+    public RequestCompactModelResolver requestCompactModelResolver(
+            ObjectProvider<SensitiveDataProvider<ModelConfig>> configurations,
+            ModelProviderRegistry<ChatModel> providers) {
+        return new RequestCompactModelResolver(configurations.getIfAvailable(), providers);
     }
 
     @Bean

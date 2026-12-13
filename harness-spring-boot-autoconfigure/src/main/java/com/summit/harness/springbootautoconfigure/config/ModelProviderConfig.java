@@ -10,9 +10,6 @@ import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.audio.AudioModel;
 import com.summit.core.model.image.ImageModel;
 import com.summit.core.model.streaming.StreamingChatModel;
-import com.summit.harness.springbootautoconfigure.properties.CompactContextModelProperties;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentImageProperties;
 import openAi.DefaultChatModel;
 import openAi.MessageSerializer;
 import openAi.ModelChatResolver;
@@ -42,7 +39,6 @@ import java.util.function.Function;
  * so a type-level condition would let an application provider replace both built-ins at once.</p>
  */
 @AutoConfiguration
-@EnableConfigurationProperties({AgentChatProperties.class, AgentImageProperties.class, CompactContextModelProperties.class})
 public class ModelProviderConfig {
 
     @Bean
@@ -91,21 +87,6 @@ public class ModelProviderConfig {
     public ModelProvider<StreamingChatModel> anthropicStreamingModelProvider(@Qualifier("netModelHttpClient") HttpClient client) {
         ObjectMapper mapper = new ObjectMapper();
         return provider(ModelProtocol.ANTHROPIC, config -> new AnthropicChatModel(config, client, mapper));
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(name = "imageModelConfig")
-    public ModelConfig imageModelConfig(AgentImageProperties properties) {
-        return ModelConfig.builder()
-                .protocol(properties.getProtocol())
-                .baseUrl(properties.getBaseUrl())
-                .apiKey(properties.getApiKey())
-                .modelName(properties.getModelName())
-                .timeout(properties.getTimeout())
-                .maxRetries(properties.getMaxRetries())
-                .imageOptions(new ModelConfig.ImageOptions(properties.getQuality(), properties.getSize(),
-                        properties.getCustomHeaders(), properties.getCount()))
-                .build();
     }
 
     @Bean(name = "commonImageModelProvider")

@@ -14,51 +14,48 @@ import com.summit.runtime.model.DefaultChatModelInvoker;
 import java.time.Duration;
 import java.util.Objects;
 
-/** Resolves exact request revisions without retaining credentials in executions or shared mutable state. */
+/**
+ * Resolves the compaction model of one request from that request's own configuration reference.
+ *
+ * <p>There is no application-level fallback: a run that compacts carries a
+ * {@code modelConfigSpec}, the same one its chat calls use, and the summary runs on the connection
+ * that reference resolves to. A request without one cannot compact and says so, instead of quietly
+ * borrowing a model from a properties file the caller never mentioned.</p>
+ *
+ * <p>Call semantics come from {@link ModelBehavior#COMPACT}: a summary must not inherit the chat
+ * request's effort or thinking flags, or it spends its own output budget reasoning.</p>
+ */
 public final class RequestCompactModelResolver {
-    private final ModelConfig applicationConfig;
-    /** Call semantics of summarization; never the chat request's effort or thinking flags. */
-    private final ModelBehavior compactBehavior;
     private final SensitiveDataProvider<ModelConfig> configurations;
     private final ModelProviderRegistry<ChatModel> providers;
-    private final ChatModel applicationCompactModel;
 
-    public RequestCompactModelResolver(ModelConfig applicationConfig, ModelBehavior compactBehavior,
-                                       SensitiveDataProvider<ModelConfig> configurations,
-                                       ModelProviderRegistry<ChatModel> providers, ChatModel applicationCompactModel) {
-        this.applicationConfig = applicationConfig;
-        this.compactBehavior = Objects.requireNonNull(compactBehavior, "compact behavior");
+    public RequestCompactModelResolver(SensitiveDataProvider<ModelConfig> configurations,
+                                       ModelProviderRegistry<ChatModel> providers) {
         this.configurations = configurations;
         this.providers = providers;
-        this.applicationCompactModel = applicationCompactModel;
     }
 
     public ChatModel resolve(AgentRequest request) {
         Objects.requireNonNull(request, "Agent request is required for context compaction");
 
-        ModelConfig config = applicationConfig;
-
         SensitiveDataSpec spec = request.getModelConfigSpec();
-        if (spec != null) {
-
-            if (configurations == null) {
-                throw new IllegalStateException("A model configuration reference requires a SensitiveDataProvider<ModelConfig>");
-            }
-            config = configurations.get(spec.getId(), spec.getVersion());
-            if (config == null) {
-                throw new IllegalStateException("Model configuration revision is unavailable: id="
-                        + spec.getId() + ", version=" + spec.getVersion());
-            }
-
+        if (spec == null) {
+            throw new IllegalStateException(
+                    "Context compaction requires a request model configuration reference: modelConfigSpec is required");
         }
-        if (config == null) throw new IllegalStateException("Model configuration is required for context compaction");
+        if (configurations == null) {
+            throw new IllegalStateException("A model configuration reference requires a SensitiveDataProvider<ModelConfig>");
+        }
+        ModelConfig config = configurations.get(spec.getId(), spec.getVersion());
+        if (config == null) {
+            throw new IllegalStateException("Model configuration revision is unavailable: id="
+                    + spec.getId() + ", version=" + spec.getVersion());
+        }
 
         ModelConfig selected;
-
         if (config.isReuseModelForCompaction()) {
-            // Connection from the request revision, call semantics from the compact profile: a summary
-            // that inherits chat effort or thinking spends its own output budget on reasoning.
-            selected = compactBehavior.applyTo(config);
+            // Connection from the request revision, call semantics from the summary profile.
+            selected = ModelBehavior.COMPACT.applyTo(config);
         } else if (config.getCompactModel() != null) {
             ModelConfig.CompactModelConfig compact = config.getCompactModel();
 
@@ -70,7 +67,7 @@ public final class RequestCompactModelResolver {
 
             // The compact call speaks the same protocol as the request it serves: a dotted suffix in a
             // model name says nothing about the wire format.
-            selected = compactBehavior.applyTo(ModelConfig.builder()
+            selected = ModelBehavior.COMPACT.applyTo(ModelConfig.builder()
                     .baseUrl(compact.baseUrl())
                     .apiKey(compact.apiKey())
                     .modelName(compact.modelName())
@@ -80,7 +77,8 @@ public final class RequestCompactModelResolver {
                     .build());
 
         } else {
-            return applicationCompactModel;
+            throw new IllegalStateException(
+                    "Compaction requires either reuseModelForCompaction or a dedicated compact model configuration");
         }
         return createCompactModel(providers, selected);
     }

@@ -7,16 +7,12 @@ import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextSqueezeRequest;
-import com.summit.core.conf.ModelConfig;
-import com.summit.core.model.ModelProtocol;
-import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.harness.springbootautoconfigure.properties.CompactContextModelProperties;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.loop.BoundaryChecker;
@@ -24,12 +20,10 @@ import openAi.OpenAiTokenizer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
-import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModelConfigurationTest {
@@ -53,7 +47,7 @@ class ModelConfigurationTest {
         var config = AgentConfig.builder().maxTokens(withLookup).build();
         var reporter = conversations.contextUsageReporter(tokenizer, config,
                 conversations.contextEventPublisher(List.of()),
-                new AgentChatProperties(), beans.getBeanProvider(ToolRegistry.class));
+                new AgentLoopProperties(), beans.getBeanProvider(ToolRegistry.class));
         var visibleExecution = Execution.create(AgentRequest.builder()
                 .contextSpec(ContextSpec.builder()
                         .context(messages)
@@ -76,66 +70,5 @@ class ModelConfigurationTest {
         return ToolDefinition.builder().id(name).name(name).description(description).maxOutput(64).timeout(5L)
                 .parametersJsonSchema("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}")
                 .executor(ignored -> ToolExecuteResult.success("ok")).build();
-    }
-
-    @Test
-    void absentCompactModelReusesOnlyTheChatConnectionAndKeepsCompactBehavior() {
-        AgentChatProperties chat = new AgentChatProperties();
-        chat.setProtocol(ModelProtocol.ANTHROPIC);
-        chat.setBaseUrl("https://models.example/v1");
-        chat.setApiKey("secret");
-        chat.setModelName("main-model");
-        chat.setTimeout(Duration.ofSeconds(17));
-        chat.setMaxTokens(1234);
-        chat.setReasoningEffort("medium");
-        chat.setThinkingType("enabled");
-        chat.setThinkingBudgetTokens(1024);
-        chat.setSendThinking(true);
-        chat.setReturnThinking(true);
-        chat.setPromptCache(true);
-        chat.setPromptCacheTtl("1h");
-        chat.setPromptCacheConversation(true);
-
-        ModelConfig compact = configuration.compactContextModelConfig(
-                new CompactContextModelProperties(), chat);
-
-        // 连接回落到对话配置：摘要打的就是同一个端点、同一把凭据、同一条线路
-        assertEquals(chat.getProtocol(), compact.getProtocol());
-        assertEquals(chat.getBaseUrl(), compact.getBaseUrl());
-        assertEquals(chat.getApiKey(), compact.getApiKey());
-        assertEquals(chat.getModelName(), compact.getModelName());
-        assertEquals(chat.getTimeout(), compact.getTimeout());
-        // 调用语义不从对话继承：预算与思考开关归压缩属性，否则摘要会拿思考烧掉自己的输出
-        CompactContextModelProperties compactDefaults = new CompactContextModelProperties();
-        assertEquals(compactDefaults.getMaxTokens(), compact.getMaxTokens());
-        assertNull(compact.getReasoningEffort());
-        assertEquals(compactDefaults.isSendThinking(), compact.isSendThinking());
-        assertEquals(compactDefaults.isReturnThinking(), compact.isReturnThinking());
-        assertEquals(new ModelConfig.AnthropicOptions("disabled", null, true, null, false), compact.getAnthropicOptions());
-    }
-
-    @Test
-    void explicitCompactModelRemainsIndependent() {
-        AgentChatProperties chat = new AgentChatProperties();
-        chat.setModelName("main-model");
-        CompactContextModelProperties properties = new CompactContextModelProperties();
-        properties.setProtocol(ModelProtocol.ANTHROPIC);
-        properties.setBaseUrl("https://compact.example/v1");
-        properties.setApiKey("compact-secret");
-        properties.setModelName("compact-model");
-        properties.setThinkingType("enabled");
-        properties.setThinkingBudgetTokens(1024);
-        properties.setPromptCache(false);
-        properties.setPromptCacheTtl("5m");
-        properties.setPromptCacheConversation(true);
-
-        ModelConfig compact = configuration.compactContextModelConfig(properties, chat);
-
-        // 专用压缩配置哪怕只多了协议也必须自报，不从对话模型借：一份配置里的线路只由它自己说
-        assertEquals(ModelProtocol.ANTHROPIC, compact.getProtocol());
-        assertEquals("https://compact.example/v1", compact.getBaseUrl());
-        assertEquals("compact-secret", compact.getApiKey());
-        assertEquals("compact-model", compact.getModelName());
-        assertEquals(new ModelConfig.AnthropicOptions("enabled", 1024, false, "5m", true), compact.getAnthropicOptions());
     }
 }

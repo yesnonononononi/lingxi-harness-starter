@@ -43,9 +43,6 @@ class AgentSensitiveDataConfigurationTest {
             context.registerBean(RuntimeLifeStyleManager.class,
                     () -> new DefaultRuntimeLifeStyleManager(context.getBean(RuntimeEventPublisher.class)));
             context.registerBean(RuntimeFactory.class, () -> (invoker, workspace, scope) -> execution -> execution);
-            context.registerBean("chatModelConfig", ModelConfig.class,
-                    () -> ModelConfig.builder().protocol(ModelProtocol.OPENAI)
-                            .baseUrl("http://localhost/v1").apiKey("application-key").modelName("application").build());
             context.registerBean(RequestModelInvokerFactory.class, () -> (ModelConfig config) -> {
                 assertSame(RESOLVED, config);
                 return new RequestModelInvokerFactory.Selection(command -> null, false);

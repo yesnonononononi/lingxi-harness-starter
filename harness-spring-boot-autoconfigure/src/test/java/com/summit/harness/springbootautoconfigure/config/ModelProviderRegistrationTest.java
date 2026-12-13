@@ -55,7 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ModelProviderRegistrationTest {
     @Test
-    void imagePropertiesConnectThroughTheRegistryToGenerationAndUsage() throws Exception {
+    void imageConfigConnectsThroughTheRegistryToGenerationAndUsage() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicReference<String> request = new AtomicReference<>();
         AtomicReference<String> authorization = new AtomicReference<>();
@@ -72,22 +72,17 @@ class ModelProviderRegistrationTest {
         });
         server.start();
         try (var context = new AnnotationConfigApplicationContext()) {
-            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("openAi.image-test", Map.of(
-                    "lingxi.agent.model.conf.image.base-url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/images/generations",
-                    "lingxi.agent.model.conf.image.api-key", "openAi.image-key",
-                    "lingxi.agent.model.conf.image.model-name", "openAi.image-test",
-                    "lingxi.agent.model.conf.image.timeout", "7s",
-                    "lingxi.agent.model.conf.image.max-retries", "0",
-                    "lingxi.agent.model.conf.image.quality", "high",
-                    "lingxi.agent.model.conf.image.size", "1024x1024",
-                    "lingxi.agent.model.conf.image.count", "2")));
             context.register(ModelProviderConfig.class, ModelConfiguration.class);
             context.refresh();
-            var config = context.getBean("imageModelConfig", ModelConfig.class);
-            assertEquals(ModelProtocol.OPENAI, config.getProtocol());
-            assertEquals(Duration.ofSeconds(7), config.getTimeout());
-            assertEquals(0, config.getMaxRetries());
-            assertEquals(2, config.getImageOptions().count());
+            ModelConfig config = ModelConfig.builder()
+                    .protocol(ModelProtocol.OPENAI)
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/images/generations")
+                    .apiKey("openAi.image-key")
+                    .modelName("openAi.image-test")
+                    .timeout(Duration.ofSeconds(7))
+                    .maxRetries(0)
+                    .imageOptions(new ModelConfig.ImageOptions("high", "1024x1024", Map.of(), 2))
+                    .build();
             @SuppressWarnings("unchecked")
             ModelProviderRegistry<ImageModel> registry = context.getBean("imageModelProviderRegistry", ModelProviderRegistry.class);
             var model = assertInstanceOf(DefaultImageModel.class, registry.create(config));

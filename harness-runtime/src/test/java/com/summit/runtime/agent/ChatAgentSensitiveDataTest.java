@@ -24,8 +24,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChatAgentSensitiveDataTest {
-    private static final ModelConfig DEFAULT = ModelConfig.builder().protocol(ModelProtocol.OPENAI)
-            .baseUrl("http://localhost/v1").apiKey("default-key").modelName("default-model").build();
     private static final SensitiveDataSpec MODEL = SensitiveDataSpec.builder().id(2113133924577333249L).version(7).build();
     private static final SensitiveDataSpec MCP = SensitiveDataSpec.builder().id(99L).version(3).build();
 
@@ -41,7 +39,6 @@ class ChatAgentSensitiveDataTest {
         AtomicReference<ModelConfig> selectedModel = new AtomicReference<>();
         AtomicReference<McpConfig> selectedMcp = new AtomicReference<>();
         ChatAgent agent = DefaultChatAgent.builder()
-                .modelConfig(DEFAULT)
                 .modelConfigSensitiveDataProvider((id, version) -> {
                     references.add("model:" + id + ":" + version);
                     return model;
@@ -78,26 +75,31 @@ class ChatAgentSensitiveDataTest {
     }
 
     @Test
-    void explicitModelReferenceRequiresAProviderEvenWithApplicationDefaults() {
-        ChatAgent agent = DefaultChatAgent.builder().modelConfig(DEFAULT).build();
+    void explicitModelReferenceRequiresAProvider() {
+        ChatAgent agent = DefaultChatAgent.builder().build();
         assertThrows(IllegalStateException.class, () -> agent.resolveModelConfig(execution().getAgentRequest()));
     }
 
     @Test
-    void missingModelRevisionCannotFallBackToApplicationDefaults() {
-        ChatAgent agent = DefaultChatAgent.builder().modelConfig(DEFAULT)
+    void missingModelRevisionIsReportedAsUnavailable() {
+        ChatAgent agent = DefaultChatAgent.builder()
                 .modelConfigSensitiveDataProvider((id, version) -> null).build();
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> agent.resolveModelConfig(execution().getAgentRequest()));
         assertTrue(failure.getMessage().contains("version=7"));
     }
 
+    /**
+     * No application-level model exists to fall back to: the reference is the only way a run names
+     * the model it uses.
+     */
     @Test
-    void aRequestWithoutAReferenceUsesTheApplicationConfiguration() {
-        ChatAgent agent = DefaultChatAgent.builder().modelConfig(DEFAULT).build();
-        assertSame(DEFAULT, agent.resolveModelConfig(AgentRequest.builder().build()));
-        assertThrows(IllegalStateException.class,
-                () -> DefaultChatAgent.builder().build().resolveModelConfig(AgentRequest.builder().build()));
+    void aRequestWithoutAReferenceIsRejected() {
+        ChatAgent agent = DefaultChatAgent.builder()
+                .modelConfigSensitiveDataProvider((id, version) -> ModelConfig.builder().build()).build();
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> agent.resolveModelConfig(AgentRequest.builder().build()));
+        assertTrue(failure.getMessage().contains("modelConfigSpec"));
     }
 
     @Test

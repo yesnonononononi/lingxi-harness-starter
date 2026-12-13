@@ -2,19 +2,16 @@ package com.summit.harness.springbootautoconfigure.config;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import openAi.DefaultChatModel;
 import com.summit.core.model.ModelProvider;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.ModelProviderRegistry;
 import com.summit.core.model.chat.ChatModel;
-import com.summit.harness.springbootautoconfigure.properties.CompactContextModelProperties;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
 import com.summit.runtime.compact.RequestCompactModelResolver;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -28,24 +25,23 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Covers the default properties through resolver selection and actual HTTP request serialization. */
+/**
+ * Covers the summarization semantics the framework states itself, through actual HTTP serialization:
+ * no reasoning effort, no chat output budget, and Anthropic thinking disabled.
+ */
 class CompactReasoningWireTest {
-    private final ModelConfiguration configuration = new ModelConfiguration();
     private final ChatRequestEntity request = ChatRequestEntity.builder()
             .messages(List.of(UserMessageEntity.from("summarize"))).build();
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void defaultEffortIsOmittedForReusedDedicatedAndApplicationModels(boolean reuse) throws Exception {
+    void compactionDropsEffortAndTheChatBudgetOnTheWire(boolean reuse) throws Exception {
         try (Endpoint endpoint = new Endpoint(); HttpClient client = HttpClient.newHttpClient()) {
-            ModelConfig compact = configuration.compactContextModelConfig(
-                    new CompactContextModelProperties(), chat(endpoint, "gpt-test"));
-            ModelConfig main = compact.toBuilder()
-                    .reasoningEffort("high").sendThinking(true).returnThinking(true)
+            ModelConfig main = connection(endpoint, "gpt-test", ModelProtocol.OPENAI)
+                    .toBuilder()
                     .reuseModelForCompaction(reuse)
                     .compactModel(reuse ? null : new ModelConfig.CompactModelConfig(
                             endpoint.baseUrl(), "test-key", "gpt-test"))
@@ -53,59 +49,33 @@ class CompactReasoningWireTest {
             ModelProviderConfig config = new ModelProviderConfig();
             ModelProvider<ChatModel> provider = config.chatModelModelProvider(client, config.netModelChatResolver());
             ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>(List.of(provider));
-            ChatModel raw = assertInstanceOf(DefaultChatModel.class, provider.create(compact));
-            endpoint.failNext.set(true);
-            assertThrows(RetriableModelException.class, () -> raw.chat(request));
-            endpoint.next();
+            RequestCompactModelResolver resolver = new RequestCompactModelResolver((id, version) -> main, providers);
 
-            ChatModel application = configuration.defaultContextCompactModel(providers, compact);
-            RequestCompactModelResolver resolver = new RequestCompactModelResolver(main,
-                    ModelBehavior.of(compact), null, providers, application);
+            var summary = resolver.resolve(AgentRequest.builder()
+                    .modelConfigSpec(SensitiveDataSpec.builder().id(1L).version(1).build()).build()).chat(request);
 
-            var resolved = resolver.resolve(AgentRequest.builder().build());
-            endpoint.failNext.set(true);
-            var summary = resolved.chat(request);
             assertEquals("summary", summary.getAiMessageEntity().getText());
             assertNull(summary.getAiMessageEntity().getThinking());
-            assertEquals(10, summary.getTokenUsage().getInputTokens().getInputTokens());
-            assertEquals(6, summary.getTokenUsage().getInputTokens().getCacheHitTokens());
-            endpoint.failNext.set(true);
-            assertNotNull(application.chat(request).getAiMessageEntity());
-            for (int index = 0; index < 4; index++) {
-                JsonNode body = endpoint.next();
-                assertFalse(body.has("reasoning_effort"));
-                assertTrue(body.path("stream").isBoolean());
-                assertFalse(body.path("stream").asBoolean());
-                assertEquals(32768, body.path("max_tokens").asInt());
-            }
+            JsonNode body = endpoint.next();
+            assertFalse(body.has("reasoning_effort"));
+            assertFalse(body.path("stream").asBoolean());
+            assertEquals(32768, body.path("max_tokens").asInt());
             assertEquals("high", main.getReasoningEffort());
-            assertTrue(main.isSendThinking());
-            assertTrue(main.isReturnThinking());
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"low", "off"})
-    void explicitEndpointEffortIsPreserved(String effort) throws Exception {
-        try (Endpoint endpoint = new Endpoint(); HttpClient client = HttpClient.newHttpClient()) {
-            CompactContextModelProperties properties = new CompactContextModelProperties();
-            properties.setReasoningEffort(effort);
-            ModelConfig compact = configuration.compactContextModelConfig(properties, chat(endpoint, "gpt-test"));
-            ModelProviderConfig singleUse = new ModelProviderConfig();
-            singleUse.chatModelModelProvider(client, singleUse.netModelChatResolver()).create(compact).chat(request);
-            assertEquals(effort, endpoint.next().path("reasoning_effort").asText());
+            assertEquals(5000, main.getMaxTokens());
         }
     }
 
     @Test
-    void nativeAnthropicStillDisablesThinkingByDefault() throws Exception {
+    void nativeAnthropicStillDisablesThinking() throws Exception {
         try (Endpoint endpoint = new Endpoint(); HttpClient client = HttpClient.newHttpClient()) {
-            AgentChatProperties chat = chat(endpoint, "claude-sonnet-4-6");
-            chat.setProtocol(ModelProtocol.ANTHROPIC);
-            // 端点按配置原样使用：Anthropic 的完整地址就是 /messages
-            chat.setBaseUrl(endpoint.baseUrl() + "/messages");
-            ModelConfig compact = configuration.compactContextModelConfig(new CompactContextModelProperties(), chat);
-            new ModelProviderConfig().anthropicChatModelProvider(client).create(compact).chat(request);
+            ModelConfig main = connection(endpoint, "claude-sonnet-4-6", ModelProtocol.ANTHROPIC)
+                    // 端点按配置原样使用：Anthropic 的完整地址就是 /messages
+                    .toBuilder().baseUrl(endpoint.baseUrl() + "/messages").build();
+            ModelProviderRegistry<ChatModel> providers = new ModelProviderRegistry<>(
+                    List.of(new ModelProviderConfig().anthropicChatModelProvider(client)));
+
+            RequestCompactModelResolver.createCompactModel(providers, ModelBehavior.COMPACT.applyTo(main)).chat(request);
+
             JsonNode body = endpoint.next();
             assertEquals("disabled", body.path("thinking").path("type").asText());
             assertFalse(body.has("output_config"));
@@ -113,32 +83,23 @@ class CompactReasoningWireTest {
         }
     }
 
-    private AgentChatProperties chat(Endpoint endpoint, String model) {
-        AgentChatProperties chat = new AgentChatProperties();
-        chat.setBaseUrl(endpoint.baseUrl());
-        chat.setApiKey("test-key");
-        chat.setModelName(model);
-        chat.setTimeout(Duration.ofSeconds(5));
-        chat.setReasoningEffort("high");
-        return chat;
+    private ModelConfig connection(Endpoint endpoint, String model, ModelProtocol protocol) {
+        return ModelConfig.builder().protocol(protocol).baseUrl(endpoint.baseUrl())
+                .apiKey("test-key").modelName(model).timeout(Duration.ofSeconds(5))
+                .reasoningEffort("high").maxTokens(5000)
+                .sendThinking(true).returnThinking(true).build();
     }
 
     private static final class Endpoint implements AutoCloseable {
         private final HttpServer server;
         private final LinkedBlockingQueue<JsonNode> requests = new LinkedBlockingQueue<>();
-        private final AtomicBoolean failNext = new AtomicBoolean();
 
         private Endpoint() throws Exception {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", exchange -> {
                 JsonNode body = new ObjectMapper().readTree(exchange.getRequestBody());
                 requests.add(body);
-                String effort = body.path("reasoning_effort").asText("");
-                boolean rejected = !effort.isEmpty() && !List.of("off", "low", "medium", "high", "xhigh", "max").contains(effort);
-                String response = rejected ? """
-                        {"error":{"message":"Invalid option: expected off|low|medium|high|xhigh|max",
-                        "type":"invalid_request_error","param":"reasoning_effort"}}
-                        """ : exchange.getRequestURI().getPath().endsWith("/messages") ? """
+                String response = exchange.getRequestURI().getPath().endsWith("/messages") ? """
                         {"id":"summary","type":"message","role":"assistant","model":"claude-sonnet-4-6",
                         "content":[{"type":"text","text":"summary"}],"stop_reason":"end_turn",
                         "usage":{"input_tokens":10,"output_tokens":2}}
@@ -150,8 +111,7 @@ class CompactReasoningWireTest {
                         """;
                 byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
-                int status = failNext.getAndSet(false) ? 503 : rejected ? 400 : 200;
-                exchange.sendResponseHeaders(status, bytes.length);
+                exchange.sendResponseHeaders(200, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
             });

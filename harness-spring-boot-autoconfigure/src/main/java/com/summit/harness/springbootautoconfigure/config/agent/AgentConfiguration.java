@@ -12,7 +12,7 @@ import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.core.workspace.WorkspaceResolver;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentImageWindowProperties;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentToolFailureProperties;
 import com.summit.runtime.agent.AgentConfig;
@@ -20,14 +20,13 @@ import com.summit.runtime.agent.ChatAgent;
 import com.summit.runtime.agent.DefaultChatAgent;
 import com.summit.runtime.loop.DefaultExecutionController;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
 @AutoConfiguration
-@EnableConfigurationProperties({AgentChatProperties.class, AgentImageWindowProperties.class,
+@EnableConfigurationProperties({AgentLoopProperties.class, AgentImageWindowProperties.class,
         AgentToolFailureProperties.class})
 public class AgentConfiguration {
     @Bean
@@ -36,7 +35,6 @@ public class AgentConfiguration {
             RuntimeFactory defaultRuntimeFactory,
             RequestModelInvokerFactory modelInvokerFactory,
             WorkspaceResolver workspaceResolver,
-            @Qualifier("chatModelConfig") ModelConfig modelConfig,
             ScopeMcpProvider scopeMcpProvider,
             ExecutionRepository executionRepository,
             ExecutionControl executionControl,
@@ -50,7 +48,6 @@ public class AgentConfiguration {
                 .executionRepository(executionRepository)
                 .mcpConfigSensitiveDataProvider(mcpConfigSensitiveDataProvider.getIfAvailable())
                 .modelConfigSensitiveDataProvider(modelConfigSensitiveDataProvider.getIfAvailable())
-                .modelConfig(modelConfig)
                 .scopeMcpProvider(scopeMcpProvider)
                 .modelInvokerFactory(modelInvokerFactory)
                 .build();
@@ -79,7 +76,7 @@ public class AgentConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean(AgentConfig.class)
-    public AgentConfig agentConfig(AgentChatProperties agentProperties,
+    public AgentConfig agentConfig(AgentLoopProperties loopProperties,
                                    AgentImageWindowProperties imageWindow,
                                    AgentToolFailureProperties toolFailure,
                                    ObjectProvider<AgentConfig.ProgressiveSqueezePolicy> squeezePolicy,
@@ -87,9 +84,9 @@ public class AgentConfiguration {
         AgentConfig.CompactionTuning tuning = compactionTuning.getIfAvailable();
         return AgentConfig.builder()
                 .squeezeThreshold(squeezePolicy.getIfAvailable())
-                .maxTokens(agentProperties.getMaxTokens())
-                .maxIterations(agentProperties.getMaxIterations())
-                .maxConsecutiveCompactions(agentProperties.getMaxConsecutiveCompactions())
+                .maxTokens(loopProperties.getMaxTokens())
+                .maxIterations(loopProperties.getMaxIterations())
+                .maxConsecutiveCompactions(loopProperties.getMaxConsecutiveCompactions())
                 .maxSummaryAttempts(tuning == null ? null : tuning.maxSummaryAttempts())
                 .imageWindow(new AgentConfig.ImageWindow(imageWindow.maxImages(), imageWindow.retainImages(),
                         imageWindow.roundInjectLimit()))

@@ -18,7 +18,7 @@ import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentChatProperties;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
 import org.junit.jupiter.api.Test;
@@ -133,8 +133,8 @@ class ConversationConfigContextTest {
         }
 
         @Bean
-        AgentChatProperties agentChatProperties() {
-            return new AgentChatProperties();
+        AgentLoopProperties agentLoopProperties() {
+            return new AgentLoopProperties();
         }
 
         @Bean
@@ -142,30 +142,9 @@ class ConversationConfigContextTest {
             return new StubExecutionRepository();
         }
 
-        @Bean(name = "chatModelConfig")
-        ModelConfig chatModelConfig() {
-            return modelConfig();
-        }
-
-        @Bean(name = "compactContextModelConfig")
-        ModelConfig compactContextModelConfig() {
-            return modelConfig();
-        }
-
         @Bean
         ModelProviderRegistry<ChatModel> modelProviderRegistry() {
             return new ModelProviderRegistry<>(List.of());
-        }
-
-        @Bean(name = "defaultContextCompactModel")
-        ChatModel defaultContextCompactModel() {
-            return request -> {
-                throw new UnsupportedOperationException("the guard test never runs a model");
-            };
-        }
-
-        private static ModelConfig modelConfig() {
-            return ModelConfig.builder().protocol(ModelProtocol.OPENAI).modelName("test-model").maxTokens(1_000).build();
         }
     }
 

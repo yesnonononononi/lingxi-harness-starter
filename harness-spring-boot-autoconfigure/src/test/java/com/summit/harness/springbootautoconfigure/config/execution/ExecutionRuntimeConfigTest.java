@@ -160,9 +160,6 @@ class ExecutionRuntimeConfigTest {
                             context.getBeanProvider(ExecutionTokenAuditRecorder.class)));
             context.registerBean(RuntimeFactory.class, () -> DefaultRuntimeFactory.builder()
                     .executionControl(context.getBean(ExecutionControl.class)).build());
-            context.registerBean("chatModelConfig", ModelConfig.class,
-                    () -> ModelConfig.builder().protocol(com.summit.core.model.ModelProtocol.OPENAI)
-                            .baseUrl("unused").apiKey("unused").modelName("unused").build());
             context.registerBean(RequestModelInvokerFactory.class, () -> (ModelConfig config) ->
                     new RequestModelInvokerFactory.Selection(null, false));
             context.registerBean(WorkspaceResolver.class, () -> (WorkspaceResolver) Proxy.newProxyInstance(

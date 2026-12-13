@@ -43,7 +43,6 @@ public abstract class ChatAgent implements Agent {
     protected final RequestModelInvokerFactory modelInvokerFactory;
     protected final WorkspaceResolver workspaceResolver;
     private final ScopeMcpProvider scopeMcpProvider;
-    private final ModelConfig modelConfig;
     private final ExecutionRepository executionRepository;
     private final ExecutionControl executionControl;
     private final SensitiveDataProvider<McpConfig> mcpConfigSensitiveDataProvider;
@@ -135,32 +134,28 @@ public abstract class ChatAgent implements Agent {
     }
 
     /**
-     * Resolves the model configuration for one request. The rules are deliberately flat — no
-     * field-level fallback and no precedence chain:
-     * <ol>
-     *   <li>{@code modelConfigSpec} is set — its exact revision is required and used as is, completed
-     *       by {@link #completeRequestConfig(ModelConfig)} when it omits connection facts.</li>
-     *   <li>otherwise the application configuration is used as is.</li>
-     * </ol>
+     * Resolves the model configuration for one request. The framework owns no model of its own:
+     * a run always names the configuration it uses, so the rule has no precedence chain and no
+     * fallback.
+     *
+     * @throws IllegalStateException when the request states no reference, no provider can resolve
+     *                               one, or the referenced revision is unavailable
      */
     protected ModelConfig resolveModelConfig(@NonNull AgentRequest agentRequest) {
         SensitiveDataSpec modelConfigSpec = agentRequest.getModelConfigSpec();
-        if (modelConfigSpec != null) {
-            if (modelConfigSensitiveDataProvider == null) {
-                throw new IllegalStateException("A model configuration reference requires a SensitiveDataProvider<ModelConfig>");
-            }
-            ModelConfig requestConfig = modelConfigSensitiveDataProvider.get(modelConfigSpec.getId(), modelConfigSpec.getVersion());
-            if (requestConfig == null) {
-                throw new IllegalStateException("Model configuration revision is unavailable: id="
-                        + modelConfigSpec.getId() + ", version=" + modelConfigSpec.getVersion());
-            }
-            return completeRequestConfig(requestConfig);
+        if (modelConfigSpec == null) {
+            throw new IllegalStateException(
+                    "A request must reference its model configuration: modelConfigSpec is required");
         }
-
-        if (this.modelConfig == null) {
-            throw new IllegalStateException("A request without a model configuration reference requires an application model configuration");
+        if (modelConfigSensitiveDataProvider == null) {
+            throw new IllegalStateException("A model configuration reference requires a SensitiveDataProvider<ModelConfig>");
         }
-        return this.modelConfig;
+        ModelConfig requestConfig = modelConfigSensitiveDataProvider.get(modelConfigSpec.getId(), modelConfigSpec.getVersion());
+        if (requestConfig == null) {
+            throw new IllegalStateException("Model configuration revision is unavailable: id="
+                    + modelConfigSpec.getId() + ", version=" + modelConfigSpec.getVersion());
+        }
+        return completeRequestConfig(requestConfig);
     }
 
     /**
