@@ -16,9 +16,9 @@ class ConfigurationMetadataTest {
                 .getResourceAsStream("META-INF/spring-configuration-metadata.json")) {
             assertNotNull(stream, "Spring configuration metadata must be packaged");
             String metadata = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            assertTrue(metadata.contains("lingxi.agent.model.conf.chat.max-iterations"));
-            assertTrue(metadata.contains("lingxi.agent.model.conf.chat.model-name"));
-            assertTrue(metadata.contains("lingxi.agent.model.conf.compact.model-name"));
+            // Model connections are named per request, so no application-level model properties remain.
+            assertTrue(metadata.contains("lingxi.agent.loop.max-iterations"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.image-window.max-images"));
             // The kernel tools moved to harness-kernel-tools and publish their own metadata; their
             // keys are asserted there, by the module that owns them.
             assertTrue(!metadata.contains("lingxi.agent.runtime.tool.context-compact.enabled"));
