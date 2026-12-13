@@ -96,6 +96,15 @@ public final class McpSyncSession implements McpSession {
         connection.checkHealth();
     }
 
+    /**
+     * @return whether the connection can serve a call now; a closed session never can, even if its
+     *         connection was published again before it closed
+     */
+    @Override
+    public boolean isAvailable() {
+        return !closed.get() && connection.isAvailable();
+    }
+
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) {

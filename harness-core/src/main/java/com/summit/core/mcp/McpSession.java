@@ -63,6 +63,17 @@ public interface McpSession extends AutoCloseable {
     default void checkHealth() {
     }
 
+    /**
+     * Whether the connection behind this session can serve a call right now.
+     *
+     * <p>Answered without I/O: a provider asks this to tell "connected" from "given up", and a
+     * probe here would make a status query pay for a network round trip. A session that cannot
+     * observe its connection keeps the default {@code true}.</p>
+     */
+    default boolean isAvailable() {
+        return true;
+    }
+
     @Override
     void close();
 

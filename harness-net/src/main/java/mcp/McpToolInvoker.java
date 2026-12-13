@@ -37,8 +37,17 @@ public final class McpToolInvoker implements McpToolExecutor {
     /** Prefix of every failure this class reports, kept from the previous implementation. */
     private static final String FAILURE_MESSAGE = "mcp tool execute failed : ";
 
-    /** Prefix of the failure of a connection that was given up; the tools stay published. */
-    private static final String UNAVAILABLE_MESSAGE = "MCP server is unavailable: ";
+    /**
+     * Failure of a connection that was given up; the tools stay published.
+     *
+     * <p>The name says what is broken, and the tail says where it is fixed: the tool itself is fine,
+     * and a bare "unavailable" reads like a bad argument.</p>
+     */
+    private static final String UNAVAILABLE_MESSAGE = " is unavailable: ";
+
+    /** What unblocks a call on a given-up connection; the connection is also probed again by itself. */
+    private static final String UNAVAILABLE_RECOVERY =
+            " cannot be called now. It is retried automatically; reconnect it in the MCP settings to retry now.";
 
     /** MCP expects the arguments as a JSON object, so a tool without parameters still gets {@code {}}. */
     private static final String EMPTY_ARGUMENTS = "{}";
@@ -107,7 +116,7 @@ public final class McpToolInvoker implements McpToolExecutor {
             // keep the tool published, so the model sees "server unavailable" instead of a vanished
             // function between two turns.
             log.warn("【ToolCall】 mcp {} skipped ({})", remoteToolName, failure.getMessage());
-            return ToolExecuteResult.err(UNAVAILABLE_MESSAGE + remoteToolName);
+            return ToolExecuteResult.err(unavailableMessage());
         }
 
         try {
@@ -117,6 +126,13 @@ public final class McpToolInvoker implements McpToolExecutor {
             log.warn("【ToolCall】 mcp {} failed ({})", remoteToolName, failure.getClass().getSimpleName());
             return ToolExecuteResult.err(FAILURE_MESSAGE + failure.getMessage());
         }
+    }
+
+    /** @return the failure of {@link #remoteToolName} on a connection that gave up */
+    private String unavailableMessage() {
+        String server = connection.serverName();
+        String target = server == null || server.isBlank() ? "MCP server" : "MCP server '" + server + "'";
+        return target + UNAVAILABLE_MESSAGE + remoteToolName + UNAVAILABLE_RECOVERY;
     }
 
     /**

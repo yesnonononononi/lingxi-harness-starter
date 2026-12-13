@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Timeout;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -160,12 +162,105 @@ class McpResilientConnectionTest {
     }
 
     /**
+     * An outage that outlives the attempt budget must not cost the server the rest of the process's
+     * lifetime: the next health check probes it once and takes it back.
+     */
+    @Test
+    void anUnavailableConnectionIsProbedAgainAndComesBack() {
+        List<FakeMcpTransport> transports = new ArrayList<>();
+        AtomicInteger creations = new AtomicInteger();
+        AtomicInteger closes = new AtomicInteger();
+        AtomicInteger failuresLeft = new AtomicInteger(0);
+        McpResilientConnection connection = connectionOf(transports, creations, closes, failuresLeft);
+        try {
+            transports.getFirst().failPings(true);
+            failuresLeft.set(ATTEMPTS);
+            connection.checkHealth();
+            assertFalse(connection.isAvailable());
+            assertEquals(1 + ATTEMPTS, creations.get());
+
+            failuresLeft.set(0);
+            connection.checkHealth();
+
+            assertTrue(connection.isAvailable(), "the next health check must take the server back");
+            assertEquals(2 + ATTEMPTS, creations.get(), "one probe, not another reconnect burst");
+            assertNotNull(connection.client());
+        } finally {
+            connection.close();
+        }
+    }
+
+    /** A failed probe is one attempt: a long outage must not spend the whole burst every interval. */
+    @Test
+    void aFailedRecoveryProbeCostsExactlyOneAttempt() {
+        List<FakeMcpTransport> transports = new ArrayList<>();
+        AtomicInteger creations = new AtomicInteger();
+        AtomicInteger closes = new AtomicInteger();
+        AtomicInteger failuresLeft = new AtomicInteger(0);
+        McpResilientConnection connection = connectionOf(transports, creations, closes, failuresLeft);
+        try {
+            transports.getFirst().failPings(true);
+            failuresLeft.set(ATTEMPTS);
+            connection.checkHealth();
+            int afterGivingUp = creations.get();
+
+            failuresLeft.set(ATTEMPTS);
+            connection.checkHealth();
+
+            assertFalse(connection.isAvailable());
+            assertEquals(afterGivingUp + 1, creations.get(), "a failed probe is exactly one attempt");
+        } finally {
+            connection.close();
+        }
+    }
+
+    /**
+     * The scheduled health check itself must survive giving up, otherwise nothing can ever bring the
+     * server back: this is the case a real outage produced, where the connection stayed dead until
+     * the process restarted.
+     */
+    @Test
+    void theHealthCheckKeepsRunningAfterTheAttemptsAreExhausted() throws InterruptedException {
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        List<FakeMcpTransport> transports = new ArrayList<>();
+        AtomicInteger creations = new AtomicInteger();
+        AtomicInteger closes = new AtomicInteger();
+        AtomicInteger failuresLeft = new AtomicInteger(0);
+        McpResilientConnection connection = connectionOf(transports, creations, closes, failuresLeft, scheduler);
+        try {
+            transports.getFirst().failPings(true);
+            failuresLeft.set(ATTEMPTS);
+            connection.scheduleHealthCheck(Duration.ofMillis(20), true);
+            connection.checkHealth();
+            assertFalse(connection.isAvailable());
+
+            failuresLeft.set(0);
+            long deadline = System.currentTimeMillis() + 5_000L;
+            while (!connection.isAvailable() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20L);
+            }
+            assertTrue(connection.isAvailable(), "the scheduled health check must probe and restore it");
+        } finally {
+            connection.close();
+            scheduler.shutdownNow();
+        }
+    }
+
+    /**
      * Builds a connection whose handle factory records every transport it creates; the failure
      * budget decides how many of the follow-up creations throw.
      */
     private static McpResilientConnection connectionOf(List<FakeMcpTransport> transports,
                                                       AtomicInteger creations, AtomicInteger closes,
                                                       AtomicInteger failuresLeft) {
+        return connectionOf(transports, creations, closes, failuresLeft, null);
+    }
+
+    /** Same fixture over a real health-check scheduler, for the automatic-recovery cases. */
+    private static McpResilientConnection connectionOf(List<FakeMcpTransport> transports,
+                                                      AtomicInteger creations, AtomicInteger closes,
+                                                      AtomicInteger failuresLeft,
+                                                      ScheduledExecutorService healthScheduler) {
         McpResilientConnection connection = new McpResilientConnection(() -> {
             creations.incrementAndGet();
             if (failuresLeft.getAndDecrement() > 0) {
@@ -176,7 +271,7 @@ class McpResilientConnectionTest {
             return new McpTestSupport.CountingHandle(McpSessionFactory.connect(transport,
                     McpTestSupport.fastSettings(ATTEMPTS),
                     McpTestSupport.httpServer("flaky", "https://flaky.example/mcp")), closes);
-        }, McpTestSupport.fastSettings(ATTEMPTS), null);
+        }, McpTestSupport.fastSettings(ATTEMPTS), healthScheduler);
         connection.start();
         connection.applyReconnectInterval(Duration.ofMillis(1));
         return connection;

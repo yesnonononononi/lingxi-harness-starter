@@ -191,7 +191,9 @@ class McpToolConverterTest {
                 .id("call-3").args("{\"q\":\"x\"}").build());
 
         assertFalse(result.isSuccess());
-        assertEquals("MCP server is unavailable: search", result.getToolOutput());
+        String output = result.getToolOutput();
+        assertTrue(output.startsWith("MCP server is unavailable: search"), output);
+        assertTrue(output.contains("MCP settings"), "the message must say where the server is reconnected");
     }
 
     @Test

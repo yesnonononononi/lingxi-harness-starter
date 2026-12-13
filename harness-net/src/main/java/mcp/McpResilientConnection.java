@@ -30,9 +30,10 @@ import java.util.function.Supplier;
  * <h2>Giving up</h2>
  *
  * <p>After {@link McpClientSettings#reconnectAttempts()} consecutive failures the connection is marked
- * unavailable: the client is dropped, {@link #client()} reports it, and the health-check task stops.
- * The tools of a dead server stay published and answer with an error — a background task never
- * removes anything from the caller's tool set, that decision belongs to the owner.</p>
+ * unavailable: the client is dropped, {@link #client()} reports it, and the tools of that server
+ * answer with an error. The health check keeps running and switches to one probe per interval, so a
+ * server that comes back is picked up again without the owner touching anything. It never removes
+ * anything from the caller's tool set — that decision stays with the owner.</p>
  */
 @Slf4j
 public final class McpResilientConnection {
@@ -120,6 +121,11 @@ public final class McpResilientConnection {
         return !closed && current.get() != null;
     }
 
+    /** @return the configured server name, or null when this connection was built without one */
+    public String serverName() {
+        return serverName;
+    }
+
     /**
      * Starts the periodic ping of this connection.
      *
@@ -163,11 +169,16 @@ public final class McpResilientConnection {
      * Pings the client once and rebuilds the connection when the ping fails.
      *
      * <p>Never throws: a health check runs on a shared daemon thread and a failure there must not
-     * kill the scheduler. A connection that already gave up is not probed again — its owner decides
-     * whether and when to rebuild it.</p>
+     * kill the scheduler. A connection that already gave up is still probed — once per interval
+     * instead of with the bounded reconnect burst — so an outage that outlives the attempt budget
+     * does not cost the server the rest of the process's lifetime.</p>
      */
     public void checkHealth() {
-        if (closed || !isAvailable()) {
+        if (closed) {
+            return;
+        }
+        if (!isAvailable()) {
+            probeRecovery();
             return;
         }
         try {
@@ -176,9 +187,31 @@ public final class McpResilientConnection {
             log.warn("{} health check failed ({}: {}); reconnecting", describeSelf(),
                     rootCauseOf(failure).getClass().getSimpleName(), rootCauseOf(failure).getMessage());
             if (!reconnect()) {
-                log.warn("{} gave up reconnecting after {} attempts; its tools now report an error",
+                log.warn("{} gave up reconnecting after {} attempts; its tools report an error until a probe succeeds",
                         describeSelf(), settings.reconnectAttempts());
             }
+        }
+    }
+
+    /**
+     * One recovery attempt of an unavailable connection.
+     *
+     * <p>Deliberately not {@link #reconnect()}: that one spends the whole attempt budget on a single
+     * failure, which on the one thread shared by every server would turn a long outage into a
+     * reconnect storm. A failed probe is one attempt, logged at debug, and the next interval retries.</p>
+     */
+    private void probeRecovery() {
+        McpClientHandle handle;
+        try {
+            handle = requireHandle();
+        } catch (RuntimeException | Error failure) {
+            Throwable root = rootCauseOf(failure);
+            log.debug("{} recovery probe failed ({}: {})", describeSelf(),
+                    root.getClass().getSimpleName(), root.getMessage());
+            return;
+        }
+        if (publish(handle)) {
+            log.info("{} re-established by a recovery probe", describeSelf());
         }
     }
 
@@ -273,14 +306,13 @@ public final class McpResilientConnection {
         }
     }
 
-    /** Drops the current handle after the attempts are exhausted and stops monitoring. */
+    /** Drops the current handle after the attempts are exhausted; the health check keeps probing. */
     private void markUnavailable() {
         swapLock.lock();
         try {
             if (closed) {
                 return;
             }
-            cancelHealthTask();
             McpClientHandle handle = current.getAndSet(null);
             if (handle != null) {
                 closeHandle(handle);
