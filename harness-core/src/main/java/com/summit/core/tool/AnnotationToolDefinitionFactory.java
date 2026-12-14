@@ -20,9 +20,11 @@ public final class AnnotationToolDefinitionFactory {
     public <T extends ToolExecutor> ToolDefinition<T> create(Tool tool, T executor) {
         Objects.requireNonNull(tool, "tool annotation cannot be null");
         JsonNode schema = buildSchema(tool);
-        OutputTruncation truncation = tool.truncationMode() == OutputTruncationMode.HEAD_TAIL
-                ? OutputTruncation.headAndTail(tool.truncationHeadRatio())
-                : OutputTruncation.HEAD;
+        OutputTruncation truncation = switch (tool.truncationMode()) {
+            case HEAD -> OutputTruncation.HEAD;
+            case TAIL -> OutputTruncation.TAIL;
+            case HEAD_TAIL -> OutputTruncation.headAndTail(tool.truncationHeadRatio());
+        };
         return ToolDefinition.<T>builder()
                 .id(tool.id()).name(tool.name()).description(tool.description())
                 .executor(executor).timeout(tool.timeout()).maxOutput(tool.maxOutput())

@@ -13,6 +13,9 @@ public record OutputTruncation(OutputTruncationMode mode, double headRatio) {
     /** Keeps only the output prefix up to the tool's token budget. */
     public static final OutputTruncation HEAD = new OutputTruncation(OutputTruncationMode.HEAD, 1.0d);
 
+    /** Keeps only the output suffix up to the tool's token budget. */
+    public static final OutputTruncation TAIL = new OutputTruncation(OutputTruncationMode.TAIL, 0.0d);
+
     /** Keeps 20% prefix and 80% suffix within the tool's token budget. */
     public static final OutputTruncation HEAD_TAIL = headAndTail(DEFAULT_HEAD_RATIO);
 
@@ -26,6 +29,10 @@ public record OutputTruncation(OutputTruncationMode mode, double headRatio) {
 
     public static OutputTruncation head() {
         return HEAD;
+    }
+
+    public static OutputTruncation tail() {
+        return TAIL;
     }
 
     public static OutputTruncation headAndTail() {

@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * <p>Memory stays strictly {@code O(min(maxChars, actualOutput))} regardless of how much output a
  * child process produces.</p>
  */
-public final class BoundedOutputBuffer {
+public final class BoundedOutputBuffer implements OutputCaptureBuffer {
 
     private static final int INITIAL_RING_CAPACITY = 4096;
     private static final String OMISSION_PREFIX = "\n...[OUTPUT_TRUNCATED: omitted ";
@@ -63,6 +63,7 @@ public final class BoundedOutputBuffer {
     }
 
     /** Appends a decoded text chunk while enforcing the configured retention budget. */
+    @Override
     public synchronized void append(String text) {
         if (text == null || text.isEmpty()) {
             return;
@@ -84,6 +85,7 @@ public final class BoundedOutputBuffer {
     }
 
     /** Returns the retained text snapshot, never exceeding {@code maxChars}. */
+    @Override
     public synchronized String snapshot() {
         if (maxChars == Long.MAX_VALUE) {
             return head.toString();
@@ -99,6 +101,7 @@ public final class BoundedOutputBuffer {
     }
 
     /** Returns whether any characters were omitted due to the configured budget. */
+    @Override
     public synchronized boolean isTruncated() {
         return truncated;
     }
@@ -327,7 +330,7 @@ public final class BoundedOutputBuffer {
         return rawHead.substring(0, keepHead) + rawTail.substring(tailStartIdx);
     }
 
-    private static String formatMarker(long omitted) {
+    static String formatMarker(long omitted) {
         return OMISSION_PREFIX + omitted + OMISSION_SUFFIX;
     }
 }

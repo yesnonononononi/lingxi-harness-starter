@@ -3,8 +3,8 @@ package com.summit.sandbox.windows;
 import com.sun.jna.platform.win32.WinBase;
 import com.sun.jna.platform.win32.WinNT;
 import com.sun.jna.ptr.IntByReference;
-import com.summit.core.runtime.BoundedOutputBuffer;
 import com.summit.core.runtime.CommandHandler;
+import com.summit.core.runtime.OutputCaptureBuffer;
 import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.ProcessOutputListener;
 import com.summit.core.runtime.workspace.WorkspaceCommands.CommandResult;
@@ -49,7 +49,7 @@ final class WindowsCommandHandle implements CommandHandler {
     private static final int DECODE_BUFFER_BYTES = 8192;
 
     private final CompletableFuture<CommandResult> completion = new CompletableFuture<>();
-    private final BoundedOutputBuffer outputBuffer;
+    private final OutputCaptureBuffer outputBuffer;
     private final Object stopLock = new Object();
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final AtomicReference<IOException> listenerFailure = new AtomicReference<>();
@@ -79,7 +79,7 @@ final class WindowsCommandHandle implements CommandHandler {
         this.threadHandle = threadHandle;
         this.outRead = outRead;
         this.command = command;
-        this.outputBuffer = new BoundedOutputBuffer(command.maxOutputChars(), command.outputRetention());
+        this.outputBuffer = OutputCaptureBuffer.create(command.outputBudget(), command.outputRetention());
         // Replacement keeps a broken byte sequence from aborting the drain: the host runner gets the
         // same behaviour from InputStreamReader, so both paths hand the caller the same text.
         this.decoder = command.charset().newDecoder()

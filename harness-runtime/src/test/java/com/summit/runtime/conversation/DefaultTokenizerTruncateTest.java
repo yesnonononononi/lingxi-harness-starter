@@ -129,6 +129,22 @@ class DefaultTokenizerTruncateTest {
         assertNull(tokenizer.truncate(null, 10));
     }
 
+    @Test
+    void tailModeRetainsSuffixAlongLineBoundariesWithinBudget() {
+        DefaultTokenizer tokenizer = new DefaultTokenizer(charCountEstimator());
+        StringBuilder sb = new StringBuilder();
+        for (int i = 1; i <= 30; i++) {
+            sb.append(String.format("line-%02d: ", i)).append("z".repeat(20)).append('\n');
+        }
+        TruncatedText clipped = tokenizer.truncate(sb.toString(), 180, OutputTruncation.tail());
+
+        assertTrue(clipped.truncated());
+        assertTrue(tokenizer.countText(clipped.text()) <= 180);
+        assertTrue(clipped.text().startsWith("...[OUTPUT_TRUNCATED]...\n"), clipped.text());
+        assertFalse(clipped.text().contains("line-01:"), clipped.text());
+        assertTrue(clipped.text().contains("line-30:"), clipped.text());
+    }
+
     private static TokenEstimator charCountEstimator() {
         return new TokenEstimator() {
             @Override

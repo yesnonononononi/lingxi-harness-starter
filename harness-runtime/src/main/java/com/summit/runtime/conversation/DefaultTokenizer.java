@@ -23,6 +23,9 @@ public class DefaultTokenizer implements Tokenizer {
     /** Marks the point where the tail of an oversized output was dropped. */
     private static final String TRUNCATED_MARKER = "\n...[OUTPUT_TRUNCATED]...";
 
+    /** Marks the point where the head of an oversized output was dropped in TAIL mode. */
+    private static final String TAIL_TRUNCATED_MARKER = "...[OUTPUT_TRUNCATED]...\n";
+
     private final TokenEstimator tokenEstimator;
 
     public DefaultTokenizer() {
@@ -81,10 +84,33 @@ public class DefaultTokenizer implements Tokenizer {
         }
 
         OutputTruncation effective = truncation == null ? OutputTruncation.HEAD : truncation;
-        if (effective.mode() == OutputTruncationMode.HEAD_TAIL) {
-            return truncateHeadTail(output, budget, totalTokens, effective);
+        return switch (effective.mode()) {
+            case HEAD -> truncateHead(output, budget, totalTokens);
+            case TAIL -> truncateTail(output, budget, totalTokens);
+            case HEAD_TAIL -> truncateHeadTail(output, budget, totalTokens, effective);
+        };
+    }
+
+    private TruncatedText truncateTail(String output, int budget, int totalTokens) {
+        int markerTokens = countText(TAIL_TRUNCATED_MARKER);
+        int contentBudget = budget > markerTokens ? budget - markerTokens : budget;
+
+        int tailStart = findSuffixStart(output, 0, contentBudget);
+        tailStart = snapForwardToNewline(output, tailStart);
+
+        String result = TAIL_TRUNCATED_MARKER + output.substring(tailStart);
+        if (budget > markerTokens) {
+            while (tailStart < output.length() && countText(result) > budget) {
+                int over = countText(result) - budget;
+                int step = over > 4 ? Math.max(1, (output.length() - tailStart) / 32) : 1;
+                tailStart = Math.min(output.length(), tailStart + step);
+                if (tailStart < output.length() && Character.isLowSurrogate(output.charAt(tailStart))) {
+                    tailStart++;
+                }
+                result = TAIL_TRUNCATED_MARKER + output.substring(tailStart);
+            }
         }
-        return truncateHead(output, budget, totalTokens);
+        return new TruncatedText(result, true, totalTokens, countText(result));
     }
 
     private TruncatedText truncateHead(String output, int budget, int totalTokens) {

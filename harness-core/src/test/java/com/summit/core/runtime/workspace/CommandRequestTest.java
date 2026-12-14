@@ -1,8 +1,13 @@
 package com.summit.core.runtime.workspace;
 
+import com.summit.core.compact.ContextUsageMetric;
+import com.summit.core.compact.Tokenizer;
+import com.summit.core.conversation.message.Message;
+import com.summit.core.runtime.OutputBudget;
 import com.summit.core.runtime.OutputRetention;
 import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.ProcessOutputListener;
+import com.summit.core.tool.ToolDefinition;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -56,5 +61,30 @@ class CommandRequestTest {
     void aRequestWithoutListenerStreamsNothing() {
         assertNull(CommandRequest.builder("echo hi").build().toProcessCommand(new ArrayList<>(List.of("echo")))
                 .outputListener());
+    }
+
+    @Test
+    void tokenOutputBudgetPropagatesThroughCopiesAndToProcessCommand() {
+        Tokenizer tokenizer = new Tokenizer() {
+            @Override public int count(List<Message> messages) { return 0; }
+            @Override public String truncate(String output, int maxOutput) { return output; }
+            @Override public double calcCurrentTokenRatio(List<Message> m, List<ToolDefinition<?>> t, int max) { return 0; }
+            @Override public ContextUsageMetric usage(List<Message> m, List<ToolDefinition<?>> t, Integer max) { return null; }
+        };
+        OutputBudget tokenBudget = OutputBudget.tokens(2500, tokenizer);
+        CommandRequest request = CommandRequest.builder("echo hi")
+                .outputBudget(tokenBudget)
+                .outputRetention(OutputRetention.headAndTail(0.2d))
+                .build();
+
+        assertEquals(tokenBudget, request.outputBudget());
+        assertEquals(Long.MAX_VALUE, request.maxOutputChars());
+        assertEquals(tokenBudget, request.withWorkDir("D:/other").outputBudget());
+        assertEquals(tokenBudget, request.withOutputRetention(OutputRetention.tail()).outputBudget());
+        assertEquals(OutputBudget.chars(64), request.withOutputBudget(OutputBudget.chars(64)).outputBudget());
+
+        ProcessCommand processCommand = request.toProcessCommand(List.of("echo", "hi"));
+        assertEquals(tokenBudget, processCommand.outputBudget());
+        assertEquals(Long.MAX_VALUE, processCommand.maxOutputChars());
     }
 }

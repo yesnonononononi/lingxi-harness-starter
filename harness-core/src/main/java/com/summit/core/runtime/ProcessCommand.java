@@ -38,7 +38,7 @@ public final class ProcessCommand {
     private final Charset charset;
     private final byte[] stdin;
     private final Duration timeout;
-    private final long maxOutputChars;
+    private final OutputBudget outputBudget;
     private final OutputRetention outputRetention;
     private final ProcessOutputListener outputListener;
 
@@ -56,15 +56,12 @@ public final class ProcessCommand {
         if (builder.timeout != null && (builder.timeout.isZero() || builder.timeout.isNegative())) {
             throw new IllegalArgumentException("Timeout must be positive; use null for no deadline");
         }
-        if (builder.maxOutputChars < 0) {
-            throw new IllegalArgumentException("Output limit must not be negative");
-        }
         this.argv = List.copyOf(arguments);
         this.workDir = builder.workDir;
         this.charset = builder.charset;
         this.stdin = builder.stdin == null ? new byte[0] : builder.stdin;
         this.timeout = builder.timeout;
-        this.maxOutputChars = builder.maxOutputChars;
+        this.outputBudget = builder.outputBudget == null ? OutputBudget.UNLIMITED : builder.outputBudget;
         this.outputRetention = builder.outputRetention == null ? OutputRetention.HEAD : builder.outputRetention;
         this.outputListener = builder.outputListener;
     }
@@ -115,9 +112,14 @@ public final class ProcessCommand {
         return timeout;
     }
 
-    /** @return the number of characters retained from the output, {@link Long#MAX_VALUE} for all of it */
+    /** @return the number of characters retained from the output, or {@link Long#MAX_VALUE} when token-bounded or unlimited */
     public long maxOutputChars() {
-        return maxOutputChars;
+        return outputBudget instanceof OutputBudget.Chars chars ? chars.maxChars() : Long.MAX_VALUE;
+    }
+
+    /** @return the output retention budget (character or token based), never {@code null} */
+    public OutputBudget outputBudget() {
+        return outputBudget;
     }
 
     /** @return which section of an oversized output is retained, never {@code null} */
@@ -138,7 +140,7 @@ public final class ProcessCommand {
         private Charset charset = StandardCharsets.UTF_8;
         private byte[] stdin = new byte[0];
         private Duration timeout;
-        private long maxOutputChars = Long.MAX_VALUE;
+        private OutputBudget outputBudget = OutputBudget.UNLIMITED;
         private OutputRetention outputRetention = OutputRetention.HEAD;
         private ProcessOutputListener outputListener;
 
@@ -187,7 +189,16 @@ public final class ProcessCommand {
          * @return this builder
          */
         public Builder maxOutputChars(long maxOutputChars) {
-            this.maxOutputChars = maxOutputChars;
+            this.outputBudget = OutputBudget.chars(maxOutputChars);
+            return this;
+        }
+
+        /**
+         * @param outputBudget output retention budget (character or token based), or {@code null} for unlimited
+         * @return this builder
+         */
+        public Builder outputBudget(OutputBudget outputBudget) {
+            this.outputBudget = outputBudget == null ? OutputBudget.UNLIMITED : outputBudget;
             return this;
         }
 

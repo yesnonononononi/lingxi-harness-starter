@@ -1,5 +1,6 @@
 package com.summit.core.runtime.workspace;
 
+import com.summit.core.runtime.OutputBudget;
 import com.summit.core.runtime.OutputRetention;
 import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.ProcessOutputListener;
@@ -36,13 +37,14 @@ import java.util.Objects;
  * @param workDir        working directory for the process, or {@code null} for the workspace root
  * @param charset        charset used to decode the combined stdout/stderr stream
  * @param timeout        execution deadline, or {@code null} when the command may run until it exits
- * @param maxOutputChars characters retained from the output, {@link Long#MAX_VALUE} for all of them
+ * @param outputBudget   retention budget for captured output (character or token based)
+ * @param outputRetention which slice of an oversized output is retained
  * @param outputListener observer called with decoded chunks while the command runs, or {@code null}
  * @see WorkspaceCommands
  * @see ProcessOutputListener
  */
 public record CommandRequest(String command, ShellType shell, String workDir, Charset charset,
-                             Duration timeout, long maxOutputChars, OutputRetention outputRetention,
+                             Duration timeout, OutputBudget outputBudget, OutputRetention outputRetention,
                              ProcessOutputListener outputListener) {
 
     /** Validates the request so that a constructed request can always be executed. */
@@ -54,16 +56,20 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
         if (timeout != null && (timeout.isZero() || timeout.isNegative())) {
             throw new IllegalArgumentException("Timeout must be positive; use null for no deadline");
         }
-        if (maxOutputChars < 0) {
-            throw new IllegalArgumentException("Output limit must not be negative");
-        }
+        outputBudget = outputBudget == null ? OutputBudget.UNLIMITED : outputBudget;
         outputRetention = outputRetention == null ? OutputRetention.HEAD : outputRetention;
     }
 
-    /** Preserves the 7-argument record constructor with default head-only retention. */
+    /** Preserves the 7-argument character-budget constructor with default head-only retention. */
     public CommandRequest(String command, ShellType shell, String workDir, Charset charset,
                           Duration timeout, long maxOutputChars, ProcessOutputListener outputListener) {
-        this(command, shell, workDir, charset, timeout, maxOutputChars, OutputRetention.HEAD, outputListener);
+        this(command, shell, workDir, charset, timeout, OutputBudget.chars(maxOutputChars),
+                OutputRetention.HEAD, outputListener);
+    }
+
+    /** @return retained character limit, or {@link Long#MAX_VALUE} when token-bounded or unlimited */
+    public long maxOutputChars() {
+        return outputBudget instanceof OutputBudget.Chars chars ? chars.maxChars() : Long.MAX_VALUE;
     }
 
     /**
@@ -85,7 +91,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withWorkDir(String workDir) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
+        return new CommandRequest(command, shell, workDir, charset, timeout, outputBudget, outputRetention, outputListener);
     }
 
     /**
@@ -95,7 +101,17 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withMaxOutputChars(long maxOutputChars) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
+        return withOutputBudget(OutputBudget.chars(maxOutputChars));
+    }
+
+    /**
+     * Returns a copy of this request with another output budget.
+     *
+     * @param outputBudget retention budget (character or token based), or {@code null} for unlimited
+     * @return the copy, with every other option preserved
+     */
+    public CommandRequest withOutputBudget(OutputBudget outputBudget) {
+        return new CommandRequest(command, shell, workDir, charset, timeout, outputBudget, outputRetention, outputListener);
     }
 
     /**
@@ -105,7 +121,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withOutputRetention(OutputRetention outputRetention) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
+        return new CommandRequest(command, shell, workDir, charset, timeout, outputBudget, outputRetention, outputListener);
     }
 
     /**
@@ -119,7 +135,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withOutputListener(ProcessOutputListener outputListener) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
+        return new CommandRequest(command, shell, workDir, charset, timeout, outputBudget, outputRetention, outputListener);
     }
 
     /**
@@ -137,7 +153,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
                 .workDir(workDir)
                 .charset(charset)
                 .timeout(timeout)
-                .maxOutputChars(maxOutputChars)
+                .outputBudget(outputBudget)
                 .outputRetention(outputRetention)
                 .outputListener(outputListener)
                 .build();
@@ -151,7 +167,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
         private String workDir;
         private Charset charset = StandardCharsets.UTF_8;
         private Duration timeout;
-        private long maxOutputChars = Long.MAX_VALUE;
+        private OutputBudget outputBudget = OutputBudget.UNLIMITED;
         private OutputRetention outputRetention = OutputRetention.HEAD;
         private ProcessOutputListener outputListener;
 
@@ -200,7 +216,16 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
          * @return this builder
          */
         public Builder maxOutputChars(long maxOutputChars) {
-            this.maxOutputChars = maxOutputChars;
+            this.outputBudget = OutputBudget.chars(maxOutputChars);
+            return this;
+        }
+
+        /**
+         * @param outputBudget retention budget (character or token based), or {@code null} for unlimited
+         * @return this builder
+         */
+        public Builder outputBudget(OutputBudget outputBudget) {
+            this.outputBudget = outputBudget == null ? OutputBudget.UNLIMITED : outputBudget;
             return this;
         }
 
@@ -225,7 +250,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
 
         /** @return the immutable, validated request */
         public CommandRequest build() {
-            return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
+            return new CommandRequest(command, shell, workDir, charset, timeout, outputBudget, outputRetention, outputListener);
         }
     }
 }

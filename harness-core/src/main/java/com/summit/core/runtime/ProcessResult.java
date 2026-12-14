@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Owns process I/O and one cached completion, independently of any waiting caller. */
 public final class ProcessResult implements CommandHandler {
     final Process child;
-    private volatile BoundedOutputBuffer outputBuffer = new BoundedOutputBuffer(Long.MAX_VALUE, OutputRetention.HEAD);
+    private volatile OutputCaptureBuffer outputBuffer = new BoundedOutputBuffer(Long.MAX_VALUE, OutputRetention.HEAD);
     final AtomicBoolean stopping = new AtomicBoolean();
     final AtomicReference<IOException> readFailure = new AtomicReference<>();
     final AtomicReference<IOException> writeFailure = new AtomicReference<>();
@@ -36,7 +36,7 @@ public final class ProcessResult implements CommandHandler {
         Charset charset = command.charset();
         byte[] stdin = command.stdin();
         ProcessOutputListener listener = command.outputListener();
-        this.outputBuffer = new BoundedOutputBuffer(command.maxOutputChars(), command.outputRetention());
+        this.outputBuffer = OutputCaptureBuffer.create(command.outputBudget(), command.outputRetention());
 
         outputThread = Thread.ofVirtual().start(() -> {
             // A detached descendant may keep stdout open after the owned process exits. Never
