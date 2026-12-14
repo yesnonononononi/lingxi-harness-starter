@@ -14,8 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Owns process I/O and one cached completion, independently of any waiting caller. */
 public final class ProcessResult implements CommandHandler {
     final Process child;
-    final StringBuffer output = new StringBuffer();
-    final AtomicBoolean truncated = new AtomicBoolean();
+    private volatile BoundedOutputBuffer outputBuffer = new BoundedOutputBuffer(Long.MAX_VALUE, OutputRetention.HEAD);
     final AtomicBoolean stopping = new AtomicBoolean();
     final AtomicReference<IOException> readFailure = new AtomicReference<>();
     final AtomicReference<IOException> writeFailure = new AtomicReference<>();
@@ -36,8 +35,8 @@ public final class ProcessResult implements CommandHandler {
     void begin(ProcessCommand command, long started, Runnable release) {
         Charset charset = command.charset();
         byte[] stdin = command.stdin();
-        long maxChars = command.maxOutputChars();
         ProcessOutputListener listener = command.outputListener();
+        this.outputBuffer = new BoundedOutputBuffer(command.maxOutputChars(), command.outputRetention());
 
         outputThread = Thread.ofVirtual().start(() -> {
             // A detached descendant may keep stdout open after the owned process exits. Never
@@ -53,11 +52,11 @@ public final class ProcessResult implements CommandHandler {
                 char[] chars = new char[4096];
                 int count;
                 while ((count = reader.read(chars)) != -1) {
-                    emit(filter.filter(clixml.filter(new String(chars, 0, count))), listener, maxChars);
+                    emit(filter.filter(clixml.filter(new String(chars, 0, count))), listener);
                 }
                 // A document that never closed is truncated serialisation; drain drops it instead of
                 // leaking half an envelope, and flushes text that turned out not to be one.
-                emit(filter.filter(clixml.drain()), listener, maxChars);
+                emit(filter.filter(clixml.drain()), listener);
             } catch (IOException failure) {
                 readFailure.set(failure);
                 ProcessCoordinator.requestTermination(child);
@@ -90,26 +89,20 @@ public final class ProcessResult implements CommandHandler {
     }
 
     /**
-     * Hands one filtered batch to the listener and appends it to the snapshot under the output budget.
-     *
-     * <p>Both the read loop and the closing drain go through here so the budget rule and the
-     * surrogate-pair rule exist once: a truncation point must not split an emoji, which is two chars.
+     * Hands one filtered batch to the listener and appends it to the bounded snapshot buffer.
      *
      * @param text     readable text produced by the filters, possibly empty
      * @param listener downstream observer of live output, or {@code null} when nobody is streaming
-     * @param maxChars characters the snapshot retains
      * @throws IOException when the listener fails; the read loop treats that as a failed command
      */
-    private void emit(String text, ProcessOutputListener listener, long maxChars) throws IOException {
+    private void emit(String text, ProcessOutputListener listener) throws IOException {
         if (text.isEmpty()) return;
         if (listener != null) listener.onOutput(text);
-        int keep = (int) Math.min(text.length(), maxChars - output.length());
-        if (keep > 0 && Character.isHighSurrogate(text.charAt(keep - 1))) keep--;
-        if (keep > 0) output.append(text, 0, keep);
-        if (keep < text.length()) truncated.set(true);
+        outputBuffer.append(text);
     }
 
-    @Override public String outputSnapshot() { return output.toString(); }
+    @Override public String outputSnapshot() { return outputBuffer.snapshot(); }
+    boolean isTruncated() { return outputBuffer.isTruncated(); }
     @Override public boolean isDone() { return completion.isDone(); }
 
     @Override public CommandResult await() throws IOException, InterruptedException {

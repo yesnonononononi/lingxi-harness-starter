@@ -2,6 +2,7 @@ package com.summit.core.compact;
 
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.content.Content;
+import com.summit.core.tool.OutputTruncation;
 import com.summit.core.tool.ToolDefinition;
 
 import java.util.List;
@@ -37,6 +38,25 @@ public interface Tokenizer {
      *                  estimate does not exceed this budget are returned unchanged.
      */
     String truncate(String output, int maxOutput);
+
+    /**
+     * Truncates {@code output} within {@code maxOutput} tokens according to {@code truncation}.
+     *
+     * @param output     text to truncate
+     * @param maxOutput  maximum token budget
+     * @param truncation retention strategy ({@code null} defaults to {@link OutputTruncation#HEAD})
+     * @return structured truncation result carrying the clipped text and metadata
+     */
+    default TruncatedText truncate(String output, int maxOutput, OutputTruncation truncation) {
+        if (output == null || output.isEmpty()) {
+            return new TruncatedText(output, false, 0, 0);
+        }
+        int originalTokens = countText(output);
+        String clipped = truncate(output, maxOutput);
+        boolean wasTruncated = !clipped.equals(output);
+        int retainedTokens = wasTruncated ? countText(clipped) : originalTokens;
+        return new TruncatedText(clipped, wasTruncated, originalTokens, retainedTokens);
+    }
 
     double calcCurrentTokenRatio(List<Message> messages,List<ToolDefinition<?>> tools, int maxTokens);
 

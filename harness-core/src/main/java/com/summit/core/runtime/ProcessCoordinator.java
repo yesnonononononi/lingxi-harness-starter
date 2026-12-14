@@ -48,7 +48,7 @@ public final class ProcessCoordinator {
             if (child.exitValue() == 0 && result.writeFailure.get() != null)
                 throw new IOException("Failed to write command stdin", result.writeFailure.get());
         }
-        return new CommandResult(completed ? child.exitValue() : -1, result.output.toString(), result.truncated.get(), !completed);
+        return new CommandResult(completed ? child.exitValue() : -1, result.outputSnapshot(), result.isTruncated(), !completed);
     }
 
     /**

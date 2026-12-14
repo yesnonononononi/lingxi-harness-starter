@@ -89,6 +89,26 @@ class ProcessRunnerTest {
         assertTrue(result.truncated());
         assertEquals(256 * 1024, counted.get(), "streaming must not inherit the snapshot budget");
     }
+
+    @Test
+    void tailAndHeadTailRetentionCaptureExpectedPartsOfRealProcessOutput() throws Exception {
+        CommandResult headTail = ProcessRunner.run(command(15, "bookends")
+                .maxOutputChars(200)
+                .outputRetention(OutputRetention.headAndTail(0.2d))
+                .build());
+        assertTrue(headTail.truncated());
+        assertTrue(headTail.output().length() <= 200);
+        assertTrue(headTail.output().startsWith("HEAD_START_"), headTail.output());
+        assertTrue(headTail.output().endsWith("_TAIL_END"), headTail.output());
+
+        CommandResult tailOnly = ProcessRunner.run(command(15, "bookends")
+                .maxOutputChars(24)
+                .outputRetention(OutputRetention.tail())
+                .build());
+        assertTrue(tailOnly.truncated());
+        assertEquals(24, tailOnly.output().length());
+        assertTrue(tailOnly.output().endsWith("_TAIL_END"), tailOnly.output());
+    }
     @Test
     void detachedDescendantCannotHoldForegroundOutputCleanup() throws Exception {
         assertDetachedOutputCompletes(false);
@@ -670,6 +690,7 @@ class ProcessRunnerTest {
                 }
                 case "fail" -> { System.err.print("failure diagnostic"); System.exit(7); }
                 case "large" -> System.out.print("x".repeat(256 * 1024));
+                case "bookends" -> System.out.print("HEAD_START_" + "m".repeat(4000) + "_TAIL_END");
                 case "stdin" -> System.out.print(Base64.getEncoder().encodeToString(System.in.readAllBytes()));
                 case "encoded" -> {
                     // Bypass the host stdout encoder so the probe preserves the requested raw bytes.

@@ -3,17 +3,16 @@ package com.summit.sandbox.windows;
 import com.sun.jna.platform.win32.WinBase;
 import com.sun.jna.platform.win32.WinNT;
 import com.sun.jna.ptr.IntByReference;
+import com.summit.core.runtime.BoundedOutputBuffer;
 import com.summit.core.runtime.CommandHandler;
 import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.ProcessOutputListener;
 import com.summit.core.runtime.workspace.WorkspaceCommands.CommandResult;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharsetDecoder;
-import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -50,8 +49,7 @@ final class WindowsCommandHandle implements CommandHandler {
     private static final int DECODE_BUFFER_BYTES = 8192;
 
     private final CompletableFuture<CommandResult> completion = new CompletableFuture<>();
-    private final ByteArrayOutputStream captured = new ByteArrayOutputStream();
-    private final Object captureLock = new Object();
+    private final BoundedOutputBuffer outputBuffer;
     private final Object stopLock = new Object();
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final AtomicReference<IOException> listenerFailure = new AtomicReference<>();
@@ -81,6 +79,7 @@ final class WindowsCommandHandle implements CommandHandler {
         this.threadHandle = threadHandle;
         this.outRead = outRead;
         this.command = command;
+        this.outputBuffer = new BoundedOutputBuffer(command.maxOutputChars(), command.outputRetention());
         // Replacement keeps a broken byte sequence from aborting the drain: the host runner gets the
         // same behaviour from InputStreamReader, so both paths hand the caller the same text.
         this.decoder = command.charset().newDecoder()
@@ -98,7 +97,7 @@ final class WindowsCommandHandle implements CommandHandler {
 
     @Override
     public String outputSnapshot() {
-        return formatOutput().text();
+        return outputBuffer.snapshot();
     }
 
     @Override
@@ -158,12 +157,11 @@ final class WindowsCommandHandle implements CommandHandler {
             readerThread.join(5000);
             IntByReference exitCodeRef = new IntByReference(-1);
             Win32SandboxApi.Kernel32Ext.INSTANCE.GetExitCodeProcess(processHandle, exitCodeRef);
-            FormattedOutput formatted = formatOutput();
             IOException listenerError = listenerFailure.get();
             if (listenerError != null) {
                 completion.completeExceptionally(listenerError);
             } else {
-                completion.complete(new CommandResult(exitCodeRef.getValue(), formatted.text(), formatted.truncated(), timedOut));
+                completion.complete(new CommandResult(exitCodeRef.getValue(), outputBuffer.snapshot(), outputBuffer.isTruncated(), timedOut));
             }
         } catch (Throwable t) {
             Win32SandboxApi.Kernel32Ext.INSTANCE.TerminateJobObject(jobHandle, 1);
@@ -198,48 +196,53 @@ final class WindowsCommandHandle implements CommandHandler {
             if (read <= 0) {
                 break;
             }
-            synchronized (captureLock) {
-                captured.write(buffer, 0, read);
-            }
-            // The tool path has no listener; decoding is only worth its cost when somebody streams.
-            if (command.outputListener() == null) {
-                continue;
-            }
             if (carry.remaining() < read) {
                 carry.flip();
-                if (!decodeAndStream(carry)) return;
+                if (!decodeAndEmit(carry, false)) return;
                 carry.compact();
             }
             carry.put(buffer, 0, read);
             carry.flip();
-            if (!decodeAndStream(carry)) return;
+            if (!decodeAndEmit(carry, false)) return;
             carry.compact();
         }
+        carry.flip();
+        decodeAndEmit(carry, true);
     }
 
     /**
-     * Decodes what the carry-over buffer holds and streams it to the command's output listener.
+     * Decodes what the carry-over buffer holds, appends it to the bounded buffer, and streams it
+     * to the command's output listener.
      *
-     * @param bytes buffered pipe bytes in read mode; on return it holds no complete character, only
-     *              the head of a multi-byte character whose tail arrives in the next pipe read
+     * @param bytes      buffered pipe bytes in read mode; on return (when {@code endOfInput} is
+     *                   {@code false}) it holds only the head of a multi-byte character whose tail
+     *                   arrives in the next pipe read
+     * @param endOfInput whether the pipe has reached EOF and trailing incomplete bytes must flush
      * @return {@code true} while the command may keep running, {@code false} when the listener failed
      *         and the job has been terminated
      */
-    private boolean decodeAndStream(ByteBuffer bytes) {
+    private boolean decodeAndEmit(ByteBuffer bytes, boolean endOfInput) {
         CharBuffer chars = CharBuffer.allocate(bytes.remaining() + 1);
-        while (decoder.decode(bytes, chars, false).isOverflow()) {
-            CharBuffer wider = CharBuffer.allocate(chars.capacity() * 2);
-            chars.flip();
-            wider.put(chars);
-            chars = wider;
+        while (decoder.decode(bytes, chars, endOfInput).isOverflow()) {
+            chars = growCharBuffer(chars);
+        }
+        if (endOfInput) {
+            while (decoder.flush(chars).isOverflow()) {
+                chars = growCharBuffer(chars);
+            }
         }
         chars.flip();
+        if (!chars.hasRemaining()) {
+            return true;
+        }
+        String chunk = chars.toString();
+        outputBuffer.append(chunk);
         ProcessOutputListener listener = command.outputListener();
-        if (listener == null || !chars.hasRemaining()) {
+        if (listener == null) {
             return true;
         }
         try {
-            listener.onOutput(chars.toString());
+            listener.onOutput(chunk);
             return true;
         } catch (IOException failure) {
             listenerFailure.set(failure);
@@ -248,33 +251,16 @@ final class WindowsCommandHandle implements CommandHandler {
         }
     }
 
-    /**
-     * @return the captured output, cut to the character budget without splitting a surrogate pair
-     */
-    private FormattedOutput formatOutput() {
-        String raw;
-        synchronized (captureLock) {
-            raw = captured.toString(command.charset());
-        }
-        long maxChars = command.maxOutputChars();
-        if (raw.length() <= maxChars) {
-            return new FormattedOutput(raw, false);
-        }
-        int keep = (int) Math.min(raw.length(), maxChars);
-        // A truncation point must not split a surrogate pair (an emoji is two chars), or the model
-        // is handed a broken character.
-        if (keep > 0 && Character.isHighSurrogate(raw.charAt(keep - 1))) {
-            keep--;
-        }
-        return new FormattedOutput(raw.substring(0, keep), true);
+    private static CharBuffer growCharBuffer(CharBuffer chars) {
+        CharBuffer wider = CharBuffer.allocate(chars.capacity() * 2);
+        chars.flip();
+        wider.put(chars);
+        return wider;
     }
 
     private static void closeQuietly(WinNT.HANDLE handle) {
         if (handle != null && !WinBase.INVALID_HANDLE_VALUE.equals(handle)) {
             Win32SandboxApi.Kernel32Ext.INSTANCE.CloseHandle(handle);
         }
-    }
-
-    private record FormattedOutput(String text, boolean truncated) {
     }
 }

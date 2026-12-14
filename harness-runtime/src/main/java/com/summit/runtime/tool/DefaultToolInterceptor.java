@@ -1,7 +1,9 @@
 package com.summit.runtime.tool;
 
 import com.summit.core.compact.Tokenizer;
+import com.summit.core.compact.TruncatedText;
 import com.summit.core.interceptor.InvocationContext;
+import com.summit.core.tool.OutputTruncation;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolInterceptor;
@@ -35,13 +37,14 @@ public class DefaultToolInterceptor implements ToolInterceptor {
             }
 
             String toolOutput = toolExecuteResult.getToolOutput();
-
-
             Integer maxOutput = toolExecution.getToolDefinition().maxOutput();
+            OutputTruncation truncation = toolExecution.getToolDefinition().outputTruncation();
 
-            String truncatedOutput = this.tokenizer.truncate(toolOutput, maxOutput);
-
-            toolExecuteResult.setToolOutput(truncatedOutput);
+            TruncatedText clipped = this.tokenizer.truncate(toolOutput, maxOutput, truncation);
+            toolExecuteResult.setToolOutput(clipped.text());
+            if (clipped.truncated()) {
+                toolExecuteResult.setOutputTruncated(true);
+            }
 
         }
     }

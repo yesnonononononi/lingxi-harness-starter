@@ -1,10 +1,14 @@
 package com.summit.runtime.conversation;
 
-import com.summit.core.compact.TokenEstimator;
 import com.summit.core.compact.ContextUsageMetric;
+import com.summit.core.compact.TokenEstimator;
 import com.summit.core.compact.Tokenizer;
+import com.summit.core.compact.TruncatedText;
 import com.summit.core.conversation.message.*;
 import com.summit.core.conversation.message.content.Content;
+import com.summit.core.runtime.BoundedOutputBuffer;
+import com.summit.core.tool.OutputTruncation;
+import com.summit.core.tool.OutputTruncationMode;
 import com.summit.core.tool.ToolDefinition;
 
 import java.util.List;
@@ -61,24 +65,185 @@ public class DefaultTokenizer implements Tokenizer {
 
     @Override
     public String truncate(String output, int maxOutput) {
+        return truncate(output, maxOutput, OutputTruncation.HEAD).text();
+    }
+
+    @Override
+    public TruncatedText truncate(String output, int maxOutput, OutputTruncation truncation) {
         if (output == null || output.isEmpty()) {
-            return output;
+            return new TruncatedText(output, false, 0, 0);
         }
 
-        int totalTokens = tokenEstimator != null
-                ? tokenEstimator.estimateText(output)
-                : output.length() / 3;
-        if (totalTokens <= maxOutput) {
-            return output;
+        int budget = Math.max(maxOutput, 1);
+        int totalTokens = countText(output);
+        if (totalTokens <= budget) {
+            return new TruncatedText(output, false, totalTokens, totalTokens);
         }
-        int tokenBudget = Math.max(maxOutput, 1);
 
-        double charsPerToken = (double) output.length() / Math.max(totalTokens, 1);
-        int headChars = Math.min(output.length(), (int) (tokenBudget * charsPerToken));
+        OutputTruncation effective = truncation == null ? OutputTruncation.HEAD : truncation;
+        if (effective.mode() == OutputTruncationMode.HEAD_TAIL) {
+            return truncateHeadTail(output, budget, totalTokens, effective);
+        }
+        return truncateHead(output, budget, totalTokens);
+    }
 
-        // Cut the tail only: a kept tail reads like a continuation of the kept head, so callers
-        // cannot tell which lines are missing. Everything past the budget is simply dropped.
-        return output.substring(0, headChars) + TRUNCATED_MARKER;
+    private TruncatedText truncateHead(String output, int budget, int totalTokens) {
+        int markerTokens = countText(TRUNCATED_MARKER);
+        int contentBudget = budget > markerTokens ? budget - markerTokens : budget;
+
+        int headEnd = findPrefixEnd(output, contentBudget);
+        headEnd = snapBackwardToNewline(output, headEnd);
+
+        String result = output.substring(0, headEnd) + TRUNCATED_MARKER;
+        if (budget > markerTokens) {
+            while (headEnd > 0 && countText(result) > budget) {
+                int over = countText(result) - budget;
+                int step = over > 4 ? Math.max(1, headEnd / 32) : 1;
+                headEnd = Math.max(0, headEnd - step);
+                if (headEnd > 0 && Character.isHighSurrogate(output.charAt(headEnd - 1))) {
+                    headEnd--;
+                }
+                result = output.substring(0, headEnd) + TRUNCATED_MARKER;
+            }
+        }
+        return new TruncatedText(result, true, totalTokens, countText(result));
+    }
+
+    private TruncatedText truncateHeadTail(String output, int budget, int totalTokens, OutputTruncation policy) {
+        BoundedOutputBuffer.OmittedSplit preSplit = BoundedOutputBuffer.splitOmissionMarker(output);
+        boolean sameSource = preSplit == null;
+        String headSource = sameSource ? output : preSplit.head();
+        String tailSource = sameSource ? output : preSplit.tail();
+        long priorOmittedChars = sameSource ? 0L : preSplit.omittedChars();
+
+        int headPct = (int) Math.round(policy.headRatio() * 100.0d);
+        int tailPct = 100 - headPct;
+        String probeMarker = formatHeadTailMarker(999_999_999L, headPct, tailPct, budget);
+        int markerReserve = countText(probeMarker) + 2;
+        if (budget <= markerReserve + 2) {
+            return truncateHead(output, budget, totalTokens);
+        }
+
+        int contentBudget = budget - markerReserve;
+        int headBudget = Math.max(1, (int) Math.floor(contentBudget * policy.headRatio()));
+        int tailBudget = Math.max(1, contentBudget - headBudget);
+
+        int headEnd = findPrefixEnd(headSource, headBudget);
+        headEnd = snapBackwardToNewline(headSource, headEnd);
+
+        int minTailStart = sameSource ? headEnd : 0;
+        int tailStart = findSuffixStart(tailSource, minTailStart, tailBudget);
+        tailStart = snapForwardToNewline(tailSource, tailStart);
+
+        if (sameSource && tailStart <= headEnd) {
+            tailStart = Math.min(tailSource.length(), headEnd + 1);
+            if (tailStart < tailSource.length() && Character.isLowSurrogate(tailSource.charAt(tailStart))) {
+                tailStart++;
+            }
+        }
+
+        long omittedChars = computeOmittedChars(sameSource, priorOmittedChars, headSource, headEnd, tailStart);
+        String headPart = headSource.substring(0, headEnd);
+        String tailPart = tailSource.substring(tailStart);
+        String marker = formatHeadTailMarker(omittedChars, headPct, tailPct, budget);
+        String assembled = headPart + marker + tailPart;
+
+        while (countText(assembled) > budget && (tailStart < tailSource.length() || headEnd > 0)) {
+            int over = countText(assembled) - budget;
+            if (tailStart < tailSource.length()) {
+                int step = over > 4 ? Math.max(1, (tailSource.length() - tailStart) / 32) : 1;
+                tailStart = Math.min(tailSource.length(), tailStart + step);
+                if (tailStart < tailSource.length() && Character.isLowSurrogate(tailSource.charAt(tailStart))) {
+                    tailStart++;
+                }
+            } else {
+                int step = over > 4 ? Math.max(1, headEnd / 32) : 1;
+                headEnd = Math.max(0, headEnd - step);
+                if (headEnd > 0 && Character.isHighSurrogate(headSource.charAt(headEnd - 1))) {
+                    headEnd--;
+                }
+            }
+            omittedChars = computeOmittedChars(sameSource, priorOmittedChars, headSource, headEnd, tailStart);
+            headPart = headSource.substring(0, headEnd);
+            tailPart = tailSource.substring(tailStart);
+            marker = formatHeadTailMarker(omittedChars, headPct, tailPct, budget);
+            assembled = headPart + marker + tailPart;
+        }
+
+        return new TruncatedText(assembled, true, totalTokens, countText(assembled));
+    }
+
+    private int findPrefixEnd(String text, int tokenBudget) {
+        int lo = 0;
+        int hi = text.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (countText(text.substring(0, mid)) <= tokenBudget) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        if (lo > 0 && lo < text.length() && Character.isHighSurrogate(text.charAt(lo - 1))) {
+            lo--;
+        }
+        return lo;
+    }
+
+    private int findSuffixStart(String text, int minStart, int tokenBudget) {
+        int lo = Math.max(0, minStart);
+        int hi = text.length();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (countText(text.substring(mid)) <= tokenBudget) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        if (lo < text.length() && Character.isLowSurrogate(text.charAt(lo))) {
+            lo++;
+        }
+        return lo;
+    }
+
+    private static int snapBackwardToNewline(String text, int end) {
+        if (end <= 1 || end >= text.length()) {
+            return end;
+        }
+        int lastNewline = text.lastIndexOf('\n', end - 1);
+        if (lastNewline >= Math.max(1, end / 2)) {
+            return lastNewline;
+        }
+        return end;
+    }
+
+    private static int snapForwardToNewline(String text, int start) {
+        if (start <= 0 || start >= text.length()) {
+            return start;
+        }
+        int nextNewline = text.indexOf('\n', start);
+        if (nextNewline >= 0) {
+            int candidate = nextNewline + 1;
+            if ((text.length() - candidate) >= (text.length() - start) / 2) {
+                return candidate;
+            }
+        }
+        return start;
+    }
+
+    private static long computeOmittedChars(boolean sameSource, long priorOmittedChars,
+                                            String headSource, int headEnd, int tailStart) {
+        long extra = sameSource
+                ? Math.max(0L, tailStart - headEnd)
+                : (long) (headSource.length() - headEnd) + tailStart;
+        return priorOmittedChars + extra;
+    }
+
+    private static String formatHeadTailMarker(long omittedChars, int headPct, int tailPct, int budget) {
+        return "\n...[OUTPUT_TRUNCATED: omitted " + omittedChars
+                + " chars, kept head " + headPct + "% + tail " + tailPct
+                + "% within " + budget + "-token budget]...\n";
     }
 
     @Override

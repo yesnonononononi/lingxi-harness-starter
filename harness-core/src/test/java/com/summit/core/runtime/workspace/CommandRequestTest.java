@@ -1,5 +1,6 @@
 package com.summit.core.runtime.workspace;
 
+import com.summit.core.runtime.OutputRetention;
 import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.ProcessOutputListener;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ class CommandRequestTest {
                 .charset(StandardCharsets.UTF_16LE)
                 .timeout(Duration.ofSeconds(7))
                 .maxOutputChars(2048)
+                .outputRetention(OutputRetention.headAndTail(0.25d))
                 .outputListener(listener)
                 .build();
 
@@ -34,6 +36,7 @@ class CommandRequestTest {
         assertSame(StandardCharsets.UTF_16LE, command.charset());
         assertEquals(Duration.ofSeconds(7), command.timeout());
         assertEquals(2048, command.maxOutputChars());
+        assertEquals(OutputRetention.headAndTail(0.25d), command.outputRetention());
         assertSame(listener, command.outputListener());
     }
 
@@ -43,8 +46,10 @@ class CommandRequestTest {
 
         assertSame(listener, request.withWorkDir("D:/elsewhere").outputListener());
         assertSame(listener, request.withMaxOutputChars(16).toProcessCommand(List.of("echo")).outputListener());
+        assertEquals(OutputRetention.tail(), request.withOutputRetention(OutputRetention.tail()).outputRetention());
         assertSame(listener, request.withWorkDir("D:/elsewhere").toProcessCommand(List.of("echo")).outputListener());
         assertNull(CommandRequest.builder("echo hi").build().withOutputListener(null).outputListener());
+        assertEquals(OutputRetention.HEAD, CommandRequest.builder("echo hi").build().outputRetention());
     }
 
     @Test

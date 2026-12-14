@@ -22,7 +22,8 @@ public record ToolDefinition<T extends ToolExecutor>(
         ToolArgumentsContract argumentsContract,
         String description,
         String parametersJsonSchema,
-        ConcurrentPolicy concurrentPolicy
+        ConcurrentPolicy concurrentPolicy,
+        OutputTruncation outputTruncation
 ) {
 
     public ToolDefinition {
@@ -33,6 +34,7 @@ public record ToolDefinition<T extends ToolExecutor>(
         argumentsContract = argumentsContract == null
                 ? ToolArgumentsContract.from(LenientJsonReader.readTree(parametersJsonSchema))
                 : argumentsContract;
+        outputTruncation = outputTruncation == null ? OutputTruncation.HEAD : outputTruncation;
     }
 
     /** Only policies that explicitly declare concurrency may join a concurrent batch. */

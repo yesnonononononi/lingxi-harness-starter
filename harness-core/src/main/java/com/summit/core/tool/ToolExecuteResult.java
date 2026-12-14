@@ -47,6 +47,9 @@ public class ToolExecuteResult {
 
     private String toolOutput;
 
+    /** Whether {@link #toolOutput} was truncated to fit the tool's output budget. */
+    private boolean outputTruncated;
+
     private ToolCallStatus status;
 
     /**

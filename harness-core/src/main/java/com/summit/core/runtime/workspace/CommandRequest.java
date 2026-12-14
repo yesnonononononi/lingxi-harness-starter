@@ -1,5 +1,6 @@
 package com.summit.core.runtime.workspace;
 
+import com.summit.core.runtime.OutputRetention;
 import com.summit.core.runtime.ProcessCommand;
 import com.summit.core.runtime.ProcessOutputListener;
 
@@ -41,7 +42,8 @@ import java.util.Objects;
  * @see ProcessOutputListener
  */
 public record CommandRequest(String command, ShellType shell, String workDir, Charset charset,
-                             Duration timeout, long maxOutputChars, ProcessOutputListener outputListener) {
+                             Duration timeout, long maxOutputChars, OutputRetention outputRetention,
+                             ProcessOutputListener outputListener) {
 
     /** Validates the request so that a constructed request can always be executed. */
     public CommandRequest {
@@ -55,6 +57,13 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
         if (maxOutputChars < 0) {
             throw new IllegalArgumentException("Output limit must not be negative");
         }
+        outputRetention = outputRetention == null ? OutputRetention.HEAD : outputRetention;
+    }
+
+    /** Preserves the 7-argument record constructor with default head-only retention. */
+    public CommandRequest(String command, ShellType shell, String workDir, Charset charset,
+                          Duration timeout, long maxOutputChars, ProcessOutputListener outputListener) {
+        this(command, shell, workDir, charset, timeout, maxOutputChars, OutputRetention.HEAD, outputListener);
     }
 
     /**
@@ -76,7 +85,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withWorkDir(String workDir) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
+        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
     }
 
     /**
@@ -86,7 +95,17 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withMaxOutputChars(long maxOutputChars) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
+        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
+    }
+
+    /**
+     * Returns a copy of this request with another output retention policy.
+     *
+     * @param outputRetention retention policy, or {@code null} for head-only
+     * @return the copy, with every other option preserved
+     */
+    public CommandRequest withOutputRetention(OutputRetention outputRetention) {
+        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
     }
 
     /**
@@ -100,7 +119,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
      * @return the copy, with every other option preserved
      */
     public CommandRequest withOutputListener(ProcessOutputListener outputListener) {
-        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
+        return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
     }
 
     /**
@@ -119,6 +138,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
                 .charset(charset)
                 .timeout(timeout)
                 .maxOutputChars(maxOutputChars)
+                .outputRetention(outputRetention)
                 .outputListener(outputListener)
                 .build();
     }
@@ -132,6 +152,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
         private Charset charset = StandardCharsets.UTF_8;
         private Duration timeout;
         private long maxOutputChars = Long.MAX_VALUE;
+        private OutputRetention outputRetention = OutputRetention.HEAD;
         private ProcessOutputListener outputListener;
 
         private Builder(String command) {
@@ -184,6 +205,15 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
         }
 
         /**
+         * @param outputRetention which section of an oversized output is retained, or {@code null} for head-only
+         * @return this builder
+         */
+        public Builder outputRetention(OutputRetention outputRetention) {
+            this.outputRetention = outputRetention == null ? OutputRetention.HEAD : outputRetention;
+            return this;
+        }
+
+        /**
          * @param outputListener observer of decoded chunks while the command runs, or {@code null}
          *                       to only report the settled result
          * @return this builder
@@ -195,7 +225,7 @@ public record CommandRequest(String command, ShellType shell, String workDir, Ch
 
         /** @return the immutable, validated request */
         public CommandRequest build() {
-            return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputListener);
+            return new CommandRequest(command, shell, workDir, charset, timeout, maxOutputChars, outputRetention, outputListener);
         }
     }
 }

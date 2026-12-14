@@ -39,6 +39,7 @@ public final class ProcessCommand {
     private final byte[] stdin;
     private final Duration timeout;
     private final long maxOutputChars;
+    private final OutputRetention outputRetention;
     private final ProcessOutputListener outputListener;
 
     private ProcessCommand(Builder builder) {
@@ -64,6 +65,7 @@ public final class ProcessCommand {
         this.stdin = builder.stdin == null ? new byte[0] : builder.stdin;
         this.timeout = builder.timeout;
         this.maxOutputChars = builder.maxOutputChars;
+        this.outputRetention = builder.outputRetention == null ? OutputRetention.HEAD : builder.outputRetention;
         this.outputListener = builder.outputListener;
     }
 
@@ -118,6 +120,11 @@ public final class ProcessCommand {
         return maxOutputChars;
     }
 
+    /** @return which section of an oversized output is retained, never {@code null} */
+    public OutputRetention outputRetention() {
+        return outputRetention;
+    }
+
     /** @return the observer that receives decoded chunks while the command runs, or {@code null} */
     public ProcessOutputListener outputListener() {
         return outputListener;
@@ -132,6 +139,7 @@ public final class ProcessCommand {
         private byte[] stdin = new byte[0];
         private Duration timeout;
         private long maxOutputChars = Long.MAX_VALUE;
+        private OutputRetention outputRetention = OutputRetention.HEAD;
         private ProcessOutputListener outputListener;
 
         private Builder(List<String> argv) {
@@ -180,6 +188,15 @@ public final class ProcessCommand {
          */
         public Builder maxOutputChars(long maxOutputChars) {
             this.maxOutputChars = maxOutputChars;
+            return this;
+        }
+
+        /**
+         * @param outputRetention which section of an oversized output is retained, or {@code null} for head-only
+         * @return this builder
+         */
+        public Builder outputRetention(OutputRetention outputRetention) {
+            this.outputRetention = outputRetention == null ? OutputRetention.HEAD : outputRetention;
             return this;
         }
 
