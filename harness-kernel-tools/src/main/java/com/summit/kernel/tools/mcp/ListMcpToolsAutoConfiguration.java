@@ -34,7 +34,8 @@ public class ListMcpToolsAutoConfiguration {
                 .executor(new ListMcpToolsExecutor(objectMapper, properties.getMaxWindow(), properties.getDefaultWindow()))
                 .id(name)
                 .name(name)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .description("""
                         List the tools a connected MCP server contributed to this run, by name and description.
                         The system prompt shows one line per MCP server with how many tools it has; call this with

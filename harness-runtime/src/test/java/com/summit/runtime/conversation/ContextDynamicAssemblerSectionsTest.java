@@ -166,7 +166,8 @@ class ContextDynamicAssemblerSectionsTest {
                 .id(name).name(name).maxOutput(2_000).timeout(20L)
                 .description(description)
                 .parametersJsonSchema("{\"type\":\"object\",\"properties\":{\"owner\":{\"type\":\"string\"}}}")
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
     }

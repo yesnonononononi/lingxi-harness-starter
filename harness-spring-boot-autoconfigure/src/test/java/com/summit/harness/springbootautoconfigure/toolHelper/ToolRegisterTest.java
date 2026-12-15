@@ -44,6 +44,7 @@ class ToolRegisterTest {
                     () -> assertEquals(5000, definition.maxOutput()),
                     () -> assertEquals(60_000L, definition.timeout()),
                     () -> assertEquals(ConcurrentPolicy.SERIAL, definition.concurrentPolicy()),
+                    () -> assertTrue(definition.hasSideEffects()),
                     () -> assertFalse(definition.readOnly()),
                     () -> assertFalse(definition.allowConcurrent()),
                     () -> assertSame(executor, definition.executor()));
@@ -94,9 +95,18 @@ class ToolRegisterTest {
                     () -> assertEquals("Search files", definition.description()),
                     () -> assertEquals(1234, definition.maxOutput()),
                     () -> assertEquals(4321L, definition.timeout()),
-                    () -> assertEquals(ConcurrentPolicy.SERIAL_MUTATION, definition.concurrentPolicy()),
+                    () -> assertEquals(ConcurrentPolicy.SERIAL, definition.concurrentPolicy()),
                     () -> assertFalse(definition.allowConcurrent()),
+                    () -> assertTrue(definition.hasSideEffects()),
                     () -> assertFalse(definition.readOnly()));
+        }
+        try (AnnotationConfigApplicationContext context = context(ConcurrentReadOnlyDescriptor.class)) {
+            ToolDefinition<?> definition = requireTool(register(context), "concurrent_read_only");
+            assertAll(
+                    () -> assertEquals(ConcurrentPolicy.CONCURRENT, definition.concurrentPolicy()),
+                    () -> assertTrue(definition.allowConcurrent()),
+                    () -> assertFalse(definition.hasSideEffects()),
+                    () -> assertTrue(definition.readOnly()));
         }
     }
 
@@ -258,7 +268,7 @@ class ToolRegisterTest {
 
     @Tool(id = "search-id", name = "search_tool", description = "Search files",
             executor = RecordingExecutor.class, maxOutput = 1234, timeout = 4321L,
-            concurrentPolicy = ConcurrentPolicy.SERIAL_MUTATION,
+            concurrentPolicy = ConcurrentPolicy.SERIAL,
             parameters = @ObjectValue(properties = {
                     @ToolProperty(key = "query", value = @Value(type = ValueType.STRING, description = "Find \"quoted\" text\non disk")),
                     @ToolProperty(key = "limit", value = @Value(type = ValueType.INTEGER, description = "Maximum results")),
@@ -283,6 +293,10 @@ class ToolRegisterTest {
     @Tool(id = "invalid-typed-id", name = "invalid_typed_tool", description = "Invalid typed schema", executor = RecordingExecutor.class,
             parameters = @ObjectValue(required = "missing"))
     static class InvalidTypedDescriptor { }
+
+    @Tool(id = "concurrent-ro-id", name = "concurrent_read_only", description = "Concurrent read-only",
+            executor = RecordingExecutor.class, concurrentPolicy = ConcurrentPolicy.CONCURRENT, hasSideEffects = false)
+    static class ConcurrentReadOnlyDescriptor { }
 
     static class UnannotatedDescriptor {
     }

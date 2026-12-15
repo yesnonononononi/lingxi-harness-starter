@@ -209,7 +209,7 @@ class McpToolGatewayDispatchTest {
         private ToolDefinition<?> gatewayDefinition() {
             return ToolDefinition.builder()
                     .id(GATEWAY).name(GATEWAY).maxOutput(1000).timeout(0L)
-                    .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                    .concurrentPolicy(ConcurrentPolicy.SERIAL)
                     .executor(execution -> {
                         gatewayCalls.incrementAndGet();
                         gatewayArgs.set(execution.getArgs());
@@ -276,7 +276,7 @@ class McpToolGatewayDispatchTest {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(1000).timeout(0L)
                 // A remote tool's side effects are unknown, so it never joins a concurrent batch.
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .executor(execution -> {
                     seen.set(execution);
                     return ToolExecuteResult.success(output + ":" + execution.getArgs());

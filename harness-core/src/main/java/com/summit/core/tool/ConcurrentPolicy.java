@@ -1,8 +1,14 @@
 package com.summit.core.tool;
 
+/**
+ * Batch concurrency policy for a tool.
+ *
+ * <p>Controls only whether neighboring calls in a batch may run concurrently. Side effects and
+ * read-only workspace access are declared independently via {@link ToolDefinition#hasSideEffects()}.</p>
+ */
 public enum ConcurrentPolicy {
-    SERIAL,              // Never concurrent: the fail-safe default when no policy is declared
-    SERIAL_MUTATION,     // Serial writes within the same workspace
-    READ_ONLY,           // Read-only tools may run concurrently
-    ISOLATED_MUTATION    // Self-isolated writes may run concurrently
+    /** Never runs concurrently with neighboring calls; acts as a serial barrier within a batch. */
+    SERIAL,
+    /** May run concurrently with adjacent {@code CONCURRENT} calls when {@code timeout > 0}. */
+    CONCURRENT
 }

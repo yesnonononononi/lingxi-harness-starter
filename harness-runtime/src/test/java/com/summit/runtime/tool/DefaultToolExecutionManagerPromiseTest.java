@@ -23,7 +23,7 @@ class DefaultToolExecutionManagerPromiseTest {
     void policySuccessBypassesExecutor() {
         var calls = new java.util.concurrent.atomic.AtomicInteger();
         ToolDefinition<?> tool = ToolDefinition.builder().id("write").name("write").maxOutput(100)
-                .timeout(0L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(0L).concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .executor(execution -> { calls.incrementAndGet(); return ToolExecuteResult.success("written"); }).build();
         var context = ToolExecutionContext.builder().toolRegistry(new ToolRegistry(List.of(tool)))
                 .runtimeEventPublisher(new RuntimeEventPublisher(List.of())).build();
@@ -62,7 +62,7 @@ class DefaultToolExecutionManagerPromiseTest {
                 .name("choice")
                 .maxOutput(1000)
                 .timeout(0L)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .executor(execution -> ToolExecuteResult.err("executor must not be invoked"))
                 .build();
         ToolRegistry registry = new ToolRegistry(List.of(definition));

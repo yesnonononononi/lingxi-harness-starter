@@ -26,7 +26,9 @@ class ReadSkillToolAutoConfigurationTest {
             assertEquals(ReadSkillTool.NAME, definition.name());
             assertEquals(1234, definition.maxOutput());
             assertEquals(3_000L, definition.timeout());
-            assertEquals(ConcurrentPolicy.READ_ONLY, definition.concurrentPolicy());
+            assertEquals(ConcurrentPolicy.CONCURRENT, definition.concurrentPolicy());
+            assertFalse(definition.hasSideEffects());
+            assertTrue(definition.readOnly());
             assertFalse(definition.executor().requiresWorkspace());
         }
     }

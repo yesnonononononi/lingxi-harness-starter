@@ -50,7 +50,7 @@ class ToolExecutionCancelTest {
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
 
         ToolDefinition<?> tool = ToolDefinition.builder().id("slow").name("slow").maxOutput(100)
-                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .executor(execution -> {
                     started.countDown();
                     try {
@@ -90,7 +90,7 @@ class ToolExecutionCancelTest {
         AtomicBoolean invoked = new AtomicBoolean(false);
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
         ToolDefinition<?> tool = ToolDefinition.builder().id("slow").name("slow").maxOutput(100)
-                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(60_000L).concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .executor(execution -> {
                     invoked.set(true);
                     return ToolExecuteResult.success("ok");
@@ -112,7 +112,7 @@ class ToolExecutionCancelTest {
     void commandWithoutSignalStillRunsTimedTools() {
         Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
         ToolDefinition<?> tool = ToolDefinition.builder().id("quick").name("quick").maxOutput(100)
-                .timeout(5_000L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(5_000L).concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .executor(execution -> ToolExecuteResult.success("done"))
                 .build();
 
@@ -129,6 +129,126 @@ class ToolExecutionCancelTest {
 
             assertTrue(results.getFirst().isSuccess(), "无 signal 的命令不应被空指针或类型转换打断");
             assertEquals(ToolCallStatus.COMPLETED, events.peek().resultStatus());
+        }
+    }
+
+    @Test
+    void cancellationBeforeSubsequentConcurrentSegmentOrWindowPreventsStartingRemainingCallsAndStillAnswersAll() {
+        Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
+        ExecutionControlSignal signal = new ExecutionControlSignal("exec-cancel-seg");
+        AtomicBoolean laterCalled = new AtomicBoolean(false);
+
+        ToolDefinition<?> stopper = ToolDefinition.builder().id("stopper").name("stopper").maxOutput(100)
+                .timeout(5_000L).concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .executor(execution -> {
+                    signal.requireCancel();
+                    return ToolExecuteResult.success("stopped-after-first");
+                })
+                .build();
+        ToolDefinition<?> reader = ToolDefinition.builder().id("reader").name("reader").maxOutput(100)
+                .timeout(5_000L).concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
+                .executor(execution -> {
+                    laterCalled.set(true);
+                    return ToolExecuteResult.success("should-not-run");
+                })
+                .build();
+
+        RuntimeListener listener = new RuntimeListener() {
+            @Override public int order() { return 0; }
+            @Override public void onToolCallOutput(ToolCallEndEvent event) { events.add(event); }
+        };
+        ToolExecutionContext context = ToolExecutionContext.builder()
+                .toolRegistry(new ToolRegistry(List.of(stopper, reader)))
+                .runtimeEventPublisher(new RuntimeEventPublisher(List.of(listener)))
+                .concurrentToolLimit(2)
+                .build();
+
+        try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
+                context,
+                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
+                List.of())) {
+            List<ToolExecuteResult> results = manager.execute(ToolExecuteCommand.builder()
+                    .requests(List.of(
+                            new ToolCallRequest("call-0", "stopper", 0, "{}"),
+                            new ToolCallRequest("call-1", "reader", 1, "{}"),
+                            new ToolCallRequest("call-2", "reader", 2, "{}")))
+                    .executionId("exec-cancel-seg")
+                    .workspace(workspace())
+                    .toolSpec(ToolSpec.builder().toolList(List.of("stopper", "reader")).build())
+                    .responseId("1234567890123456789")
+                    .signal(signal)
+                    .build());
+
+            assertFalse(laterCalled.get(), "取消后后续并发段的工具不得启动");
+            assertEquals(List.of("call-0", "call-1", "call-2"),
+                    results.stream().map(ToolExecuteResult::getId).toList());
+            assertEquals(ToolCallStatus.COMPLETED, results.get(0).getStatus());
+            assertEquals(ToolCallStatus.CANCELLED, results.get(1).getStatus());
+            assertEquals(ToolCallStatus.CANCELLED, results.get(2).getStatus());
+            assertEquals(List.of(ToolCallStatus.COMPLETED, ToolCallStatus.CANCELLED, ToolCallStatus.CANCELLED),
+                    events.stream().map(ToolCallEndEvent::getResultStatus).toList());
+        }
+    }
+
+    @Test
+    void cancellationDuringFirstWindowPreventsStartingSecondWindowAndPublishesCancelledEventsInOrder() throws Exception {
+        Queue<ToolCallEndEvent> events = new ConcurrentLinkedQueue<>();
+        ExecutionControlSignal signal = new ExecutionControlSignal("exec-cancel-win");
+        CountDownLatch window1Started = new CountDownLatch(2);
+        AtomicBoolean window2Started = new AtomicBoolean(false);
+
+        ToolDefinition<?> reader = ToolDefinition.builder().id("reader").name("reader").maxOutput(100)
+                .timeout(5_000L).concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
+                .executor(execution -> {
+                    if (execution.getRequestIndex() < 2) {
+                        window1Started.countDown();
+                        try {
+                            assertTrue(window1Started.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException(interrupted);
+                        }
+                        signal.requireCancel();
+                        return ToolExecuteResult.success("w1");
+                    }
+                    window2Started.set(true);
+                    return ToolExecuteResult.success("w2");
+                })
+                .build();
+
+        RuntimeListener listener = new RuntimeListener() {
+            @Override public int order() { return 0; }
+            @Override public void onToolCallOutput(ToolCallEndEvent event) { events.add(event); }
+        };
+        ToolExecutionContext context = ToolExecutionContext.builder()
+                .toolRegistry(new ToolRegistry(List.of(reader)))
+                .runtimeEventPublisher(new RuntimeEventPublisher(List.of(listener)))
+                .concurrentToolLimit(2)
+                .build();
+
+        try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
+                context,
+                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
+                List.of())) {
+            List<ToolExecuteResult> results = manager.execute(ToolExecuteCommand.builder()
+                    .requests(List.of(
+                            new ToolCallRequest("call-0", "reader", 0, "{}"),
+                            new ToolCallRequest("call-1", "reader", 1, "{}"),
+                            new ToolCallRequest("call-2", "reader", 2, "{}"),
+                            new ToolCallRequest("call-3", "reader", 3, "{}")))
+                    .executionId("exec-cancel-win")
+                    .workspace(workspace())
+                    .toolSpec(ToolSpec.builder().toolList(List.of("reader")).build())
+                    .responseId("1234567890123456789")
+                    .signal(signal)
+                    .build());
+
+            assertFalse(window2Started.get(), "第一窗取消后第二窗不得启动");
+            assertEquals(List.of("call-0", "call-1", "call-2", "call-3"),
+                    results.stream().map(ToolExecuteResult::getId).toList());
+            assertEquals(ToolCallStatus.CANCELLED, results.get(2).getStatus());
+            assertEquals(ToolCallStatus.CANCELLED, results.get(3).getStatus());
+            assertEquals(4, events.size());
         }
     }
 

@@ -216,7 +216,8 @@ class ListMcpToolsExecutorTest {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(1000).timeout(10L)
                 .description("remote " + name)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
     }

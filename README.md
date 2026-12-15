@@ -140,7 +140,8 @@ ToolDefinition<ToolExecutor> projectInfoTool() {
             .executor(call -> ToolExecuteResult.success(call.getWorkspace().workDir()))
             .timeout(10L)
             .maxOutput(1000)
-            .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+            .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+            .hasSideEffects(false)
             .build();
 }
 ```
@@ -166,20 +167,31 @@ AgentRequest request = AgentRequest.builder()
 
 ## Tool Concurrency Policy and Execution Behavior
 
-`ToolDefinition.concurrentPolicy` declares a tool's concurrency capability:
+Tool scheduling and read-only admission are declared orthogonally:
 
-| Policy | Current scheduling behavior | Applicable cases |
+1. **`ToolDefinition.concurrentPolicy`** controls batch concurrency only:
+
+| Policy | Scheduling behavior | Applicable cases |
 | --- | --- | --- |
-| `READ_ONLY` | May join a concurrent batch | Side-effect-free reads and queries |
-| `ISOLATED_MUTATION` | May join a concurrent batch | Writes where the tool isolates itself, e.g. each task writes to its own directory |
-| `SERIAL_MUTATION` | Forces the whole batch to run serially | File modifications or shared-resource writes that affect each other |
-| `null` | Also forces the whole batch to run serially | Tools that do not declare concurrency capability |
+| `CONCURRENT` | May run concurrently with adjacent `CONCURRENT` calls (when `timeout > 0`) | Reads, queries, or self-isolated tools |
+| `SERIAL` / `null` | Never runs concurrently; acts as a serial barrier within the batch | File writes, shared-state mutations, interactive prompts, or tools without a concurrency declaration |
 
-The policy is a scheduling declaration. The framework does not verify that a tool is really read-only, nor does it create an isolated environment automatically for `ISOLATED_MUTATION`.
+2. **`ToolDefinition.hasSideEffects`** controls workspace read-only admission (`WorkspaceAccessMode.READ_ONLY`) and `search_tool`'s `readOnly` flag:
+
+| `hasSideEffects` | `WorkspaceAccessMode.READ_ONLY` | Meaning |
+| --- | --- | --- |
+| `false` | Allowed (both `CONCURRENT` and `SERIAL`) | Side-effect-free reads, queries, or interactive tools that do not mutate state |
+| `true` / `null` (fail-safe default) | Blocked before execution (except framework kernel tools) | Tools that write files, run commands, or mutate external/remote state |
+
+The framework does not verify whether a tool actually has no side effects or isolates its writes.
 
 ### How a Batch Is Executed
 
-All tool calls in a single model response form one batch. The whole batch enters the concurrent branch only when there is more than one call and every tool exists, allows concurrency, and has `timeout > 0`. If any tool fails those conditions, the entire batch runs serially in the order provided by the model; read and write tools are not regrouped.
+All tool calls in a single model response form one batch. `DefaultToolExecutionManager` unwraps any `call_mcp_tool` gateway calls first, then splits the batch into **contiguous segments** without ever reordering calls:
+
+- Adjacent calls that exist, declare `ConcurrentPolicy.CONCURRENT`, and have `timeout > 0` are grouped into a concurrent segment (single-call runs execute inline).
+- Any call that does not satisfy those conditions (`SERIAL`, `null`, `timeout <= 0`, or missing tool) becomes a single-call serial barrier.
+- Segments execute strictly in order: a serial barrier never overlaps with the preceding or following segment. For example, `[read_file, read_file, edit_file, read_file, read_file]` runs the first two reads concurrently, then `edit_file` serially, then the last two reads concurrently.
 
 The Spring default concurrency limit is 5:
 
@@ -189,16 +201,16 @@ lingxi:
     concurrent-tool-limit: 5
 ```
 
-The current concurrent branch runs the first `limit` calls simultaneously, waits for all of them to finish, and then runs the remaining calls serially. **It is not a continuously refilling thread-pool queue.** For example, with 7 concurrent-capable tools and a limit of 3:
+Each multi-call concurrent segment is executed in **sequential parallel windows** capped at `concurrent-tool-limit` (clamped to `[1, segment size]`; if `null`, the segment size is used). Within each window, calls start simultaneously and all join before the next window starts; **overflow waits for the next parallel window rather than using a continuously refilling pool**, and `concurrent-tool-limit` caps each segment's peak window independently rather than sharing a single quota across the whole batch. For example, with a 7-call concurrent segment and a limit of 3:
 
 ```text
-Concurrent start: call-1, call-2, call-3
-Wait for all 3 calls to finish
-Serial execution: call-4 -> call-5 -> call-6 -> call-7
-Aggregate results, continue the loop
+Window 1 (concurrent): call-1, call-2, call-3 -> join
+Window 2 (concurrent): call-4, call-5, call-6 -> join
+Window 3 (inline):     call-7
+Aggregate results in request order, continue the loop
 ```
 
-The limit is clamped at execution time to `[1, batch size]`; when the manager is constructed directly and the limit is `null`, the batch size is used. Tools run on a separate virtual-thread executor and do not occupy the JVM common pool. Serial calls with a finite timeout are also submitted to virtual threads, but the caller waits for them one by one.
+Tools run on a separate virtual-thread executor and do not occupy the JVM common pool. Serial calls with a finite timeout are also submitted to virtual threads one by one, while `timeout <= 0` calls run inline on the caller thread. Before launching each window, `ExecutionControlSignal.isCancelRequired()` is checked so a stopped run answers remaining calls immediately with `CANCELLED` without starting new tasks.
 
 ### Ordering, Errors, and Concurrency Boundaries
 
@@ -206,7 +218,7 @@ The limit is clamped at execution time to `[1, batch size]`; when the manager is
 - Regular tool exceptions, timeouts, or rejections are converted into an error result for that tool and by default do not skip other calls in the batch. The framework does not retry tools automatically.
 - A run that keeps paying the same wall is stopped instead of burning its budget on it: `ToolFailureGuard` judges each round's results against two budgets. `FAILED` / `TIMED_OUT` count per tool name, and only that same tool succeeding resets the streak. `REJECTED` counts per run, because a refusal — allowlist, permission, arguments that break the tool's own schema — is a verdict on the run rather than on one tool, which is what catches a model that retries with a different target each time. `CANCELLED` neither counts nor resets, and a warning is appended to the offending call's own output rather than sent as a separate message. Both bands share one default water level (warn at 15, stop at 18) while counting differently, and each band is configurable through `lingxi.agent.runtime.tool-failure.error.*` and `lingxi.agent.runtime.tool-failure.rejected.*`: `warn-threshold` and `terminate-threshold`, both required before a band replaces the default, termination strictly above the warning. `AgentConfig.ToolFailurePolicy.DEFAULT_TUNING` is the single place the default lives.
 - On timeout it executes `future.cancel(true)` and returns `TIMED_OUT`. Executors should respond to interruption, close network resources, and clean up processes they started; interruption does not mean external side effects have stopped or been rolled back.
-- `SERIAL_MUTATION` and the concurrency limit only constrain **the batch of this one manager call**. Different executions, even when sharing a workspace, do not thereby obtain a global write lock. Cross-execution mutual exclusion, idempotency, and rate limiting should be implemented by the application or a custom manager.
+- `SERIAL` and `concurrent-tool-limit` only constrain **the batch of this one manager call**. Different executions, even when sharing a workspace, do not thereby obtain a global write lock. Cross-execution mutual exclusion, idempotency, and rate limiting should be implemented by the application or a custom manager.
 - Executors, tool policies, tool interceptors, and event listeners are usually shared beans and must handle concurrent calls; do not rely on request-thread `ThreadLocal` values propagating automatically to virtual threads.
 - `ToolExecutionPolicy` runs before the executor and its timeout starts, invoked in ascending `order()`; returning `null` allows the call through, and the first non-null result short-circuits. Policies may also run concurrently inside a concurrent batch and should not block waiting for human input. The framework's own policies are `ToolArgumentContractPolicy` (declared argument contracts) and `WorkspaceAccessToolPolicy` (read-only workspace tier).
 - When a policy short-circuits, the executor's `ToolInterceptor` chain is not entered and no `ToolCallStartEvent` is emitted, but a `ToolCallEndEvent` is. During executor execution the interceptor chain is sorted once by ascending `order()`, so a smaller order is closer to the outside of the call: `pre` runs in that order and `after` runs in reverse. `ToolInterceptor.OUTERMOST` is the order to declare when `after` must observe the result every other interceptor has finished with; execution exceptions go to `onError`.

@@ -29,4 +29,6 @@ public @interface Tool {
     /** Execution budget in milliseconds; {@code 60_000L} is one minute. */
     long timeout() default 60_000L;
     ConcurrentPolicy concurrentPolicy() default ConcurrentPolicy.SERIAL;
+    /** Whether executing this tool mutates workspace or external state; controls READ_ONLY workspace admission. */
+    boolean hasSideEffects() default true;
 }

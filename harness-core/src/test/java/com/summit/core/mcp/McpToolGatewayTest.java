@@ -182,7 +182,8 @@ class McpToolGatewayTest {
         AtomicBoolean called = new AtomicBoolean();
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(100).timeout(5_000L)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .parametersJsonSchema("{\"type\":\"object\"}")
                 .executor(execution -> {
                     called.set(true);
@@ -194,7 +195,7 @@ class McpToolGatewayTest {
     private static ToolDefinition<?> remote(String name) {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(100).timeout(5_000L)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .parametersJsonSchema("{\"type\":\"object\"}")
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();

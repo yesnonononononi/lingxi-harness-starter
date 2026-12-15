@@ -32,12 +32,30 @@ class WorkspaceAccessToolPolicyTest {
         AtomicBoolean writeInvoked = new AtomicBoolean(false);
         ToolDefinition<?> readTool = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(1000).timeout(5L)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(exec -> ToolExecuteResult.success("read-ok"))
+                .build();
+        ToolDefinition<?> serialReadOnlyTool = ToolDefinition.builder()
+                .id("require_choice").name("require_choice").maxOutput(1000).timeout(5L)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(false)
+                .executor(exec -> ToolExecuteResult.success("choice-ok"))
+                .build();
+        AtomicBoolean isolatedWriteInvoked = new AtomicBoolean(false);
+        ToolDefinition<?> concurrentWriteTool = ToolDefinition.builder()
+                .id("isolated_write").name("isolated_write").maxOutput(1000).timeout(5L)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(true)
+                .executor(exec -> {
+                    isolatedWriteInvoked.set(true);
+                    return ToolExecuteResult.success("isolated-ok");
+                })
                 .build();
         ToolDefinition<?> writeTool = ToolDefinition.builder()
                 .id("edit_file").name("edit_file").maxOutput(1000).timeout(5L)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
                 .executor(exec -> {
                     writeInvoked.set(true);
                     return ToolExecuteResult.success("write-ok");
@@ -57,13 +75,14 @@ class WorkspaceAccessToolPolicyTest {
             }
         };
 
-        ToolRegistry registry = new ToolRegistry(List.of(readTool, writeTool, kernelTool));
+        ToolRegistry registry = new ToolRegistry(
+                List.of(readTool, serialReadOnlyTool, concurrentWriteTool, writeTool, kernelTool));
         DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
                 ToolExecutionContext.builder().toolRegistry(registry).runtimeEventPublisher(publisher).build(),
                 invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
                 List.of(new WorkspaceAccessToolPolicy()));
 
-        List<String> whitelist = List.of("read_file", "edit_file");
+        List<String> whitelist = List.of("read_file", "require_choice", "isolated_write", "edit_file");
         LocalWorkspace workspace = new LocalWorkspace("ws-1", ".");
         List<ToolExecuteResult> roResults = manager.execute(ToolExecuteCommand.builder()
                 .executionId("exec-1")
@@ -73,7 +92,9 @@ class WorkspaceAccessToolPolicyTest {
                 .requests(List.of(
                         new ToolCallRequest("c1", "read_file", 0, "{}"),
                         new ToolCallRequest("c2", "edit_file", 1, "{}"),
-                        new ToolCallRequest("c3", KernelTools.SEARCH, 2, "{}")))
+                        new ToolCallRequest("c3", KernelTools.SEARCH, 2, "{}"),
+                        new ToolCallRequest("c4", "require_choice", 3, "{}"),
+                        new ToolCallRequest("c5", "isolated_write", 4, "{}")))
                 .build());
 
         assertTrue(roResults.get(0).isSuccess(), roResults.get(0).getToolOutput());
@@ -81,6 +102,10 @@ class WorkspaceAccessToolPolicyTest {
         assertFalse(writeInvoked.get(), "forbidden tool executor must never be invoked");
         assertEquals(ToolCallStatus.REJECTED, endEvents.get(1).getResultStatus());
         assertTrue(roResults.get(2).isSuccess(), roResults.get(2).getToolOutput());
+        assertTrue(roResults.get(3).isSuccess(), "SERIAL + hasSideEffects=false must execute in READ_ONLY");
+        assertFalse(roResults.get(4).isSuccess(), "CONCURRENT + hasSideEffects=true must be blocked in READ_ONLY");
+        assertFalse(isolatedWriteInvoked.get(), "concurrent mutating tool executor must never be invoked");
+        assertEquals(ToolCallStatus.REJECTED, endEvents.get(4).getResultStatus());
 
         List<ToolExecuteResult> rwResults = manager.execute(ToolExecuteCommand.builder()
                 .executionId("exec-2")
@@ -117,7 +142,8 @@ class WorkspaceAccessToolPolicyTest {
         AtomicBoolean writeInvoked = new AtomicBoolean(false);
         ToolDefinition<?> writeTool = ToolDefinition.builder()
                 .id("edit_file").name("edit_file").maxOutput(1000).timeout(5L)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
                 .executor(exec -> {
                     writeInvoked.set(true);
                     return ToolExecuteResult.success("write-ok");

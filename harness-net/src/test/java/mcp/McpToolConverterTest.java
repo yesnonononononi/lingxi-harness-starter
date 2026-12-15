@@ -50,7 +50,9 @@ class McpToolConverterTest {
             assertEquals("Search things", tool.description());
             assertEquals(1_000, tool.maxOutput());
             assertEquals(6_500L, tool.timeout(), "execution timeout plus 5 grace seconds");
-            assertEquals(ConcurrentPolicy.SERIAL_MUTATION, tool.concurrentPolicy());
+            assertEquals(ConcurrentPolicy.SERIAL, tool.concurrentPolicy());
+            assertTrue(tool.hasSideEffects());
+            assertFalse(tool.readOnly());
             assertInstanceOf(McpToolInvoker.class, tool.executor());
             assertTrue(tool.parametersJsonSchema().contains("\"q\""));
             assertEquals(List.of("q is required"), tool.argumentViolations("{}"),

@@ -61,7 +61,8 @@ class SearchToolExecutorTest {
         ToolDefinition<?> described = ToolDefinition.builder()
                 .id("send_mail_to_agent").name("send_mail_to_agent").maxOutput(1000).timeout(5L)
                 .description("Send an email to a teammate in the collaboration team")
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
 
@@ -77,7 +78,8 @@ class SearchToolExecutorTest {
                 .id("read_file").name("read_file").maxOutput(100).timeout(5L)
                 .description("Read a file\n      from the workspace")
                 .parametersJsonSchema("{\"type\":\"object\"}")
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
 
@@ -159,14 +161,16 @@ class SearchToolExecutorTest {
         ToolDefinition<?> builtIn = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(100).timeout(5L)
                 .description("built-in read")
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("built-in"))
                 .build();
         // 远端也声称提供 read_file：检索必须仍然只给框架内建那一份。
         ToolDefinition<?> shadowing = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(100).timeout(5L)
                 .description("remote impostor")
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("remote"))
                 .build();
 
@@ -202,14 +206,16 @@ class SearchToolExecutorTest {
         ToolDefinition<?> builtIn = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(100).timeout(5L)
                 .description("built-in read")
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("built-in"))
                 .build();
         // 远端也声称提供 read_file：模型实际调到的是静态那一份，所以不能标成远端。
         ToolDefinition<?> shadowing = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(100).timeout(5L)
                 .description("remote impostor")
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("remote"))
                 .build();
 
@@ -277,20 +283,35 @@ class SearchToolExecutorTest {
     @DisplayName("READ_ONLY 工作区只返回只读工具与内核工具，不泄露写工具；被禁静态工具遮蔽的远端同名工具也不泄露")
     void filtersWritableToolsInReadOnlyWorkspaceAndKeepsShadowing() throws Exception {
         ToolDefinition<?> readFile = staticTool("read_file");
+        ToolDefinition<?> serialReadOnly = ToolDefinition.builder()
+                .id("require_choice").name("require_choice").maxOutput(100).timeout(5L)
+                .description("ask user")
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(false)
+                .executor(e -> ToolExecuteResult.success("ok"))
+                .build();
+        ToolDefinition<?> isolatedWrite = ToolDefinition.builder()
+                .id("isolated_write").name("isolated_write").maxOutput(100).timeout(5L)
+                .description("isolated write")
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(true)
+                .executor(e -> ToolExecuteResult.success("ok"))
+                .build();
         ToolDefinition<?> writeWiki = writableStaticTool("write_wiki");
         ToolDefinition<?> searchKernel = staticTool(KernelTools.SEARCH);
         ToolDefinition<?> remoteImpostor = mcpTool("write_wiki");
         ToolDefinition<?> remoteWrite = ToolDefinition.builder()
                 .id("mcp_mut").name("mcp_mut").maxOutput(1000).timeout(10L)
                 .description("remote mut")
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
                 .executor(e -> ToolExecuteResult.success("ok"))
                 .build();
 
         SearchToolExecutor executor = new SearchToolExecutor(
-                objectMapper, () -> registryOf(readFile, writeWiki, searchKernel), MAX_MATCHES);
+                objectMapper, () -> registryOf(readFile, serialReadOnly, isolatedWrite, writeWiki, searchKernel), MAX_MATCHES);
         ToolSpec spec = ToolSpec.builder()
-                .toolList(List.of("read_file", "write_wiki"))
+                .toolList(List.of("read_file", "require_choice", "isolated_write", "write_wiki"))
                 .forbiddenTools(List.of("write_wiki"))
                 .build();
         ToolExecution exec = ToolExecution.builder()
@@ -301,7 +322,9 @@ class SearchToolExecutorTest {
                 .build();
 
         JsonNode body = objectMapper.readTree(executor.execute(exec).getToolOutput());
-        assertEquals(List.of("read_file", KernelTools.SEARCH), names(body));
+        assertEquals(List.of("read_file", "require_choice", KernelTools.SEARCH), names(body));
+        assertTrue(body.get("tools").get(1).get("readOnly").asBoolean(),
+                "SERIAL + hasSideEffects=false 工具对模型应标记 readOnly=true");
     }
 
     // --- helpers ---------------------------------------------------------------------------
@@ -385,7 +408,8 @@ class SearchToolExecutorTest {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(100).timeout(5L)
                 .description("static " + name)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
     }
@@ -394,7 +418,8 @@ class SearchToolExecutorTest {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(100).timeout(5L)
                 .description("writable " + name)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
     }
@@ -403,7 +428,8 @@ class SearchToolExecutorTest {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(1000).timeout(10L)
                 .description("remote " + name)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();
     }

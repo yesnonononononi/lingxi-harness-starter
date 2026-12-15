@@ -33,7 +33,8 @@ public class ReadSkillToolAutoConfiguration {
                 .id(ReadSkillTool.NAME)
                 .name(ReadSkillTool.NAME)
                 .executor(executor)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .description("""
                         Read a Skill entry or one of its referenced text resources. Use the entry path
                         published in the Skill prompt. Resolve references against the resourceDirectory

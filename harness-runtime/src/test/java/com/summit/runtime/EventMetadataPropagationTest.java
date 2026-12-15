@@ -111,7 +111,7 @@ class EventMetadataPropagationTest {
     void concurrentToolExecutionsAndFailureEventsKeepTheirOwnMetadata() {
         List<Map<String, Object>> received = new CopyOnWriteArrayList<>();
         ToolDefinition<?> tool = ToolDefinition.builder().id("test").name("test")
-                .timeout(0L).maxOutput(1000).concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .timeout(0L).maxOutput(1000).concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
                 .executor(execution -> {
                     received.add(execution.getEventMetaData());
                     if ("fail".equals(execution.getArgs())) {

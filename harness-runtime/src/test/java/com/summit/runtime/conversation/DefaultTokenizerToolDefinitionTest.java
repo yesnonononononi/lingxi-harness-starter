@@ -25,7 +25,7 @@ class DefaultTokenizerToolDefinitionTest {
 
     @Test
     void fallbackPreservesHistoryWhenAddingDefinitions() {
-        ToolDefinition<ToolExecutor> definition = definition(ConcurrentPolicy.READ_ONLY);
+        ToolDefinition<ToolExecutor> definition = definition(ConcurrentPolicy.CONCURRENT);
         DefaultTokenizer tokenizer = new DefaultTokenizer();
         int definitions = tokenizer.count(null, List.of(definition));
 

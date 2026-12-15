@@ -50,7 +50,8 @@ public class SearchToolAutoConfiguration {
                         properties.getMaxMatches()))
                 .id(name)
                 .name(name)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .description("""
                         Look up the tools callable in this run and return their names, descriptions and
                         parameter schemas. Remote (MCP) tools are listed in the system prompt by name and

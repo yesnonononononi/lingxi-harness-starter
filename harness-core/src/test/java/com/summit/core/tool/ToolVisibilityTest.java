@@ -97,7 +97,8 @@ class ToolVisibilityTest {
                 .id(name).name(name).description("tool")
                 .parametersJsonSchema("{\"type\":\"object\",\"properties\":{}}")
                 .executor(execution -> ToolExecuteResult.success("ok"))
-                .maxOutput(100).timeout(5_000L).concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .maxOutput(100).timeout(5_000L).concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .build();
     }
 }

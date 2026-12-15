@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 内核工具的配置真的落到行为上。
@@ -75,7 +77,9 @@ class SearchToolAutoConfigurationTest {
 
         assertEquals(30, properties.getMaxMatches());
         assertEquals(10_000L, definition.timeout());
-        assertEquals(ConcurrentPolicy.READ_ONLY, definition.concurrentPolicy());
+        assertEquals(ConcurrentPolicy.CONCURRENT, definition.concurrentPolicy());
+        assertFalse(definition.hasSideEffects());
+        assertTrue(definition.readOnly());
         assertEquals(SearchToolExecutor.NAME, definition.name());
     }
 
@@ -88,7 +92,8 @@ class SearchToolAutoConfigurationTest {
             tools.add(ToolDefinition.builder()
                     .id(name).name(name).maxOutput(100).timeout(5L)
                     .description("static " + name)
-                    .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                    .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                    .hasSideEffects(false)
                     .executor(execution -> ToolExecuteResult.success("ok"))
                     .build());
         }

@@ -29,6 +29,7 @@ public final class AnnotationToolDefinitionFactory {
                 .id(tool.id()).name(tool.name()).description(tool.description())
                 .executor(executor).timeout(tool.timeout()).maxOutput(tool.maxOutput())
                 .concurrentPolicy(tool.concurrentPolicy())
+                .hasSideEffects(tool.hasSideEffects())
                 .outputTruncation(truncation)
                 .parametersJsonSchema(schema.toString())
                 .build();

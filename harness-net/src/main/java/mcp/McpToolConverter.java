@@ -59,6 +59,7 @@ public final class McpToolConverter {
                 .maxOutput(options.maxOutput())
                 .timeout(options.runtimeTimeoutMillis())
                 .concurrentPolicy(options.concurrentPolicy())
+                .hasSideEffects(true)
                 .build();
     }
 

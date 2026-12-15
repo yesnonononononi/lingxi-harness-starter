@@ -201,7 +201,7 @@ class AnnotatedExecutorRegistrationTest {
                     .name(environment.getProperty("test.tool.name", "component_tool"))
                     .description("Configured definition").executor(executor)
                     .parametersJsonSchema("{\"type\":\"object\",\"properties\":{}}")
-                    .maxOutput(321).timeout(9L).concurrentPolicy(ConcurrentPolicy.READ_ONLY).build();
+                    .maxOutput(321).timeout(9L).concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false).build();
         }
     }
 

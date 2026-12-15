@@ -282,7 +282,7 @@ class ResponseIdentityPropagationTest {
             RuntimeEventPublisher publisher = new RuntimeEventPublisher(List.of(events));
             AgentEventPublisher agentPublisher = new AgentEventPublisher(List.of(events));
             ToolDefinition<?> definition = ToolDefinition.builder().id("test").name("test").timeout(0L)
-                    .maxOutput(1000).concurrentPolicy(ConcurrentPolicy.READ_ONLY).executor(call -> {
+                    .maxOutput(1000).concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false).executor(call -> {
                         if ("fail".equals(call.getArgs())) throw new IllegalStateException("tool failed");
                         return result;
                     }).build();

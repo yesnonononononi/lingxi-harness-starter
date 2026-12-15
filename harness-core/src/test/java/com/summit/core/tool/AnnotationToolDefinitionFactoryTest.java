@@ -33,7 +33,15 @@ class AnnotationToolDefinitionFactoryTest {
         assertEquals("schema-id", definition.id());
         assertEquals(17L, definition.timeout());
         assertEquals(123, definition.maxOutput());
-        assertEquals(ConcurrentPolicy.SERIAL_MUTATION, definition.concurrentPolicy());
+        assertEquals(ConcurrentPolicy.SERIAL, definition.concurrentPolicy());
+        assertTrue(definition.hasSideEffects());
+        assertFalse(definition.readOnly());
+
+        ToolDefinition<TestExecutor> concurrentReadOnly = factory.create(
+                ConcurrentReadOnly.class.getAnnotation(Tool.class), new TestExecutor());
+        assertEquals(ConcurrentPolicy.CONCURRENT, concurrentReadOnly.concurrentPolicy());
+        assertFalse(concurrentReadOnly.hasSideEffects());
+        assertTrue(concurrentReadOnly.readOnly());
         assertEquals(mapper.readTree("[\"read\",\"write\"]"), schema.at("/properties/action/enum"));
         assertEquals("string", schema.at("/properties/paths/items/type").asText());
         assertEquals(1, schema.at("/properties/paths/minItems").asInt());
@@ -153,7 +161,7 @@ class AnnotationToolDefinitionFactoryTest {
 
     @Tool(id = "schema-id", name = "schema_tool", description = "Complete schema",
             executor = TestExecutor.class, timeout = 17L, maxOutput = 123,
-            concurrentPolicy = ConcurrentPolicy.SERIAL_MUTATION,
+            concurrentPolicy = ConcurrentPolicy.SERIAL,
             parametersJsonSchema = """
                     {"type":"object","properties":{
                       "action":{"type":"string","enum":["read","write"]},
@@ -197,6 +205,11 @@ class AnnotationToolDefinitionFactoryTest {
             executor = TestExecutor.class, parametersJsonSchema = "{}",
             parameters = @ObjectValue(additionalProperties = OptionalBoolean.FALSE))
     static class MixedExtras {
+    }
+
+    @Tool(id = "concurrent-ro-id", name = "concurrent_ro", description = "Concurrent read-only",
+            executor = TestExecutor.class, concurrentPolicy = ConcurrentPolicy.CONCURRENT, hasSideEffects = false)
+    static class ConcurrentReadOnly {
     }
 
     public static class TestExecutor implements ToolExecutor {

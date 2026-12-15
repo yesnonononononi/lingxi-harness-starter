@@ -171,7 +171,8 @@ class McpToolAdmissionTest {
     private ToolDefinition<?> mcpDefinition(String name, String output, AtomicInteger calls) {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(1000).timeout(0L)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> {
                     calls.incrementAndGet();
                     return ToolExecuteResult.success(output);
@@ -183,7 +184,8 @@ class McpToolAdmissionTest {
     private DefaultToolExecutionManager manager() {
         ToolDefinition<?> statics = ToolDefinition.builder()
                 .id(STATIC_TOOL).name(STATIC_TOOL).maxOutput(100).timeout(0L)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("content"))
                 .build();
         return new DefaultToolExecutionManager(

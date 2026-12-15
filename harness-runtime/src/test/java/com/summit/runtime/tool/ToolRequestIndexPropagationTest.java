@@ -28,16 +28,21 @@ class ToolRequestIndexPropagationTest {
     @Test
     void completionOrderDoesNotChangeIndicesOrReturnedRequestOrder() throws Exception {
         CountDownLatch secondCompleted = new CountDownLatch(1);
+        CountDownLatch fourthCompleted = new CountDownLatch(1);
         RecordingListener listener = new RecordingListener() {
             @Override
             public void onToolCallOutput(ToolCallEndEvent event) {
                 super.onToolCallOutput(event);
                 if (event.getRequestId().equals("call-1")) secondCompleted.countDown();
+                if (event.getRequestId().equals("call-3")) fourthCompleted.countDown();
             }
         };
-        ToolDefinition<?> tool = tool(10L, execution -> {
+        ToolDefinition<?> tool = tool(5_000L, execution -> {
             if (execution.getId().equals("call-0") && !await(secondCompleted, 5)) {
                 throw new IllegalStateException("second call did not complete independently");
+            }
+            if (execution.getId().equals("call-2") && !await(fourthCompleted, 5)) {
+                throw new IllegalStateException("fourth call did not complete independently");
             }
             return ToolExecuteResult.success(execution.getId());
         });
@@ -51,7 +56,7 @@ class ToolRequestIndexPropagationTest {
                     .map(ToolExecuteResult::getId).toList());
             assertEquals(List.of(0, 1, 2, 3), results.stream()
                     .map(ToolExecuteResult::getRequestIndex).toList());
-            assertEquals(List.of("call-1", "call-0", "call-2", "call-3"), listener.ends.stream()
+            assertEquals(List.of("call-1", "call-0", "call-3", "call-2"), listener.ends.stream()
                     .map(ToolCallEndEvent::getRequestId).toList());
             assertEquals(4, listener.starts.size());
             for (ToolCallStartEvent start : listener.starts) {
@@ -152,7 +157,7 @@ class ToolRequestIndexPropagationTest {
             public boolean requiresWorkspace() { return false; }
         };
         return ToolDefinition.builder().id("test").name("test").maxOutput(1000).timeout(timeout)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY).executor(hostExecutor).build();
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false).executor(hostExecutor).build();
     }
 
     private static boolean await(CountDownLatch latch, long seconds) {

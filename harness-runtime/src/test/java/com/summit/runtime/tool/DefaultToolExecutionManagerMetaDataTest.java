@@ -135,7 +135,7 @@ class DefaultToolExecutionManagerMetaDataTest {
             }
         };
         ToolDefinition<?> tool = ToolDefinition.builder().id("meta").name("meta").maxOutput(100)
-                .timeout(0L).concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .timeout(0L).concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .executor(execution -> toolResult).build();
         var context = ToolExecutionContext.builder().toolRegistry(new ToolRegistry(List.of(tool)))
                 .runtimeEventPublisher(new RuntimeEventPublisher(List.of(listener))).build();
@@ -158,7 +158,7 @@ class DefaultToolExecutionManagerMetaDataTest {
 
     private ToolDefinition<?> readOnlyTool(String id, String name, Map<String, Object> metaData) {
         return ToolDefinition.builder().id(id).name(name).maxOutput(100)
-                .timeout(1L).concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .timeout(1L).concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("ok", ToolResultType.NORMAL, metaData)).build();
     }
 

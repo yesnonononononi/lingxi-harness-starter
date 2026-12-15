@@ -108,8 +108,9 @@ class CallMcpToolExecutorTest {
 
         assertEquals(CallMcpToolExecutor.NAME, definition.name());
         assertEquals(McpToolGateway.NAME, definition.name());
-        assertEquals(ConcurrentPolicy.SERIAL_MUTATION, definition.concurrentPolicy(),
+        assertEquals(ConcurrentPolicy.SERIAL, definition.concurrentPolicy(),
                 "a remote tool's side effects are unknown, so a gateway call never runs concurrently");
+        assertTrue(definition.hasSideEffects());
 
         // The declaration sits at the head of the prompt: nothing about the run may leak into it.
         JsonNode schema = objectMapper.readTree(definition.parametersJsonSchema());
@@ -136,7 +137,8 @@ class CallMcpToolExecutorTest {
     private static ToolRegistry registry() {
         return new ToolRegistry(List.of(ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(100).timeout(5L)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build()));
     }
@@ -144,7 +146,7 @@ class CallMcpToolExecutorTest {
     private static ToolDefinition<?> remote(String name) {
         return ToolDefinition.builder()
                 .id(name).name(name).maxOutput(100).timeout(5L)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
                 .parametersJsonSchema("{\"type\":\"object\"}")
                 .executor(execution -> ToolExecuteResult.success("ok"))
                 .build();

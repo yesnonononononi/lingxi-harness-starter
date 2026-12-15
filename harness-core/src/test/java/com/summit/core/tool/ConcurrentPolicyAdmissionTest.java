@@ -2,47 +2,57 @@ package com.summit.core.tool;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Guards the fail-safe admission rule: only a policy that explicitly declares concurrency may
- * join a concurrent batch. A missing policy must never widen to "concurrent", otherwise every
- * tool that forgets to declare one silently becomes a shared-state writer running in parallel.
+ * Guards the fail-safe admission rules for the two orthogonal tool declarations:
+ * {@link ConcurrentPolicy} (batch concurrency) and {@code hasSideEffects} (read-only status).
  */
 class ConcurrentPolicyAdmissionTest {
 
     @Test
-    void missingPolicyIsTreatedAsSerial() {
-        ToolDefinition<ToolExecutor> definition = definition(null);
+    void missingDeclarationsDefaultToSerialAndWithSideEffects() {
+        ToolDefinition<ToolExecutor> definition = definition(null, null);
 
+        assertEquals(ConcurrentPolicy.SERIAL, definition.concurrentPolicy());
+        assertTrue(definition.hasSideEffects());
         assertFalse(definition.allowConcurrent());
         assertFalse(definition.readOnly());
     }
 
     @Test
-    void serialPoliciesAreNotConcurrent() {
-        assertFalse(definition(ConcurrentPolicy.SERIAL).allowConcurrent());
-        assertFalse(definition(ConcurrentPolicy.SERIAL_MUTATION).allowConcurrent());
+    void allFourCombinationsOfConcurrencyAndSideEffectsAreIndependent() {
+        ToolDefinition<ToolExecutor> serialMutating = definition(ConcurrentPolicy.SERIAL, true);
+        assertFalse(serialMutating.allowConcurrent());
+        assertTrue(serialMutating.hasSideEffects());
+        assertFalse(serialMutating.readOnly());
+
+        ToolDefinition<ToolExecutor> serialReadOnly = definition(ConcurrentPolicy.SERIAL, false);
+        assertFalse(serialReadOnly.allowConcurrent());
+        assertFalse(serialReadOnly.hasSideEffects());
+        assertTrue(serialReadOnly.readOnly());
+
+        ToolDefinition<ToolExecutor> concurrentMutating = definition(ConcurrentPolicy.CONCURRENT, true);
+        assertTrue(concurrentMutating.allowConcurrent());
+        assertTrue(concurrentMutating.hasSideEffects());
+        assertFalse(concurrentMutating.readOnly());
+
+        ToolDefinition<ToolExecutor> concurrentReadOnly = definition(ConcurrentPolicy.CONCURRENT, false);
+        assertTrue(concurrentReadOnly.allowConcurrent());
+        assertFalse(concurrentReadOnly.hasSideEffects());
+        assertTrue(concurrentReadOnly.readOnly());
     }
 
-    @Test
-    void onlyExplicitConcurrencyPoliciesAreAdmitted() {
-        ToolDefinition<ToolExecutor> readOnly = definition(ConcurrentPolicy.READ_ONLY);
-        assertTrue(readOnly.allowConcurrent());
-        assertTrue(readOnly.readOnly());
-
-        ToolDefinition<ToolExecutor> isolated = definition(ConcurrentPolicy.ISOLATED_MUTATION);
-        assertTrue(isolated.allowConcurrent());
-        assertFalse(isolated.readOnly());
-    }
-
-    private ToolDefinition<ToolExecutor> definition(ConcurrentPolicy policy) {
+    private ToolDefinition<ToolExecutor> definition(ConcurrentPolicy policy, Boolean hasSideEffects) {
         return ToolDefinition.<ToolExecutor>builder()
                 .id("id").name("tool").description("tool")
                 .parametersJsonSchema("{\"type\":\"object\",\"properties\":{}}")
                 .executor(execution -> ToolExecuteResult.success("ok"))
-                .maxOutput(100).timeout(5_000L).concurrentPolicy(policy)
+                .maxOutput(100).timeout(5_000L)
+                .concurrentPolicy(policy)
+                .hasSideEffects(hasSideEffects)
                 .build();
     }
 }

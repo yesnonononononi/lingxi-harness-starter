@@ -42,7 +42,8 @@ public class CallMcpToolAutoConfiguration {
                 .executor(new CallMcpToolExecutor(toolRegistry::getIfAvailable))
                 .id(name)
                 .name(name)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
                 .description("""
                         Call a remote tool of this run. Remote (MCP) tools are not declared as tools of their own:
                         `search_tool` returns the name and parameter schema of one, and this entry calls it.

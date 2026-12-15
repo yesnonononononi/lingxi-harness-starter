@@ -76,6 +76,15 @@ constructed these types must be updated as listed.
   (`ContentType.IMAGE`, `ContentType.AUDIO`); an unset channel means the chat channel, so existing
   builders compile and keep their meaning.
 
+- **`ConcurrentPolicy` narrowed to `CONCURRENT` and `SERIAL`, decoupled from `hasSideEffects`.**
+  `ConcurrentPolicy.READ_ONLY`, `SERIAL_MUTATION`, and `ISOLATED_MUTATION` were removed; the enum
+  now declares batch concurrency only (`SERIAL` fail-safe default, `CONCURRENT`). Side-effect
+  declaration moved to `ToolDefinition.hasSideEffects` (boxed `Boolean`, normalized to `true` when
+  omitted) and `@Tool(hasSideEffects = ...)` (default `true`), which now drives
+  `WorkspaceAccessMode.READ_ONLY` admission and `search_tool`'s `readOnly` flag via
+  `ToolDefinition.readOnly()`. Callers building `ToolDefinition` for side-effect-free tools must
+  now pass `.hasSideEffects(false)` explicitly instead of relying on `ConcurrentPolicy.READ_ONLY`.
+
 ### Compatibility with stored snapshots
 
 Field removal alone would have broken every execution persisted by a previous version: the JSON
@@ -159,6 +168,14 @@ knew only images stores them under a plain `images` key, which `AiMessageEntity`
 
 ### Changed
 
+- **`DefaultToolExecutionManager` schedules tool batches by contiguous concurrent segments with
+  windowed concurrency caps.** Instead of forcing an entire batch serial whenever one call is
+  non-concurrent, `ToolExecutionBatchPlanner` partitions unwrapped calls in order into contiguous
+  `CONCURRENT` (`timeout > 0`) segments separated by single-call `SERIAL` barriers without
+  reordering. Each multi-call concurrent segment runs in sequential parallel windows bounded by
+  `concurrent-tool-limit` (overflow waits for the next parallel window), and `ExecutionControlSignal`
+  cancellation is re-checked before each window so remaining calls answer `CANCELLED` immediately
+  without starting new tasks.
 - The `## Workspace Permission` section explains the access mode instead of only naming it. The
   section used to be a single line, `Access mode: <enum name>`; a model that never saw a definition
   read the identifier as advice and guessed the boundary — unsure whether a workspace-scoped tool

@@ -70,7 +70,8 @@ public class ContextCompactToolAutoConfiguration {
         String name = KernelTools.COMPACT_CONTEXT;
         return ToolDefinition.<DefaultModelCompacter>builder()
                 .executor(compacter)
-                .concurrentPolicy(ConcurrentPolicy.SERIAL_MUTATION)
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
                 .id(name)
                 .name(name)
                 .description("""

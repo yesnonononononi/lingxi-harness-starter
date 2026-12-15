@@ -14,7 +14,7 @@ import com.summit.core.tool.ConcurrentPolicy;
  * period, which lets a slow server report its own error before the local guard fires.</p>
  *
  * <p>Every MCP tool mutates remote state that this process cannot see, so the concurrency policy is
- * {@link ConcurrentPolicy#SERIAL_MUTATION}: a batch never runs two MCP tools side by side.</p>
+ * {@link ConcurrentPolicy#SERIAL}: a batch never runs two MCP tools side by side.</p>
  *
  * @param maxOutput              output budget of one tool result, in characters
  * @param runtimeTimeoutMillis   runtime timeout of one tool call, in milliseconds
@@ -38,7 +38,7 @@ public record McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String na
     public McpToolOptions {
         namePrefix = namePrefix == null ? "" : namePrefix;
         runtimeTimeoutMillis = Math.max(1L, runtimeTimeoutMillis);
-        concurrentPolicy = concurrentPolicy == null ? ConcurrentPolicy.SERIAL_MUTATION : concurrentPolicy;
+        concurrentPolicy = concurrentPolicy == null ? ConcurrentPolicy.SERIAL : concurrentPolicy;
     }
 
     /**
@@ -59,6 +59,6 @@ public record McpToolOptions(int maxOutput, long runtimeTimeoutMillis, String na
         }
         long runtimeTimeout = server.executionTimeout().toMillis() + RUNTIME_TIMEOUT_GRACE_MILLIS;
         return new McpToolOptions(server.maxOutput(), runtimeTimeout, namePrefix,
-                ConcurrentPolicy.SERIAL_MUTATION, server.imagesAllowed());
+                ConcurrentPolicy.SERIAL, server.imagesAllowed());
     }
 }

@@ -23,6 +23,7 @@ public record ToolDefinition<T extends ToolExecutor>(
         String description,
         String parametersJsonSchema,
         ConcurrentPolicy concurrentPolicy,
+        Boolean hasSideEffects,
         OutputTruncation outputTruncation
 ) {
 
@@ -34,13 +35,14 @@ public record ToolDefinition<T extends ToolExecutor>(
         argumentsContract = argumentsContract == null
                 ? ToolArgumentsContract.from(LenientJsonReader.readTree(parametersJsonSchema))
                 : argumentsContract;
+        concurrentPolicy = concurrentPolicy == null ? ConcurrentPolicy.SERIAL : concurrentPolicy;
+        hasSideEffects = hasSideEffects == null ? Boolean.TRUE : hasSideEffects;
         outputTruncation = outputTruncation == null ? OutputTruncation.HEAD : outputTruncation;
     }
 
-    /** Only policies that explicitly declare concurrency may join a concurrent batch. */
+    /** Only policies that explicitly declare concurrency may join a concurrent segment. */
     public boolean allowConcurrent(){
-        return concurrentPolicy == ConcurrentPolicy.READ_ONLY
-                || concurrentPolicy == ConcurrentPolicy.ISOLATED_MUTATION;
+        return concurrentPolicy == ConcurrentPolicy.CONCURRENT;
     }
 
     /**
@@ -57,7 +59,7 @@ public record ToolDefinition<T extends ToolExecutor>(
 
 
     public boolean readOnly(){
-        return concurrentPolicy != null &&  concurrentPolicy.equals(ConcurrentPolicy.READ_ONLY);
+        return !hasSideEffects;
     }
 
     /**
@@ -90,9 +92,9 @@ public record ToolDefinition<T extends ToolExecutor>(
 
     /**
      * Whether this tool may run under that workspace access tier. Only
-     * {@link WorkspaceAccessMode#READ_ONLY} narrows anything, and it narrows writing tools only:
-     * framework kernel tools run anywhere, and a tool that declares itself read-only has nothing to
-     * withhold. Every other tier admits everything.
+     * {@link WorkspaceAccessMode#READ_ONLY} narrows anything, and it narrows tools with side effects
+     * only: framework kernel tools run anywhere, and a tool that declares {@code hasSideEffects == false}
+     * has nothing to withhold. Every other tier admits everything.
      *
      * <p>The single place this question is answered: the execution-time policy
      * ({@code WorkspaceAccessToolPolicy}) and the lookup ({@code search_tool}) both ask here, so a
@@ -100,7 +102,7 @@ public record ToolDefinition<T extends ToolExecutor>(
      * apart once already — the lookup hid tools the policy would have allowed.</p>
      */
     public boolean executableUnderWorkspace(WorkspaceAccessMode accessMode) {
-        return accessMode != WorkspaceAccessMode.READ_ONLY || KernelTools.isKernel(name) || readOnly();
+        return accessMode != WorkspaceAccessMode.READ_ONLY || KernelTools.isKernel(name) || !hasSideEffects;
     }
 
 }

@@ -401,7 +401,7 @@ class DefaultTokenAuditorTest {
     private ToolDefinition<ToolExecutor> definition(String name, String description) {
         return ToolDefinition.<ToolExecutor>builder().id(name).name(name).description(description)
                 .parametersJsonSchema("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}")
-                .maxOutput(64).timeout(5L).concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .maxOutput(64).timeout(5L).concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
                 .executor(ignored -> ToolExecuteResult.success("ok")).build();
     }
 }

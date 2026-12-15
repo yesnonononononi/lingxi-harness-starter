@@ -149,7 +149,7 @@ connections. Invalid connection configuration fails startup; connection/discover
 logged and skipped so local tools and other servers remain available. Restart to retry discovery
 or apply changed configuration; automatic registry refresh is not implemented.
 
-This initial integration keeps the existing conservative `SERIAL_MUTATION` policy for MCP tools.
-The GitHub read-only header restricts the remote service, but does not mark the local tool definition
-as `READ_ONLY`. Applications that filter tools by that flag must account for this before offering
-MCP tools in a read-only Agent mode.
+This initial integration keeps the existing conservative `SERIAL` policy and `hasSideEffects = true`
+default for MCP tools. The GitHub read-only header restricts the remote service, but does not mark
+the local tool definition as side-effect-free (`readOnly`). Applications that filter tools by that
+flag must account for this before offering MCP tools in a read-only Agent mode.

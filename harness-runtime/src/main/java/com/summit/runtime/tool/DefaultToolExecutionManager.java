@@ -55,15 +55,18 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
     }
 
     /**
-     * Runs every requested call exactly once. The two branches are mutually exclusive on
-     * {@link #canExecuteConcurrently}: a concurrent batch owns both the window it runs in parallel and
-     * the overflow it runs serially, while the serial branch is reached only when nothing runs
-     * concurrently. Gating the overflow on "the batch exceeds the concurrency limit" instead re-runs
-     * the whole batch whenever the batch fits inside the limit — the concurrent half already consumed
-     * it, so every tool would execute twice per request.
+     * Runs every requested call exactly once in the original request order.
      *
-     * <p>The limit is read only on the concurrent path: {@code concurrentToolLimit} is an optional
-     * setting, and a serial batch must not be failed by unboxing a value it never consults.</p>
+     * <p>Contiguous concurrently-eligible calls ({@code allowConcurrent() && timeout > 0}) are
+     * grouped into parallel segments separated by serial barriers, without ever reordering calls.
+     * Each multi-call concurrent segment is executed in sequential windows capped at
+     * {@code concurrentToolLimit}: calls within a window run concurrently and join before the next
+     * window starts. Single-call segments, single-call remainder windows, and any window reached after
+     * cancellation is requested run inline via {@link #process}.</p>
+     *
+     * <p>The limit is consulted only on concurrent segments: {@code concurrentToolLimit} is an
+     * optional setting, and a serial batch must not be failed by unboxing a value it never
+     * consults.</p>
      */
     @Override
     public List<ToolExecuteResult> execute(ToolExecuteCommand command) {
@@ -71,23 +74,29 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         // events must all see the remote tool a gateway call names, never the gateway itself.
         ToolExecuteCommand toolExecuteCommand = unwrapGatewayCalls(command);
         List<ToolCallRequest> requests = toolExecuteCommand.requests();
-        List<ToolExecuteResult> result = new ArrayList<>();
+        List<ToolExecutionBatchPlanner.ExecutionSegment> segments = ToolExecutionBatchPlanner.plan(
+                requests, request -> isConcurrentEligible(toolExecuteCommand, request));
+        List<ToolExecuteResult> result = new ArrayList<>(requests == null ? 0 : requests.size());
 
-        if (!canExecuteConcurrently(toolExecuteCommand)) {
-            for (ToolCallRequest request : requests) {
-                result.add(process(toolExecuteCommand, request));
+        for (ToolExecutionBatchPlanner.ExecutionSegment segment : segments) {
+            if (!segment.concurrent()) {
+                for (ToolCallRequest request : segment.requests()) {
+                    result.add(process(toolExecuteCommand, request));
+                }
+                continue;
             }
-            return result;
+
+            for (List<ToolCallRequest> window : ToolExecutionBatchPlanner.windows(
+                    segment.requests(), toolExecutionContext.concurrentToolLimit())) {
+                if (window.size() == 1 || isCancelRequired(toolExecuteCommand.signal())) {
+                    for (ToolCallRequest request : window) {
+                        result.add(process(toolExecuteCommand, request));
+                    }
+                } else {
+                    result.addAll(concurrentExecute(window, toolExecuteCommand));
+                }
+            }
         }
-
-        int limit = Math.clamp(Objects.requireNonNullElse(toolExecutionContext.concurrentToolLimit(), requests.size()),
-                1, requests.size());
-
-        result.addAll(concurrentExecute(requests.subList(0, limit), toolExecuteCommand));
-
-        // Empty when the batch fits inside the limit: the concurrent window already covered it.
-        requests.subList(limit, requests.size()).forEach(request ->
-                result.add(process(toolExecuteCommand, request)));
 
         return result;
     }
@@ -110,15 +119,16 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
 
 
     /**
-     * Concurrent execution admits read-only and isolated mutations with timeouts. A serial mutation or an unlimited timeout keeps the full batch serial.
+     * Concurrent execution requires an existing tool declaring {@link ConcurrentPolicy#CONCURRENT}
+     * with a positive timeout; {@code timeout <= 0} runs inline without a future to cancel.
      */
-    private boolean canExecuteConcurrently(ToolExecuteCommand command) {
-        return command.requests() != null && command.requests().size() > 1
-                && command.requests().stream()
-                .map(request -> command.resolve(toolExecutionContext.toolRegistry(), request.name()))
-                .allMatch(tool -> tool != null && tool.allowConcurrent()
-                        && tool.timeout() > 0
-                );
+    private boolean isConcurrentEligible(ToolExecuteCommand command, ToolCallRequest request) {
+        ToolDefinition<?> tool = command.resolve(toolExecutionContext.toolRegistry(), request.name());
+        return tool != null && tool.allowConcurrent() && tool.timeout() > 0;
+    }
+
+    private static boolean isCancelRequired(ExecutionControlSignal signal) {
+        return signal != null && signal.isCancelRequired();
     }
 
 

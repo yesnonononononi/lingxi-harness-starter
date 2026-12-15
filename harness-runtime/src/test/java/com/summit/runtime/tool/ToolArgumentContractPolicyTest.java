@@ -167,7 +167,8 @@ class ToolArgumentContractPolicyTest {
         ToolDefinition<?> tool = ToolDefinition.builder()
                 .id("read_file").name("read_file").maxOutput(1000).timeout(5L)
                 .parametersJsonSchema(schema)
-                .concurrentPolicy(ConcurrentPolicy.READ_ONLY)
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                .hasSideEffects(false)
                 .executor(exec -> {
                     executed.set(true);
                     return ToolExecuteResult.success("ok");
