@@ -171,13 +171,15 @@ public class Execution {
     }
 
     /**
-     * How many times this execution's message list has been replaced via {@link #replaceMessages(List)}.
+     * Runtime-only count of non-append message-list replacements via {@link #replaceMessages(List)}
+     * within the current run (prompt/context assembly, summary rebuild, pruning, image trimming).
      *
-     * <p>Tracks non-append rewrites (prompt/context assembly, summary rebuild, pruning, image trimming)
-     * independently of {@link #contextRevision}, which only numbers published context-change facts.
-     * Defaults to {@code 0} for snapshots written before this field existed.</p>
+     * <p>Kept transient and excluded from JSON snapshots so persisted checkpoints continue to carry
+     * only {@link #contextRevision} for published context-change facts.</p>
      */
-    private long messagesGeneration;
+    @JsonIgnore
+    @ToString.Exclude
+    private transient long messagesGeneration;
 
     /**
      * Replaces the live message list and advances {@link #messagesGeneration} so downstream consumers
