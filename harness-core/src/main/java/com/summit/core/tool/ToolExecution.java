@@ -3,10 +3,16 @@ package com.summit.core.tool;
 import com.summit.core.conf.SkillConfig;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.workspace.Workspace;
+import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 
 import java.util.Map;
+import java.util.Optional;
 
 @Builder
 @Data
@@ -38,6 +44,33 @@ public class ToolExecution {
      * consumers read it through {@link #requireAccessScope()}.
      */
     private ToolAccessScope accessScope;
+
+    /**
+     * Truncation ticket of this single call ({@link ToolOutputTruncationTicket}). Written by the
+     * outermost tool interceptor before the executor runs; an interceptor that needs the clipping
+     * about to be applied consumes it. Runtime state of one call rather than request data: the
+     * generated builder still carries a setter for it, and {@link #attachTruncationTicket} is the
+     * single entry point that is actually used.
+     */
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private transient ToolOutputTruncationTicket truncationTicket;
+
+    /** The truncation ticket of this call, empty when no outermost tool interceptor attached one. */
+    public Optional<ToolOutputTruncationTicket> truncationTicket() {
+        return Optional.ofNullable(this.truncationTicket);
+    }
+
+    /**
+     * Attaches this call's truncation ticket, replacing any earlier one. Called by the outermost tool
+     * interceptor in {@code pre()}, which lives in the runtime module, so this cannot be
+     * package-private.
+     */
+    public void attachTruncationTicket(ToolOutputTruncationTicket truncationTicket) {
+        this.truncationTicket = truncationTicket;
+    }
 
     public Map<String, Object> getEventMetaData() {
         return eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);

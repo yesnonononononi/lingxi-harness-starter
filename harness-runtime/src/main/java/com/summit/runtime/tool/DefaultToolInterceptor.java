@@ -3,10 +3,11 @@ package com.summit.runtime.tool;
 import com.summit.core.compact.Tokenizer;
 import com.summit.core.compact.TruncatedText;
 import com.summit.core.interceptor.InvocationContext;
-import com.summit.core.tool.OutputTruncation;
+import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolInterceptor;
+import com.summit.core.tool.ToolOutputTruncationTicket;
 import com.summit.core.tool.ToolResultType;
 import lombok.RequiredArgsConstructor;
 
@@ -15,11 +16,16 @@ public class DefaultToolInterceptor implements ToolInterceptor {
     private final Tokenizer tokenizer;
 
     /**
-     * Nothing to do before the call: this interceptor only bounds the output. Anything that has to
-     * refuse a call belongs to a {@link com.summit.core.tool.ToolExecutionPolicy}.
+     * Hands this call its truncation ticket. An interceptor that needs the full output consumes it
+     * there; anything that has to refuse a call still belongs to a
+     * {@link com.summit.core.tool.ToolExecutionPolicy}.
      */
     @Override
     public void pre(InvocationContext<ToolExecution> invocationContext) {
+        ToolExecution toolExecution = invocationContext.getContext();
+        ToolDefinition<?> toolDefinition = toolExecution.getToolDefinition();
+        toolExecution.attachTruncationTicket(new ToolOutputTruncationTicket(
+                this.tokenizer, toolDefinition.maxOutput(), toolDefinition.outputTruncation()));
     }
 
     @Override
@@ -37,10 +43,18 @@ public class DefaultToolInterceptor implements ToolInterceptor {
             }
 
             String toolOutput = toolExecuteResult.getToolOutput();
-            Integer maxOutput = toolExecution.getToolDefinition().maxOutput();
-            OutputTruncation truncation = toolExecution.getToolDefinition().outputTruncation();
 
-            TruncatedText clipped = this.tokenizer.truncate(toolOutput, maxOutput, truncation);
+            // A consumed ticket settles the output instead of re-estimating it: an interceptor that
+            // already truncated the same text leaves its frozen result here, and a rewrite in
+            // between is caught by the digest and truncated again. Without a ticket — no pre() ran —
+            // the budget is applied right here, exactly as before the ticket existed.
+            TruncatedText clipped = toolExecution.truncationTicket()
+                    .map(ticket -> ticket.resolveFinal(toolOutput))
+                    .orElseGet(() -> {
+                        ToolDefinition<?> toolDefinition = toolExecution.getToolDefinition();
+                        return this.tokenizer.truncate(
+                                toolOutput, toolDefinition.maxOutput(), toolDefinition.outputTruncation());
+                    });
             toolExecuteResult.setToolOutput(clipped.text());
             if (clipped.truncated()) {
                 toolExecuteResult.setOutputTruncated(true);
