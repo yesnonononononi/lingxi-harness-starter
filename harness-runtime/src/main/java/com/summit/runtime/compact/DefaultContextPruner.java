@@ -104,7 +104,11 @@ public class DefaultContextPruner implements ContextCompacter {
 
         // Build and validate both candidates before changing either messages or the persisted stage.
         boolean changed = !source.equals(product);
-        execution.setMessages(product);
+        if (changed) {
+            execution.replaceMessages(product);
+        } else {
+            execution.setMessages(product);
+        }
         execution.setCompactionState(execution.getCompactionState().withPruneGeneration(
                 Math.max(execution.getCompactionState().pruneGeneration(), compactLatest ? 2 : 1)));
 

@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 
 /**
  * Runs complete model/tool rounds until the model finishes or a cooperative control boundary stops
@@ -93,6 +94,7 @@ public class AgentLoopStepRunner {
         private final LoopInterceptorProcessor interceptor;
         private final LoopContext loopContext;
         private int consecutiveCompactRounds;
+        private Supplier<RoundContextDelta> roundDeltaProvider;
         private final TokenUsageEntity tokenUsageBaseLine;
 
         private Run(Execution execution, ExecutionControlSignal control) {
@@ -101,19 +103,21 @@ public class AgentLoopStepRunner {
             this.messages = LoopMessages.builder().execution(execution).build();
             this.tokenUsageBaseLine = usage.baseline(execution);
             this.interceptor = context.getLoopInterceptorProcessor();
-            this.loopContext = LoopContext.withCompactionCounter(
-                    messages,
-                    control,
-                    () -> consecutiveCompactRounds,
-                    context.getCompactSummaryApplier(),
-                    appended -> appended.forEach(m -> context.getConversationManager().appendMessage(execution, m))
-            );
+            this.loopContext = LoopContext.builder()
+                    .loopMessages(messages)
+                    .signal(control)
+                    .consecutiveCompactTurns(() -> consecutiveCompactRounds)
+                    .roundContextDelta(() -> roundDeltaProvider == null ? null : roundDeltaProvider.get())
+                    .compactSummaryApplier(context.getCompactSummaryApplier())
+                    .appendMessage(appended -> appended.forEach(m -> context.getConversationManager().appendMessage(execution, m)))
+                    .build();
         }
 
         LoopResult execute() throws Exception {
             while (true) {
                 RoundOutcome outcome;
-                try (LoopRoundScope ignored = new LoopRoundScope(interceptor, loopContext)) {
+                try (LoopRoundScope ignored = new LoopRoundScope(interceptor, loopContext,
+                        provider -> this.roundDeltaProvider = provider)) {
                     outcome = runRound();
                 } finally {
                     // onLoopEnd observes the current round; every exit, including compaction's

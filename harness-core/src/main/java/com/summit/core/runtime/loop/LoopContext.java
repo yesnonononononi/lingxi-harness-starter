@@ -25,6 +25,7 @@ public class LoopContext {
     private final LoopMessages loopMessages;
     private final ExecutionControlSignal signal;
     private final Supplier<Integer> consecutiveCompactTurns;
+    private final Supplier<RoundContextDelta> roundContextDelta;
     // It will be put into context as the message of user
     private final Consumer<List<? extends Message>> appendMessage;
     private final CompactSummaryApplier compactSummaryApplier;
@@ -75,6 +76,14 @@ public class LoopContext {
      */
     public Integer getConsecutiveCompactTurns() {
         return consecutiveCompactTurns == null ? null : consecutiveCompactTurns.get();
+    }
+
+    /**
+     * Context mutation summary for the round exiting through {@code onLoopEnd}, or {@code null}
+     * outside {@code onLoopEnd} or when constructed without a loop runner.
+     */
+    public RoundContextDelta getRoundContextDelta() {
+        return roundContextDelta == null ? null : roundContextDelta.get();
     }
 
     /**

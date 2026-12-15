@@ -170,6 +170,27 @@ public class Execution {
         return ++this.contextRevision;
     }
 
+    /**
+     * How many times this execution's message list has been replaced via {@link #replaceMessages(List)}.
+     *
+     * <p>Tracks non-append rewrites (prompt/context assembly, summary rebuild, pruning, image trimming)
+     * independently of {@link #contextRevision}, which only numbers published context-change facts.
+     * Defaults to {@code 0} for snapshots written before this field existed.</p>
+     */
+    private long messagesGeneration;
+
+    /**
+     * Replaces the live message list and advances {@link #messagesGeneration} so downstream consumers
+     * (such as per-round delta tracking) can distinguish a non-append rewrite from tail appends.
+     *
+     * @param messages the replacement message list
+     * @return the new {@link #messagesGeneration} after this replacement
+     */
+    public long replaceMessages(List<Message> messages) {
+        this.messages = messages;
+        return ++this.messagesGeneration;
+    }
+
     public void cancel(){
         cancel(null);
     }

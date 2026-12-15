@@ -171,7 +171,7 @@ public class DefaultConversationManager implements ConversationManager {
             return;
         }
 
-        execution.setMessages(rebuilt);
+        execution.replaceMessages(rebuilt);
 
         // The pile-up guard reports the shape of the history, not whether a fact is published, so it
         // runs before the prefix gate below: a session that is not reported still gets its warning.
@@ -293,7 +293,7 @@ public class DefaultConversationManager implements ConversationManager {
         if (summary == null || summary.isBlank()) return;
 
         List<Message> rebuilt = contextRebuilder.rebuild(summary, execution, businessPromptOf(execution));
-        execution.setMessages(rebuilt);
+        execution.replaceMessages(rebuilt);
 
         // Only the counters this class owns are written (§3.3.4): a rebuild advances the summary
         // generation and invalidates any prune, but says nothing about the attempt budget or the
