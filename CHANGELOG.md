@@ -91,6 +91,21 @@ knew only images stores them under a plain `images` key, which `AiMessageEntity`
 
 ### Added
 
+- Tool output truncation became observable to interceptors without loosening the budget. Each tool
+  call now carries a one-shot `ToolOutputTruncationTicket` — reachable through
+  `ToolExecution.truncationTicket()` and attached by the default interceptor in `pre()` — that an
+  interceptor which has to see the full output consumes in its `after()` before the budget applies.
+  Consumption freezes the clipped result together with the identity of the text it was computed for
+  (length first, SHA-256 when the length matches), so the default interceptor's `after()` reuses that
+  result and the untouched path still pays for exactly one `Tokenizer.truncate` call. A text rewritten
+  after consumption — a masked secret, a trimmed output — is caught by the digest and truncated
+  again, and one that now fits the budget is returned unchanged rather than clipped a second time.
+  The ticket stays on the call's own `ToolExecution`, so concurrent calls share nothing, it is dropped
+  together with the execution when an interceptor or executor throws, and a consumer must keep its own
+  failures inside `after()`: `DefaultInterceptorProcessor.doAfter` catches nothing, so a throw there
+  would skip every interceptor outside it and turn a completed tool call into a failed one. No
+  interceptor in the framework consumes a ticket yet — it exists for an application interceptor that
+  persists or reports the full output.
 - Argument contracts declared by a tool's parameter schema are paid out before execution instead
   of being advice the model may ignore. `ToolArgumentsContract` covers the call as a whole — an
   undeclared argument name is rejected where the root declared `additionalProperties: false`, and
