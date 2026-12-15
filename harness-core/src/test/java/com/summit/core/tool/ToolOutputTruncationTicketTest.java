@@ -14,7 +14,7 @@ class ToolOutputTruncationTicketTest {
 
     private static final int MAX_OUTPUT = 10;
 
-    private final CountingTokenizer tokenizer = new CountingTokenizer(MAX_OUTPUT);
+    private final CountingTokenizer tokenizer = new CountingTokenizer();
     private final ToolOutputTruncationTicket ticket =
             new ToolOutputTruncationTicket(tokenizer, MAX_OUTPUT, OutputTruncation.HEAD);
 
@@ -76,25 +76,40 @@ class ToolOutputTruncationTicketTest {
     }
 
     @Test
-    void anAbsentOutputDigestsAsEmptyText() {
+    void absentOutputMatchesOnlyNullAndDoesNotAliasEmptyString() {
         TruncatedText preview = ticket.consume(null);
 
         assertTrue(ticket.matchesSource(null));
-        assertTrue(ticket.matchesSource(""));
+        assertFalse(ticket.matchesSource(""));
         assertFalse(ticket.matchesSource("x"));
         assertSame(preview, ticket.resolveFinal(null));
+        assertEquals(1, tokenizer.truncateCalls());
+
+        TruncatedText settledEmpty = ticket.resolveFinal("");
+        assertEquals(2, tokenizer.truncateCalls());
+        assertEquals("", settledEmpty.text());
+        assertFalse(settledEmpty.truncated());
+    }
+
+    @Test
+    void emptyStringMatchesOnlyEmptyStringAndDoesNotAliasNull() {
+        TruncatedText preview = ticket.consume("");
+
+        assertTrue(ticket.matchesSource(""));
+        assertFalse(ticket.matchesSource(null));
         assertSame(preview, ticket.resolveFinal(""));
+        assertEquals(1, tokenizer.truncateCalls());
+
+        TruncatedText settledNull = ticket.resolveFinal(null);
+        assertEquals(2, tokenizer.truncateCalls());
+        assertNull(settledNull.text());
+        assertFalse(settledNull.truncated());
     }
 
     /** Clips at the character level and counts how often the ticket asked for it. */
     private static final class CountingTokenizer implements Tokenizer {
 
-        private final int maxOutput;
         private int truncateCalls;
-
-        CountingTokenizer(int maxOutput) {
-            this.maxOutput = maxOutput;
-        }
 
         int truncateCalls() {
             return truncateCalls;

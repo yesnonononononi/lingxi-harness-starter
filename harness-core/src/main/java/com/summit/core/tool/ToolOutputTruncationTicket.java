@@ -7,7 +7,6 @@ import lombok.NonNull;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Objects;
 
 /**
  * Truncation ticket of one tool call.
@@ -36,6 +35,9 @@ import java.util.Objects;
  */
 public class ToolOutputTruncationTicket {
 
+    private static final int NULL_SOURCE_LENGTH = -1;
+    private static final byte[] NO_DIGEST = new byte[0];
+
     private final Tokenizer tokenizer;
     private final int maxOutput;
     private final OutputTruncation outputTruncation;
@@ -63,9 +65,12 @@ public class ToolOutputTruncationTicket {
         if (this.frozen != null) {
             return this.frozen.truncatedText();
         }
-        String normalized = Objects.requireNonNullElse(sourceText, "");
         TruncatedText clipped = this.tokenizer.truncate(sourceText, this.maxOutput, this.outputTruncation);
-        this.frozen = new FrozenSnapshot(normalized.length(), sha256(normalized), clipped);
+        if (sourceText == null) {
+            this.frozen = new FrozenSnapshot(NULL_SOURCE_LENGTH, NO_DIGEST, clipped);
+        } else {
+            this.frozen = new FrozenSnapshot(sourceText.length(), sha256(sourceText), clipped);
+        }
         return clipped;
     }
 
@@ -95,18 +100,22 @@ public class ToolOutputTruncationTicket {
     /**
      * Whether {@code currentText} is the text the frozen result was computed for.
      *
-     * <p>The length is compared first: masking a secret or trimming the text changes it and answers
-     * the question without hashing anything. Only an equal-length rewrite reaches the digest.</p>
+     * <p>{@code null} and {@code ""} match independently so rewriting one into the other is not
+     * hidden by a shared digest. For non-null text the length is compared first: masking a secret
+     * or trimming the text changes it and answers the question without hashing anything. Only an
+     * equal-length rewrite reaches the digest.</p>
      */
     public boolean matchesSource(String currentText) {
         if (this.frozen == null) {
             return false;
         }
-        String normalized = Objects.requireNonNullElse(currentText, "");
-        if (normalized.length() != this.frozen.sourceLength()) {
+        if (currentText == null) {
+            return this.frozen.sourceLength() == NULL_SOURCE_LENGTH;
+        }
+        if (currentText.length() != this.frozen.sourceLength()) {
             return false;
         }
-        return MessageDigest.isEqual(this.frozen.sourceSha256(), sha256(normalized));
+        return MessageDigest.isEqual(this.frozen.sourceSha256(), sha256(currentText));
     }
 
     private static byte[] sha256(String text) {
