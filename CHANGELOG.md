@@ -100,6 +100,17 @@ knew only images stores them under a plain `images` key, which `AiMessageEntity`
 
 ### Added
 
+- Message-list replacements are counted per execution and reported to `onLoopEnd`. `Execution`
+  advances a runtime-only `messagesGeneration` counter whenever the list is written through
+  `setMessages(...)` — the only way to write it — so a non-append rewrite (prompt/context assembly,
+  summary rebuild, pruning, image trimming) can never be mistaken for a tail append. The counter
+  stays `transient` and out of JSON snapshots, so persisted checkpoints keep carrying only
+  `contextRevision` for published context-change facts. `LoopContext.getRoundContextDelta()` exposes
+  a `RoundContextDelta` to `onLoopEnd`: `NONE`, `APPENDED` with the index the new tail starts at, or
+  `REWRITTEN`. The delta is computed from live execution state on each read and is `null` in every
+  other callback and once the end chain returns, so a listener must read it inside `onLoopEnd`. It
+  exists for incremental persistence of the in-flight context: write only the appended tail, rewrite
+  the baseline after a rewrite. No interceptor in the framework consumes it yet.
 - Tool output truncation became observable to interceptors without loosening the budget. Each tool
   call now carries a one-shot `ToolOutputTruncationTicket` — reachable through
   `ToolExecution.truncationTicket()` and attached by the default interceptor in `pre()` — that an

@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class ExecutionMessagesGenerationTest {
 
     @Test
-    void replaceMessagesIncrementsGenerationWithoutTouchingContextRevision() {
+    void setMessagesAdvancesGenerationWithoutTouchingContextRevision() {
         List<Message> initial = new ArrayList<>(List.of(UserMessageEntity.from("q1")));
         Execution execution = Execution.builder()
                 .id("exec-gen-1")
@@ -32,21 +32,16 @@ class ExecutionMessagesGenerationTest {
         assertEquals(0L, execution.getContextRevision());
 
         List<Message> firstReplacement = new ArrayList<>(List.of(UserMessageEntity.from("q1-rewritten")));
-        assertEquals(1L, execution.replaceMessages(firstReplacement));
+        execution.setMessages(firstReplacement);
         assertSame(firstReplacement, execution.getMessages());
         assertEquals(1L, execution.getMessagesGeneration());
         assertEquals(0L, execution.getContextRevision());
 
         List<Message> secondReplacement = new ArrayList<>(List.of(UserMessageEntity.from("q2-rewritten")));
-        assertEquals(2L, execution.replaceMessages(secondReplacement));
+        execution.setMessages(secondReplacement);
         assertSame(secondReplacement, execution.getMessages());
         assertEquals(2L, execution.getMessagesGeneration());
         assertEquals(0L, execution.getContextRevision());
-
-        List<Message> directSet = new ArrayList<>(List.of(UserMessageEntity.from("direct")));
-        execution.setMessages(directSet);
-        assertSame(directSet, execution.getMessages());
-        assertEquals(2L, execution.getMessagesGeneration());
     }
 
     @Test
@@ -61,7 +56,7 @@ class ExecutionMessagesGenerationTest {
                 .messages(initial)
                 .build();
 
-        execution.replaceMessages(new ArrayList<>(List.of(UserMessageEntity.from("q1-rewritten"))));
+        execution.setMessages(new ArrayList<>(List.of(UserMessageEntity.from("q1-rewritten"))));
         assertEquals(1L, execution.getMessagesGeneration());
 
         ObjectMapper mapper = ExecutionJson.newObjectMapper();

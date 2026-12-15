@@ -59,7 +59,7 @@ final class ImageWindowTrimmer {
                         .attrs(user.getAttrs()).build());
             }
         }
-        execution.replaceMessages(new ArrayList<>(retained.reversed()));
+        execution.setMessages(new ArrayList<>(retained.reversed()));
     }
 
     private static boolean exceedsWindow(List<Message> messages, int maxImages) {

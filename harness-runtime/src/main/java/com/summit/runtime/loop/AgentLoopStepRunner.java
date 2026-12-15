@@ -117,6 +117,7 @@ public class AgentLoopStepRunner {
             while (true) {
                 RoundOutcome outcome;
                 try (LoopRoundScope ignored = new LoopRoundScope(interceptor, loopContext,
+                        // The scope hands its per-round delta to the field the context reads.
                         provider -> this.roundDeltaProvider = provider)) {
                     outcome = runRound();
                 } finally {

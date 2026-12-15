@@ -103,10 +103,10 @@ public class DefaultContextPruner implements ContextCompacter {
         }
 
         // Build and validate both candidates before changing either messages or the persisted stage.
+        // An unchanged product is not written back: rewriting an equal list would invalidate the
+        // token baseline and announce a replacement that never happened.
         boolean changed = !source.equals(product);
         if (changed) {
-            execution.replaceMessages(product);
-        } else {
             execution.setMessages(product);
         }
         execution.setCompactionState(execution.getCompactionState().withPruneGeneration(

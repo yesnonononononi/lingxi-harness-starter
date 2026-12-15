@@ -183,20 +183,22 @@ class RoundContextDeltaTest {
         // Round 1: normal tool round appended AiMessage + ToolMessage.
         RoundContextDelta round1 = observed.get(0);
         assertEquals(RoundContextDelta.Kind.APPENDED, round1.kind());
-        assertEquals(1L, round1.messagesGeneration(), "startConversation replaced once");
+        assertTrue(round1.messagesGeneration() > 0L, "the run replaced the message list before round 1");
         assertEquals(round1.messageCount() - 2, round1.fromIndex());
 
-        // Round 2: compaction round rebuilt context once; appendCompactRoundToTranscriptOnly must not double-bump.
+        // Round 2: compaction round rebuilt context once; appendCompactRoundToTranscriptOnly must not add a replacement of its own.
         RoundContextDelta round2 = observed.get(1);
         assertEquals(RoundContextDelta.Kind.REWRITTEN, round2.kind());
-        assertEquals(2L, round2.messagesGeneration());
+        assertTrue(round2.messagesGeneration() > round1.messagesGeneration(),
+                "compaction rebuilt the message list");
         assertEquals(0, round2.fromIndex());
         assertEquals(exec.getMessages().size() - 1, round2.messageCount());
 
-        // Round 3: final assistant text appended after compaction baseline.
+        // Round 3: final assistant text appended on top of the compaction baseline.
         RoundContextDelta round3 = observed.get(2);
         assertEquals(RoundContextDelta.Kind.APPENDED, round3.kind());
-        assertEquals(2L, round3.messagesGeneration());
+        assertEquals(round2.messagesGeneration(), round3.messagesGeneration(),
+                "appending must not count as a replacement");
         assertEquals(round3.messageCount() - 1, round3.fromIndex());
         assertEquals(exec.getMessages().size(), round3.messageCount());
     }
@@ -247,7 +249,8 @@ class RoundContextDeltaTest {
         assertEquals(1, observed.size());
         RoundContextDelta delta = observed.getFirst();
         assertEquals(RoundContextDelta.Kind.NONE, delta.kind());
-        assertEquals(1L, delta.messagesGeneration());
+        assertEquals(exec.getMessagesGeneration(), delta.messagesGeneration(),
+                "a round that modified nothing must not advance the replacement counter");
         assertEquals(exec.getMessages().size(), delta.messageCount());
         assertEquals(delta.messageCount(), delta.fromIndex());
     }
@@ -266,7 +269,7 @@ class RoundContextDeltaTest {
             @Override
             public InterceptorResult onBeforeModelInvoke(LoopContext context) {
                 Execution exec = context.getLoopMessages().getExecution();
-                exec.replaceMessages(new ArrayList<>(exec.getMessages()));
+                exec.setMessages(new ArrayList<>(exec.getMessages()));
                 return InterceptorResult.NONE;
             }
 
@@ -317,7 +320,8 @@ class RoundContextDeltaTest {
         assertEquals(1, observed.size());
         RoundContextDelta delta = observed.getFirst();
         assertEquals(RoundContextDelta.Kind.REWRITTEN, delta.kind());
-        assertEquals(2L, delta.messagesGeneration());
+        assertEquals(exec.getMessagesGeneration(), delta.messagesGeneration(),
+                "the interceptor's replacement is the last write of the round");
         assertEquals(0, delta.fromIndex());
         assertEquals(exec.getMessages().size(), delta.messageCount());
     }

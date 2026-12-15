@@ -5,7 +5,7 @@ package com.summit.core.runtime.loop;
  * exposed to {@link LoopInterceptor#onLoopEnd(LoopContext)} listeners.
  *
  * @param kind               how the message list mutated during the round
- * @param messagesGeneration value of {@code Execution.getMessagesGeneration()} at round exit
+ * @param messagesGeneration value of {@code Execution.getMessagesGeneration()} when the delta is read
  * @param fromIndex          starting index of messages added in this round when {@code kind == APPENDED},
  *                           {@code 0} when {@code REWRITTEN}, or {@code messageCount} when {@code NONE}
  * @param messageCount       total message count on the execution at the moment {@code onLoopEnd} reads the delta

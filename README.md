@@ -386,6 +386,8 @@ Use `onBeforeComplete` to postpone completion while waiting for application work
 
 Round response/tool data remains available through `onLoopEnd` and is then cleared on every exit, including compaction continuation, suspension and failure.
 
+`LoopContext.getRoundContextDelta()` reports how the exiting round changed the execution's message list: `NONE`, `APPENDED` with the index its new tail starts at, or `REWRITTEN` once the list was replaced through `Execution.setMessages` (prompt/context assembly, summary rebuild, pruning, image trimming). It is `null` in every other callback, and it is computed from live execution state on each read — an interceptor that appends inside `onLoopEnd` is therefore visible to the readers after it. Use it for incremental persistence of the in-flight context: write the appended tail, rewrite the baseline after a rewrite. Read it inside `onLoopEnd` only; do not retain it.
+
 `catchErr()` defaults to `true`: the dispatcher logs the exception and continues the chain. Override it to `false` when failures should propagate; exceptions in `onLoopEnd` may fail the execution, and are kept as suppressed exceptions when a primary exception already exists. The runtime's `onRunEnd` notification is always best-effort. The runtime budget is checked independently by `RuntimeBoundaryChecker` and cannot be bypassed by "interceptor continues".
 
 Use `LoopContext.appendMessage(...)` only during the callback on the executing thread; do not save it for asynchronous threads to mutate the context. When receiving messages in parallel, the application should enqueue them first, then claim and append them from the before-model callback.

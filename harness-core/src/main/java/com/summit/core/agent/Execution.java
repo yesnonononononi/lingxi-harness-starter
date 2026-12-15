@@ -171,8 +171,8 @@ public class Execution {
     }
 
     /**
-     * Runtime-only count of non-append message-list replacements via {@link #replaceMessages(List)}
-     * within the current run (prompt/context assembly, summary rebuild, pruning, image trimming).
+     * Runtime-only count of message-list replacements within the current run (prompt/context
+     * assembly, summary rebuild, pruning, image trimming), advanced by {@link #setMessages(List)}.
      *
      * <p>Kept transient and excluded from JSON snapshots so persisted checkpoints continue to carry
      * only {@link #contextRevision} for published context-change facts.</p>
@@ -182,15 +182,17 @@ public class Execution {
     private transient long messagesGeneration;
 
     /**
-     * Replaces the live message list and advances {@link #messagesGeneration} so downstream consumers
-     * (such as per-round delta tracking) can distinguish a non-append rewrite from tail appends.
+     * Replaces the live message list and advances {@link #messagesGeneration}, which is how
+     * per-round delta tracking separates a non-append rewrite from tail appends.
+     *
+     * <p>Replaces Lombok's generated setter on purpose: it is the only way to write the list, so no
+     * caller can rewrite the context without that rewrite becoming observable.</p>
      *
      * @param messages the replacement message list
-     * @return the new {@link #messagesGeneration} after this replacement
      */
-    public long replaceMessages(List<Message> messages) {
+    public void setMessages(List<Message> messages) {
         this.messages = messages;
-        return ++this.messagesGeneration;
+        this.messagesGeneration++;
     }
 
     public void cancel(){

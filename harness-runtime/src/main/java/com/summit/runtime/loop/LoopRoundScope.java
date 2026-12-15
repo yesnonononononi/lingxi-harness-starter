@@ -31,9 +31,10 @@ final class LoopRoundScope implements AutoCloseable {
         this.interceptor = Objects.requireNonNull(interceptor, "interceptor");
         this.context = Objects.requireNonNull(context, "context");
         this.deltaProviderSink = Objects.requireNonNull(deltaProviderSink, "deltaProviderSink");
-        this.execution = context.getLoopMessages().getExecution();
-        this.startGeneration = execution == null ? 0L : execution.getMessagesGeneration();
-        this.startMessageCount = messageCount(execution);
+        this.execution = Objects.requireNonNull(context.getLoopMessages().getExecution(),
+                "loopMessages.execution");
+        this.startGeneration = execution.getMessagesGeneration();
+        this.startMessageCount = messageCount();
         this.deltaProviderSink.accept(null);
     }
 
@@ -48,8 +49,8 @@ final class LoopRoundScope implements AutoCloseable {
     }
 
     private RoundContextDelta computeDelta() {
-        long currentGeneration = execution == null ? 0L : execution.getMessagesGeneration();
-        int currentCount = messageCount(execution);
+        long currentGeneration = execution.getMessagesGeneration();
+        int currentCount = messageCount();
         if (currentGeneration != startGeneration || currentCount < startMessageCount) {
             return RoundContextDelta.rewritten(currentGeneration, currentCount);
         }
@@ -59,10 +60,7 @@ final class LoopRoundScope implements AutoCloseable {
         return RoundContextDelta.none(currentGeneration, currentCount);
     }
 
-    private static int messageCount(Execution execution) {
-        if (execution == null) {
-            return 0;
-        }
+    private int messageCount() {
         List<Message> messages = execution.getMessages();
         return messages == null ? 0 : messages.size();
     }
