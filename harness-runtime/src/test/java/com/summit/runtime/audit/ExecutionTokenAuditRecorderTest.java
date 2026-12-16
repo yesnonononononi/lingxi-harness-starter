@@ -22,6 +22,7 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.runtime.RuntimeListener;
+import com.summit.core.tool.ExecutionFinishTool;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
@@ -192,7 +193,7 @@ class ExecutionTokenAuditRecorderTest {
         assertTrue(failed.isEmpty());
         assertEquals(1, recorded.size());
         AgentTokenAuditRecordedEvent event = assertInstanceOf(AgentTokenAuditRecordedEvent.class, recorded.getFirst());
-        int expected = tokenizer.count(List.of(), List.of(definition));
+        int expected = tokenizer.count(List.of(), List.of(definition, ExecutionFinishTool.definition()));
         assertTrue(expected > 0);
         assertEquals(expected, event.contextAudit().otherTokens().toolDefinitionTokens().getTokenMeta());
         ObjectMapper mapper = ExecutionJson.newObjectMapper();

@@ -156,7 +156,7 @@ AgentRequest request = AgentRequest.builder()
         .build();
 ```
 
-- `toolList` is the static tool allowlist; both `null` and an empty list expose no static tools, except the framework kernel tools. `search_tool`, `list_mcp_tools`, `call_mcp_tool`, `read_skill`, `compact_context` and `execution_finish` are declared and admitted regardless of the allowlist, because they are properties of running a loop rather than capabilities the application grants; each is switched off through its own `lingxi.agent.runtime.tool.*.enabled` property instead.
+- `toolList` is the static tool allowlist; both `null` and an empty list expose no static tools, except the framework kernel tools. `search_tool`, `list_mcp_tools`, `call_mcp_tool`, `read_skill` and `compact_context` are declared and admitted regardless of the allowlist, because they are properties of running a loop rather than capabilities the application grants; each is switched off through its own `lingxi.agent.runtime.tool.*.enabled` property instead. `execution_finish` goes one step further: the framework definition in `harness-core` is declared every round and resolved ahead of any registry entry, so it has no bean, no switch, and a registered definition of the same name cannot replace it.
 - A tool must already be registered and present in the allowlist. The execution layer still checks permissions; calls that are not found or not authorized return an error result.
 - Tool names must be unique within the static registry. An executor returns `success(...)`, `err(...)`, `promise(...)` or `finish(...)`; the framework fills in the tool call ID and tool definition.
 - `timeout` is in milliseconds (`60_000L` is one minute); `<= 0` means no framework execution timeout. `maxOutput` is enforced by the default `ToolInterceptor` through `Tokenizer.truncate`; context compaction results do not go through this truncation.
@@ -164,7 +164,7 @@ AgentRequest request = AgentRequest.builder()
 - The structured annotation surface declares only constraints the framework pays out: `ToolArgumentContract.ENFORCED_KEYWORDS` is the closed list, and a test fails as soon as the schema builder emits a keyword that list does not name. Patterns, formats, exclusive bounds, multiples, defaults and nested objects are therefore absent from the annotations — write them into the model-facing `description`, or declare the schema as raw JSON and enforce it in the executor. Only the top level of `additionalProperties` is judged; a nested object's extra keys stay the executor's business. Raw schemas remain free to carry any keyword, since a remote server's `inputSchema` is not ours to narrow.
 - `ToolExecution` carries raw JSON arguments, execution/tool call/response identities, the workspace, request attributes, event metadata, Skills configuration, and MCP scope. Parsing beyond the declared contracts, semantic validation, and side effects belong to the executor implementation.
 - An executor defaults to `requiresWorkspace() == true`. Tools that only access host resources may explicitly return `false`, for example the Skills resource reader.
-- `execution_finish` is the kernel entry the model calls with no arguments to end the loop: its result type is `FINISH`, the tool round is committed like any other, and the run completes instead of starting another model round. A reply without tool calls still completes on its own. Both completions share one decision point: a tool-failure stop that already terminates the round wins, then a cancel/suspend signal, then `onBeforeComplete`. It is enabled by default and switched off through `lingxi.agent.runtime.tool.execution-finish.enabled`.
+- `execution_finish` is the kernel entry the model calls with no arguments to end the loop: its result type is `FINISH`, the tool round is committed like any other, and the run completes instead of starting another model round. A reply without tool calls still completes on its own. Both completions share one decision point: a tool-failure stop that already terminates the round wins, then a cancel/suspend signal, then `onBeforeComplete`. `com.summit.core.tool.ExecutionFinishTool` is the framework's own definition of it — declared by `ToolVisibility` every round, resolved by `ToolExecuteCommand.resolve` before the registry and anything the scope holds, and described in the `## Execution finish` section of the system prompt. It declares `ToolDefinition.executionMode = EXCLUSIVE`: a batch that also carries another tool call, or names it twice, has that call rejected (`DefaultToolExecutionManager`) while the other calls of the batch still run.
 
 ## Tool Concurrency Policy and Execution Behavior
 
@@ -185,6 +185,15 @@ Tool scheduling and read-only admission are declared orthogonally:
 | `true` / `null` (fail-safe default) | Blocked before execution (except framework kernel tools) | Tools that write files, run commands, or mutate external/remote state |
 
 The framework does not verify whether a tool actually has no side effects or isolates its writes.
+
+3. **`ToolDefinition.executionMode`** controls how a call may sit in its tool batch:
+
+| `ToolExecutionMode` | Batch condition | Applicable cases |
+| --- | --- | --- |
+| `STANDARD` / `null` (default) | Takes part in batches of any size | Ordinary tools |
+| `EXCLUSIVE` | Rejected (`REJECTED`) whenever the batch carries more than one call, checked before the policies and the executor | Calls that act on the round itself, e.g. `execution_finish` |
+
+The refusal is per call, not per batch: the batch's other calls still run and stay usable, and the rejection message tells the model to issue that call alone in a round.
 
 ### How a Batch Is Executed
 

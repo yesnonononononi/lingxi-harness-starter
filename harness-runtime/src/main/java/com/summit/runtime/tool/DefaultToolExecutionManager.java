@@ -166,6 +166,19 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                         request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED));
             }
 
+            // A call declared EXCLUSIVE tolerates no company in its batch: an entry that ends the run
+            // sharing a round with other calls would settle the execution around work requested in the
+            // same breath. The refusal is per call, not per batch — the remaining calls still run and
+            // their results stay usable, while the model is told to issue this one alone.
+            if (toolDef.executionMode() == ToolExecutionMode.EXCLUSIVE && batchSize(toolExecuteCommand) > 1) {
+                return publishEndEvent(toolExecuteCommand, request, toolDef,
+                        identified(ToolExecuteResult.rejected(
+                                        "Tool '" + toolDef.name() + "' must be the only call in its tool batch: this "
+                                                + "batch carries " + batchSize(toolExecuteCommand)
+                                                + " calls. Call it alone in a round with no other tool call."),
+                                request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED));
+            }
+
             ToolExecution toolExecution = createToolExecution(request, toolDef, toolExecuteCommand);
 
             ToolExecuteResult result = applyPolicies(toolExecution);
@@ -231,6 +244,12 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 || command.mcpToolScope().getTool(tool.name()) != null;
     }
 
+
+    /** How many calls this batch carries; a missing request list counts as none. */
+    private static int batchSize(ToolExecuteCommand command) {
+        List<ToolCallRequest> requests = command.requests();
+        return requests == null ? 0 : requests.size();
+    }
 
     private Map<String, Object> mergeMetaData(Map<String, Object> metaData, Map<String, Object> toolMetaData) {
         Map<String, Object> newMapData = new HashMap<>(Map.copyOf(metaData));

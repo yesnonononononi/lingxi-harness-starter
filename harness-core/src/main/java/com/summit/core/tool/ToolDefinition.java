@@ -24,7 +24,12 @@ public record ToolDefinition<T extends ToolExecutor>(
         String parametersJsonSchema,
         ConcurrentPolicy concurrentPolicy,
         Boolean hasSideEffects,
-        OutputTruncation outputTruncation
+        OutputTruncation outputTruncation,
+        /**
+         * How this call may sit in its tool batch: {@link ToolExecutionMode#EXCLUSIVE} refuses the
+         * call whenever the batch names anything else (see {@code DefaultToolExecutionManager}).
+         */
+        ToolExecutionMode executionMode
 ) {
 
     public ToolDefinition {
@@ -38,6 +43,7 @@ public record ToolDefinition<T extends ToolExecutor>(
         concurrentPolicy = concurrentPolicy == null ? ConcurrentPolicy.SERIAL : concurrentPolicy;
         hasSideEffects = hasSideEffects == null ? Boolean.TRUE : hasSideEffects;
         outputTruncation = outputTruncation == null ? OutputTruncation.HEAD : outputTruncation;
+        executionMode = executionMode == null ? ToolExecutionMode.STANDARD : executionMode;
     }
 
     /** Only policies that explicitly declare concurrency may join a concurrent segment. */

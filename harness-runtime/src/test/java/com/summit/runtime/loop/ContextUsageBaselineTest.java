@@ -152,9 +152,12 @@ class ContextUsageBaselineTest {
         execution.getAgentRequest().getToolSpec().setToolList(List.of("read"));
         usage.baseline(execution);
         execution.getMessages().add(UserMessageEntity.from("input"));
-        assertEquals(tokenizer.count(execution.getMessages(), List.of(tool)), usage.baseline(execution).getTotalTokens());
+        assertEquals(tokenizer.count(execution.getMessages(), List.of(tool, ExecutionFinishTool.definition())),
+                usage.baseline(execution).getTotalTokens());
         execution.getAgentRequest().getToolSpec().setToolList(List.of());
-        assertEquals(tokenizer.expected(execution.getMessages()), usage.baseline(execution).getTotalTokens());
+        assertEquals(tokenizer.count(execution.getMessages(), List.of(ExecutionFinishTool.definition())),
+                usage.baseline(execution).getTotalTokens(),
+                "the finish entry stays visible, so the baseline never drops it");
     }
 
     @Test

@@ -18,6 +18,12 @@ import java.util.Set;
  * <p>The names live here rather than next to their executors so the exemption needs no dependency
  * from {@code harness-core} up into {@code harness-kernel-tools}; the executors read these constants
  * instead of declaring their own, so a rename stays a compile error rather than a silent miss.</p>
+ *
+ * <p>One entry is not optional the way the rest are: {@link ExecutionFinishTool} ends the run and is
+ * defined by {@code harness-core} itself, with no bean and no switch behind it. {@link ToolVisibility}
+ * declares it every round and {@link ToolExecuteCommand#resolve} answers it for execution ahead of
+ * any registry entry — a model without that entry cannot say it is done and burns the remaining
+ * budget, so which definitions an application wired can never take it away.</p>
  */
 public final class KernelTools {
 

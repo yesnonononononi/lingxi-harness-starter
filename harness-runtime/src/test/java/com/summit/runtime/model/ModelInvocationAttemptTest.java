@@ -24,6 +24,7 @@ import com.summit.runtime.loop.BoundaryChecker;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
+import com.summit.core.tool.ExecutionFinishTool;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
@@ -152,7 +153,9 @@ class ModelInvocationAttemptTest {
             assertEquals("execution", commands.get(index).executionId());
             assertEquals(1, requests.get(index).getMessages().size());
             assertEquals("original input", requests.get(index).getMessages().getFirst().text());
-            assertEquals(0, requests.get(index).getTools().size());
+            assertEquals(List.of(ExecutionFinishTool.NAME),
+                    requests.get(index).getTools().stream().map(ToolDefinition::name).toList(),
+                    "only the finish entry is declared, and it is declared in every attempt");
             assertSame(requests.getFirst().getMessages(), requests.get(index).getMessages());
             assertSame(requests.getFirst().getTools(), requests.get(index).getTools());
         }

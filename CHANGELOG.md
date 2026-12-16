@@ -105,9 +105,15 @@ knew only images stores them under a plain `images` key, which `AiMessageEntity`
   tool round and completes instead of starting another model round. A reply without tool calls still
   completes on its own, and both completions go through one decision point: a tool-failure stop that
   already terminates the round wins, then a cancel/suspend signal, then `onBeforeComplete`, which may
-  still suspend or start another round. The entry is a kernel tool, declared and admitted under any
-  `toolList`, enabled by default and switched off through
-  `lingxi.agent.runtime.tool.execution-finish.enabled`.
+  still suspend or start another round. The entry is a framework constant,
+  `com.summit.core.tool.ExecutionFinishTool`: `ToolVisibility` declares it every round — even with a
+  null registry, an empty whitelist or a registered definition of the same name, which is dropped
+  rather than allowed to stand in for it — and `ToolExecuteCommand.resolve` answers it before the
+  registry and the MCP scope, so no bean, switch or replacement can leave the model without a way to
+  say it is done. The `## Execution finish` system-prompt section states when to call it, and its
+  `ToolExecutionMode.EXCLUSIVE` declaration makes it a call that must be the only one of its batch:
+  sharing the batch with another call, or naming it twice, rejects it while the other calls of the
+  batch still run. It is a kernel tool, so any `toolList` admits it.
 - Message-list replacements are counted per execution and reported to `onLoopEnd`. `Execution`
   advances a runtime-only `messagesGeneration` counter whenever the list is written through
   `setMessages(...)` — the only way to write it — so a non-append rewrite (prompt/context assembly,
