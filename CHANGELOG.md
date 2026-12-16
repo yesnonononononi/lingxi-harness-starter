@@ -100,6 +100,14 @@ knew only images stores them under a plain `images` key, which `AiMessageEntity`
 
 ### Added
 
+- An `execution_finish` kernel tool lets the model end the loop explicitly. The executor takes no
+  argument and returns a `FINISH` tool result (`ToolExecuteResult.finish(...)`); the loop commits that
+  tool round and completes instead of starting another model round. A reply without tool calls still
+  completes on its own, and both completions go through one decision point: a tool-failure stop that
+  already terminates the round wins, then a cancel/suspend signal, then `onBeforeComplete`, which may
+  still suspend or start another round. The entry is a kernel tool, declared and admitted under any
+  `toolList`, enabled by default and switched off through
+  `lingxi.agent.runtime.tool.execution-finish.enabled`.
 - Message-list replacements are counted per execution and reported to `onLoopEnd`. `Execution`
   advances a runtime-only `messagesGeneration` counter whenever the list is written through
   `setMessages(...)` — the only way to write it — so a non-append rewrite (prompt/context assembly,

@@ -148,6 +148,14 @@ public class ToolExecuteResult {
         return success(toolOutput, ToolResultType.PROMISE, toolMetaData);
     }
 
+    /**
+     * Returns a successful result that asks the loop to commit this tool round and complete the
+     * execution instead of starting another model round.
+     */
+    public static ToolExecuteResult finish(String toolOutput) {
+        return success(toolOutput, ToolResultType.FINISH);
+    }
+
     public static ToolExecuteResult err(String toolOutput) {
         return err(toolOutput, ToolResultType.NORMAL, null);
     }
@@ -207,5 +215,9 @@ public class ToolExecuteResult {
 
     public boolean isPromise() {
         return this.toolResultType == ToolResultType.PROMISE;
+    }
+
+    public boolean isFinish() {
+        return this.toolResultType == ToolResultType.FINISH;
     }
 }

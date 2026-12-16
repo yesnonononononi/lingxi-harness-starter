@@ -52,9 +52,10 @@ public interface LoopInterceptor {
     }
 
     /**
-     * Called only for a response without tool calls, after its event, messages, token accounting
-     * and transcript have been recorded, but before natural completion. This does not imply that
-     * an execution checkpoint has been persisted.
+     * Called for a final round — a reply without tool calls, or a tool round whose tools asked to
+     * finish — after its event, messages, token accounting and transcript have been recorded, but
+     * before natural completion. This does not imply that an execution checkpoint has been
+     * persisted.
      * The execution is still RUNNING. NONE allows completion; an explicit CONTINUE with next=false
      * starts another model round. Suspension/cancellation retain the committed round.
      * Do not commit the round again from this callback.
