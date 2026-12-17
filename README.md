@@ -430,22 +430,23 @@ Suspension preserves the MCP scope of that execution, and resuming the same exec
 
 ### Skills
 
-`SkillConfig` points at a host Skills directory; the default loader scans `SKILL.md` metadata and adds it to the prompt, while the actual content is read on demand by `read_skill`.
+`SkillConfig` carries one or more host Skills directories, in precedence order; the default loader scans `SKILL.md` metadata under every root and adds it to the prompt, while the actual content is read on demand by `read_skill`. The first root declaring a Skill name owns it and later roots only fill the names still missing, so a bundled catalogue can be overridden entry by entry.
 
 ```java
 import com.summit.core.conf.SkillConfig;
 import java.nio.file.Path;
+import java.util.List;
 
 AgentRequest request = AgentRequest.builder()
         .contextSpec(ContextSpec.builder()
                 .context(List.of(UserMessageEntity.from("Review the code using the project Skill"))).build())
-        .skillConfig(new SkillConfig(Path.of("D:/skills")))
+        .skillConfig(new SkillConfig(List.of(Path.of("D:/my-skills"), Path.of("D:/skills"))))
         .build();
 ```
 
 `read_skill` is a kernel tool: it is declared and admitted without an entry in `toolList`. It is enabled by default in the kernel tools module and can be disabled via `lingxi.agent.runtime.tool.read-skill.enabled`.
 
-The default `SkillResolver` depends on CommonMark; when that parsing dependency is missing, ordinary requests can still start, while Skills requests need a custom resolver/loader or the dependency added. `read_skill` is enabled by default in the kernel tools module and can be disabled via `lingxi.agent.runtime.tool.read-skill.enabled`. The default reader accesses the Skills host directory independently of the request workspace and does not execute Skill scripts automatically.
+The default `SkillResolver` depends on CommonMark; when that parsing dependency is missing, ordinary requests can still start, while Skills requests need a custom resolver/loader or the dependency added. `read_skill` is enabled by default in the kernel tools module and can be disabled via `lingxi.agent.runtime.tool.read-skill.enabled`. The default reader accesses the Skills host directories independently of the request workspace and does not execute Skill scripts automatically; a requested path has to resolve inside one of the configured roots.
 
 ### Tool images
 

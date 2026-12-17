@@ -121,7 +121,7 @@ class LoopRegressionTest {
     @Test
     void requestSkillConfigurationReachesToolBatch() throws Exception {
         Execution execution = execution();
-        SkillConfig skills = new SkillConfig(Path.of("skills").toAbsolutePath());
+        SkillConfig skills = new SkillConfig(List.of(Path.of("skills").toAbsolutePath()));
         execution.getAgentRequest().setSkillConfig(skills);
         AtomicReference<ToolExecuteCommand> captured = new AtomicReference<>();
         ToolExecutionManager tools = new ToolExecutionManager() {
@@ -142,7 +142,7 @@ class LoopRegressionTest {
         ExecutionControlSignal control = repository.register(execution.getId());
         try {
             assertEquals(LoopResult.Status.COMPLETED, new AgentLoopStepRunner(context).run(execution, control).status());
-            assertEquals(skills.getPath(), captured.get().skillConfig().getPath());
+            assertEquals(skills.getPaths(), captured.get().skillConfig().getPaths());
         } finally {
             repository.unregister(control);
         }

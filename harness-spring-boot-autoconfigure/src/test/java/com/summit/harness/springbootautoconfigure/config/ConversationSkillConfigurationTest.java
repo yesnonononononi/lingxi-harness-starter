@@ -85,7 +85,7 @@ class ConversationSkillConfigurationTest {
             assertTrue(context.getBeansOfType(SkillResolver.class).isEmpty());
             assertNotNull(context.getBean(ConversationManager.class));
             assertThrows(IllegalStateException.class,
-                    () -> context.getBean(SkillLoader.class).load(new SkillConfig(Path.of("skills"))));
+                    () -> context.getBean(SkillLoader.class).load(new SkillConfig(List.of(Path.of("skills")))));
         }
     }
 

@@ -9,13 +9,16 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.stream.Stream;
 
 /**
  * the skill loader for file system.It is valid in the local environment.
  * <p>You <strong>must</strong> manually implement the {@link SkillLoader}</p> if you want to deploy the system in the production environment
+ * <p>Every configured root is scanned. The first root declaring a Skill name owns it, later roots
+ * only add the names still missing, so precedence is the order of {@link SkillConfig#getPaths()}.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -33,19 +36,34 @@ public class FileSystemSkillLoader implements SkillLoader {
         if(skillResolver == null) {
             throw new IllegalStateException("No SkillResolver available; add CommonMark or provide a custom SkillResolver/SkillLoader");
         }
-        Path path = skillConfig.getPath();
-        ensurePathIsValid(path);
+        List<Path> roots = requireRoots(skillConfig);
 
-        try(Stream<Path> stream = Files.find(path, Integer.MAX_VALUE, (filePath, attrs) -> attrs.isRegularFile()
+        Map<String, SkillResume> byName = new LinkedHashMap<>();
+        for (Path root : roots) {
+            for (Path entry : findSkillEntries(root)) {
+                SkillResume resume = skillResolver.resolve(entry);
+                if (resume != null) {
+                    byName.putIfAbsent(resume.name(), resume);
+                }
+            }
+        }
+        return List.copyOf(byName.values());
+    }
+
+    /** The roots to scan: every one of them has to exist, an unusable configuration is an error. */
+    private List<Path> requireRoots(SkillConfig skillConfig) {
+        List<Path> roots = skillConfig == null ? null : skillConfig.getPaths();
+        if (roots == null || roots.isEmpty()) {
+            throw new IllegalArgumentException("No Skill root is configured");
+        }
+        roots.forEach(this::ensurePathIsValid);
+        return roots;
+    }
+
+    private List<Path> findSkillEntries(Path root) {
+        try(Stream<Path> stream = Files.find(root, Integer.MAX_VALUE, (filePath, attrs) -> attrs.isRegularFile()
                 && filePath.getFileName().toString().equals(SKILL_MD))){
-
-            List<Path> skills = stream.toList();
-            if(skills.isEmpty())return List.of();
-
-            return skills.stream().map(skillResolver::resolve)
-                    .filter(Objects::nonNull)
-                    .toList();
-
+            return stream.toList();
         }catch (Exception e){
             throw new RuntimeException(e);
         }

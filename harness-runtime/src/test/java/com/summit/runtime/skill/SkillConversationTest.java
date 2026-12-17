@@ -31,7 +31,7 @@ class SkillConversationTest {
         Path invalid = root.resolve("invalid/SKILL.md");
         Files.createDirectories(invalid.getParent());
         Files.writeString(invalid, "# No metadata");
-        String prompt = start(new FileSystemSkillLoader(new DefaultSkillResolver()), new SkillConfig(root));
+        String prompt = start(new FileSystemSkillLoader(new DefaultSkillResolver()), new SkillConfig(List.of(root)));
         assertTrue(prompt.contains("review: Review source"));
         assertTrue(prompt.contains(entry.toAbsolutePath().toString()));
         assertTrue(prompt.contains("`read_skill`"));
@@ -41,7 +41,33 @@ class SkillConversationTest {
     @Test
     void invalidConfiguredDirectoryIsAnErrorRatherThanAnEmptyCatalog() {
         assertThrows(IllegalArgumentException.class, () -> start(
-                new FileSystemSkillLoader(new DefaultSkillResolver()), new SkillConfig(root.resolve("absent"))));
+                new FileSystemSkillLoader(new DefaultSkillResolver()), new SkillConfig(List.of(root.resolve("absent")))));
+    }
+
+    @Test
+    void earlierRootOwnsASkillNameAndLaterRootsOnlyFillTheRest() throws Exception {
+        Path user = Files.createDirectories(root.resolve("user"));
+        Path bundled = Files.createDirectories(root.resolve("bundled"));
+        writeSkill(user, "review", "User review");
+        writeSkill(bundled, "review", "Bundled review");
+        writeSkill(bundled, "commit", "Bundled commit");
+
+        String prompt = start(new FileSystemSkillLoader(new DefaultSkillResolver()),
+                new SkillConfig(List.of(user, bundled)));
+
+        assertTrue(prompt.contains("review: User review"));
+        assertFalse(prompt.contains("Bundled review"));
+        assertTrue(prompt.contains("commit: Bundled commit"));
+    }
+
+    @Test
+    void aRootThatDoesNotExistFailsEvenWhenAnotherRootIsUsable() throws Exception {
+        Path usable = Files.createDirectories(root.resolve("usable"));
+        writeSkill(usable, "review", "User review");
+
+        assertThrows(IllegalArgumentException.class, () -> start(
+                new FileSystemSkillLoader(new DefaultSkillResolver()),
+                new SkillConfig(List.of(usable, root.resolve("absent")))));
     }
 
     @Test
@@ -49,8 +75,14 @@ class SkillConversationTest {
         FileSystemSkillLoader loader = new FileSystemSkillLoader(null);
         assertFalse(start(loader, null).contains("Skill Prompt"));
         IllegalStateException failure = assertThrows(IllegalStateException.class,
-                () -> start(loader, new SkillConfig(root)));
+                () -> start(loader, new SkillConfig(List.of(root))));
         assertTrue(failure.getMessage().contains("SkillResolver"));
+    }
+
+    private void writeSkill(Path root, String name, String description) throws Exception {
+        Path entry = root.resolve(name).resolve("SKILL.md");
+        Files.createDirectories(entry.getParent());
+        Files.writeString(entry, "---\nname: " + name + "\ndescription: " + description + "\n---\nbody");
     }
 
     private String start(FileSystemSkillLoader loader, SkillConfig config) {

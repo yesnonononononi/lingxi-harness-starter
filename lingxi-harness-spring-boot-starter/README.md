@@ -71,22 +71,25 @@ Tool timeout, output limits, execution boundary and system prompt all have defau
 
 ## Skill resources
 
-The default Skill loader scans a host-side directory for `SKILL.md` entries with `name` and
-`description` in YAML frontmatter. Set the directory on each request; `read_skill` is a kernel tool
-and needs no entry in the tool whitelist:
+The default Skill loader scans one or more host-side directories for `SKILL.md` entries with `name`
+and `description` in YAML frontmatter. Set the directories on each request, in precedence order —
+the first root declaring a name owns it and later roots only fill the rest. `read_skill` is a kernel
+tool and needs no entry in the tool whitelist:
 
 ```java
 AgentRequest.builder()
         .messages(List.of(UserMessageEntity.from("Review this project")))
-        .skillConfig(new com.summit.core.conf.SkillConfig(java.nio.file.Path.of("D:/skills")))
+        .skillConfig(new com.summit.core.conf.SkillConfig(
+                List.of(java.nio.file.Path.of("D:/my-skills"), java.nio.file.Path.of("D:/skills"))))
         .build();
 ```
 
 The system prompt lists entry paths and explains how to load them. `read_skill` accepts a required
 `path` and optional `name`, reads the entry or referenced text files, and returns their containing
-directory for resolving further references. Relative paths start at the configured Skill root.
-The default reader uses the host filesystem independently of the execution workspace and rejects
-resources outside that root, including symbolic links that escape it. It does not execute scripts.
+directory for resolving further references. Relative paths start at the first Skill root that has
+the file. The default reader uses the host filesystem independently of the execution workspace and
+rejects resources outside the configured roots, including symbolic links that escape them. It does
+not execute scripts.
 
 ```yaml
 lingxi:

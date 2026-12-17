@@ -9,6 +9,7 @@ import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.workspace.WorkspaceOptions;
 import lombok.Builder;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -39,7 +40,14 @@ public record ToolExecuteCommand(List<ToolCallRequest> requests,
     public ToolExecuteCommand {
         attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
         eventMetaData = eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
-        skillConfig = skillConfig == null ? null : new SkillConfig(skillConfig.getPath());
+        skillConfig = snapshotSkillConfig(skillConfig);
+    }
+
+    /** Copies the Skill roots so a caller mutating its own config cannot rewrite an in-flight batch. */
+    private static SkillConfig snapshotSkillConfig(SkillConfig source) {
+        if (source == null) return null;
+        List<Path> paths = source.getPaths();
+        return new SkillConfig(paths == null ? null : List.copyOf(paths));
     }
 
     /**

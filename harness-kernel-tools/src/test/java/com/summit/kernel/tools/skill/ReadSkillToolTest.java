@@ -37,11 +37,11 @@ class ReadSkillToolTest {
         Files.createDirectories(reference.getParent());
         Files.writeString(reference, "check source correctness");
 
-        ToolExecuteResult entryResult = read(root, entry.toString());
+        ToolExecuteResult entryResult = read(List.of(root), entry.toString());
         assertTrue(entryResult.isSuccess());
         assertTrue(entryResult.getToolOutput().contains("Read references/check.md"));
         assertTrue(entryResult.getToolOutput().contains(entry.getParent().toRealPath().toString()));
-        ToolExecuteResult referenceResult = read(root, "review/references/check.md");
+        ToolExecuteResult referenceResult = read(List.of(root), "review/references/check.md");
         assertTrue(referenceResult.isSuccess());
         assertTrue(referenceResult.getToolOutput().contains("check source correctness"));
     }
@@ -52,10 +52,10 @@ class ReadSkillToolTest {
         Path second = Files.createDirectories(directory.resolve("second"));
         Path secret = second.resolve("SKILL.md");
         Files.writeString(secret, "other request content");
-        ToolExecuteResult result = read(first, secret.toString());
+        ToolExecuteResult result = read(List.of(first), secret.toString());
         assertFalse(result.isSuccess());
         assertFalse(result.getToolOutput().contains("other request content"));
-        assertFalse(read(first, "../second/SKILL.md").isSuccess());
+        assertFalse(read(List.of(first), "../second/SKILL.md").isSuccess());
         assertFalse(read(null, secret.toString()).isSuccess());
     }
 
@@ -70,7 +70,7 @@ class ReadSkillToolTest {
         } catch (IOException | UnsupportedOperationException | SecurityException failure) {
             assumeTrue(false, "Symbolic links unavailable: " + failure.getMessage());
         }
-        assertFalse(read(root, link.toString()).isSuccess());
+        assertFalse(read(List.of(root), link.toString()).isSuccess());
     }
 
     @Test
@@ -106,15 +106,31 @@ class ReadSkillToolTest {
         Path root = Files.createDirectories(directory.resolve("skills"));
         for (String args : List.of("null", "{}", "{", "{\"path\":\"   \"}")) {
             assertFalse(tool.execute(ToolExecution.builder().executionId("test")
-                    .skillConfig(new SkillConfig(root)).args(args).build()).isSuccess());
+                    .skillConfig(new SkillConfig(List.of(root))).args(args).build()).isSuccess());
         }
-        assertFalse(read(root, "absent.md").isSuccess());
-        assertFalse(read(root, ".").isSuccess());
+        assertFalse(read(List.of(root), "absent.md").isSuccess());
+        assertFalse(read(List.of(root), ".").isSuccess());
     }
 
-    private ToolExecuteResult read(Path root, String path) throws Exception {
+    @Test
+    void readsFromAnyConfiguredRootAndStillRejectsEscapes() throws Exception {
+        Path user = Files.createDirectories(directory.resolve("user"));
+        Path bundled = Files.createDirectories(directory.resolve("bundled"));
+        Path entry = bundled.resolve("commit/SKILL.md");
+        Files.createDirectories(entry.getParent());
+        Files.writeString(entry, "bundled content");
+        Path outside = directory.resolve("outside.md");
+        Files.writeString(outside, "outside content");
+
+        assertTrue(read(List.of(user, bundled), entry.toString()).isSuccess());
+        assertTrue(read(List.of(user, bundled), "commit/SKILL.md").isSuccess());
+        assertFalse(read(List.of(user, bundled), outside.toString()).isSuccess());
+        assertFalse(read(List.of(user, bundled), "../outside.md").isSuccess());
+    }
+
+    private ToolExecuteResult read(List<Path> roots, String path) throws Exception {
         return tool.execute(ToolExecution.builder().executionId("test")
-                .skillConfig(root == null ? null : new SkillConfig(root))
+                .skillConfig(new SkillConfig(roots))
                 .args(mapper.writeValueAsString(Map.of("path", path))).build());
     }
 
@@ -127,7 +143,7 @@ class ReadSkillToolTest {
                 .eventMetaData(Map.of())
                 .toolSpec(ToolSpec.builder().toolList(allowed).build())
                 .responseId("1234567890123456789")
-                .skillConfig(new SkillConfig(root))
+                .skillConfig(new SkillConfig(List.of(root)))
                 .build();
     }
 }

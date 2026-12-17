@@ -85,6 +85,12 @@ constructed these types must be updated as listed.
   `ToolDefinition.readOnly()`. Callers building `ToolDefinition` for side-effect-free tools must
   now pass `.hasSideEffects(false)` explicitly instead of relying on `ConcurrentPolicy.READ_ONLY`.
 
+- **`SkillConfig` exchanged its single `path` for an ordered `paths` list.** A request can now
+  carry several host Skill roots: the first root declaring a Skill name owns it and later roots only
+  fill the names still missing, so an application can ship a bundled catalogue and still let the
+  user's directory override single entries. Callers pass `new SkillConfig(List.of(root))`;
+  `read_skill` accepts a path inside any configured root and still rejects everything outside them.
+
 ### Compatibility with stored snapshots
 
 Field removal alone would have broken every execution persisted by a previous version: the JSON
@@ -97,6 +103,10 @@ knew only images stores them under a plain `images` key, which `AiMessageEntity`
 `GeneratedAttachments` and never writes back, and a request that still carries
 `imageGenerationOptions` is read with that key ignored. Covered by `MediaAttachmentJsonTest` and by
 `ExecutionJsonTest#ignoresRetiredRequestFieldsInLegacySnapshots`.
+
+`SkillConfig` reads the retired single-root key back: a snapshot storing `{"path":"..."}` loads as
+`paths` holding that one root, instead of failing on an unknown property or silently resuming
+without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias is dropped.
 
 ### Added
 
