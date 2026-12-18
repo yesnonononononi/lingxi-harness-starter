@@ -54,7 +54,7 @@ class ReasoningEffortPlanTest {
             assertEquals("low", ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, "minimal"), model);
         }
         // xhigh and minimal make exactly the same request as high and low, so neither is listed.
-        assertEquals(List.of("off", "low", "medium", "high", "max"),
+        assertEquals(List.of("none", "low", "medium", "high", "max"),
                 ReasoningEffortPlan.distinct(ModelProtocol.ANTHROPIC));
     }
 
@@ -102,12 +102,12 @@ class ReasoningEffortPlanTest {
         assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "low", 1024) != null,
                 "a budget of 1024 is not below a cap of 1024 and must be rejected, "
                         + "instead of surfacing as an English exception when the model is built");
-        // "off" switches thinking off, so it spends no budget.
-        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "off", 512));
+        // "none" switches thinking off, so it spends no budget.
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "none", 512));
         // An adaptive model carries no budget, so the cap cannot bind.
         assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-6", "max", 4096));
         // An unknown level names the offending value.
         assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "ultra", 32768).contains("ultra"));
-        assertEquals(List.of("off"), ReasoningEffortPlan.usable(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", 1024));
+        assertEquals(List.of("none"), ReasoningEffortPlan.usable(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", 1024));
     }
 }
