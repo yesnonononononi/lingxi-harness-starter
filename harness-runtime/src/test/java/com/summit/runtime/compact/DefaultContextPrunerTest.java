@@ -5,6 +5,7 @@ import com.summit.core.conversation.message.TokenUsageEntity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.CompactionState;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
@@ -47,16 +48,19 @@ import com.summit.core.conversation.CheckpointSaver;
 /** The fallback preserves user turns, assistant findings, and the latest complete user turn. */
 class DefaultContextPrunerTest {
 
+    /** Compaction trigger every fixture request declares, unless a case states its own ratio. */
+    private static final double COMPACTION_THRESHOLD = 0.85;
+
     private final DefaultTokenizer tokenizer = new DefaultTokenizer();
     private final List<ContextUpdateEvent> events = new ArrayList<>();
 
     @Test
     void pruningKeepsPendingInputUntilAReplyAndPreservesTheRealUserTurn() {
         UserMessageEntity notification = user("new receipt").markPendingCompaction();
-        Execution execution = execution(system("system"), user("question"),
+        Execution execution = execution(2_000, system("system"), user("question"),
                 AiMessageEntity.builder().text("earlier reply").toolCalls(List.of(call("lookup", "{}"))).build(),
                 tool("lookup", "result", false, 0), notification);
-        DefaultContextPruner pruner = pruner(2_000);
+        DefaultContextPruner pruner = pruner();
         ContextCompactRequest request = new ContextCompactRequest(execution);
 
         pruner.compact(request);
@@ -77,10 +81,10 @@ class DefaultContextPrunerTest {
 
     @Test
     void keepsEveryAssistantTextAndDropsHistoricalToolArgumentsAndResults() {
-        Execution execution = history("{}", "old payload".repeat(2_000), "latest payload".repeat(50));
+        Execution execution = history(2_000, "{}", "old payload".repeat(2_000), "latest payload".repeat(50));
         List<Message> original = new ArrayList<>(execution.getMessages());
 
-        assertTrue(pruner(2_000).compact(new ContextCompactRequest(execution)));
+        assertTrue(pruner().compact(new ContextCompactRequest(execution)));
 
         assertEquals(List.of("earlier finding", "latest reasoning"), assistantTexts(execution));
         assertEquals(1, execution.getCompactionState().pruneGeneration());
@@ -94,9 +98,9 @@ class DefaultContextPrunerTest {
 
     @Test
     void largeHistoricalArgumentsAreRemovedWithoutReducingTheLatestTurn() {
-        Execution execution = history("x".repeat(10_000), "old output", "latest output");
+        Execution execution = history(1_000, "x".repeat(10_000), "old output", "latest output");
 
-        assertTrue(pruner(1_000).compact(new ContextCompactRequest(execution)));
+        assertTrue(pruner().compact(new ContextCompactRequest(execution)));
 
         assertEquals(1, execution.getCompactionState().pruneGeneration());
         assertEquals(List.of("earlier finding", "latest reasoning"), assistantTexts(execution));
@@ -110,10 +114,10 @@ class DefaultContextPrunerTest {
 
     @Test
     void removesHistoricalAssistantWithoutTextWhenItsCallsAreDropped() {
-        Execution execution = history("x".repeat(10_000), "old output", "latest output");
+        Execution execution = history(1_000, "x".repeat(10_000), "old output", "latest output");
         ((AiMessageEntity) execution.getMessages().get(2)).setText(null);
 
-        pruner(1_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         assertEquals(List.of("latest reasoning"), assistantTexts(execution));
         assertEquals(5, execution.getMessages().size());
@@ -123,11 +127,11 @@ class DefaultContextPrunerTest {
     void preservesEveryResultOfTheLatestParallelCallWithoutAnOutputCap() {
         ToolMessageEntity first = tool("a", "a".repeat(15_000), false, 0);
         ToolMessageEntity second = tool("b", "b".repeat(15_000), false, 0);
-        Execution execution = execution(system("system"), user("question"),
+        Execution execution = execution(20_000, system("system"), user("question"),
                 AiMessageEntity.builder().text("parallel work").toolCalls(List.of(
                         call("a", "{}"), call("b", "{}"))).build(), first, second);
 
-        assertFalse(pruner(20_000).compact(new ContextCompactRequest(execution)));
+        assertFalse(pruner().compact(new ContextCompactRequest(execution)));
 
         assertSame(first, findTool(execution, "a"));
         assertSame(second, findTool(execution, "b"));
@@ -136,11 +140,11 @@ class DefaultContextPrunerTest {
 
     @Test
     void cannotDiscardTheLatestLargeOutputToMakeTheContextFit() {
-        Execution execution = history("{}", "old output", "latest output".repeat(2_000));
+        Execution execution = history(1_000, "{}", "old output", "latest output".repeat(2_000));
         List<Message> original = execution.getMessages();
 
         TokenBudgetExceededException error = assertThrows(TokenBudgetExceededException.class,
-                () -> pruner(1_000).compact(new ContextCompactRequest(execution)));
+                () -> pruner().compact(new ContextCompactRequest(execution)));
 
         assertTrue(error.getMessage().contains("Increase the context budget"));
         assertTrue(error.getMessage().contains("Protected messages"));
@@ -152,13 +156,13 @@ class DefaultContextPrunerTest {
 
     @Test
     void protectedMessagesAndAssistantTextOverflowFailsAtomically() {
-        Execution execution = execution(system("s".repeat(4_000)), user("u".repeat(4_000)),
+        Execution execution = execution(1_000, system("s".repeat(4_000)), user("u".repeat(4_000)),
                 AiMessageEntity.builder().text("older discovery".repeat(500)).build(),
                 AiMessageEntity.builder().text("latest answer").build());
         List<Message> original = execution.getMessages();
 
         assertThrows(TokenBudgetExceededException.class,
-                () -> pruner(1_000).compact(new ContextCompactRequest(execution)));
+                () -> pruner().compact(new ContextCompactRequest(execution)));
 
         assertSame(original, execution.getMessages());
         assertEquals(0, execution.getCompactionState().pruneGeneration());
@@ -171,14 +175,14 @@ class DefaultContextPrunerTest {
         SystemMessageEntity attachment = system("business state");
         UserMessageEntity first = user("first");
         UserMessageEntity interleaved = user("injected input");
-        Execution execution = execution(leading, first,
+        Execution execution = execution(2_000, leading, first,
                 AiMessageEntity.builder().text("earlier finding")
                         .toolCalls(List.of(call("a", "{}"), call("b", "{}"))).build(),
                 tool("a", "a".repeat(9_000), false, 0), interleaved,
                 tool("b", "b".repeat(9_000), false, 0), attachment,
                 AiMessageEntity.builder().text("latest answer").build());
 
-        pruner(2_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         List<Message> messages = execution.getMessages();
         assertSame(leading, messages.get(0));
@@ -194,8 +198,8 @@ class DefaultContextPrunerTest {
     void historicalProjectionIsIdempotentRegardlessOfArgumentSize() {
         for (String arguments : List.of("{}", "x".repeat(10_000))) {
             events.clear();
-            Execution execution = history(arguments, "old output".repeat(1_000), "latest output");
-            DefaultContextPruner pruner = pruner(1_000);
+            Execution execution = history(1_000, arguments, "old output".repeat(1_000), "latest output");
+            DefaultContextPruner pruner = pruner();
             assertTrue(pruner.compact(new ContextCompactRequest(execution)));
             List<Message> first = new ArrayList<>(execution.getMessages());
             int stage = execution.getCompactionState().pruneGeneration();
@@ -211,9 +215,9 @@ class DefaultContextPrunerTest {
     @ValueSource(strings = {"[output omitted: example]\n", "[output omitted: ", "[output omitted: 1B / exit=0]"})
     void historicalOutputsAreDroppedRegardlessOfTheirSpelling(String prefix) {
         String payload = prefix + "9".repeat(30_000) + "]";
-        Execution execution = history("{}", payload, "latest output");
+        Execution execution = history(1_000, "{}", payload, "latest output");
 
-        pruner(1_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         assertFalse(hasTool(execution, "old"));
         assertEquals("latest output", findTool(execution, "latest").text());
@@ -221,12 +225,12 @@ class DefaultContextPrunerTest {
 
     @Test
     void removesStaleThinkingWithoutChangingSourceSnapshotOrToolArguments() {
-        Execution execution = history("{\"key\":42}", "old output", "latest output");
+        Execution execution = history(2_000, "{\"key\":42}", "old output", "latest output");
         AiMessageEntity original = lastAi(execution);
         original.setThinking("signed reasoning");
         original.setAttributes(Map.of("thinking_signature", "signature", "redacted_thinking", "encrypted"));
 
-        pruner(2_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         AiMessageEntity rewritten = lastAi(execution);
         assertNull(rewritten.getThinking());
@@ -239,13 +243,13 @@ class DefaultContextPrunerTest {
 
     @Test
     void incompleteGroupDefersTheWholeRewriteWithoutInvalidatingItsSignedPrefix() {
-        Execution execution = history("{}", "old output".repeat(2_000), "latest output");
+        Execution execution = history(20_000, "{}", "old output".repeat(2_000), "latest output");
         execution.getMessages().removeLast();
         lastAi(execution).setThinking("pending reasoning");
         lastAi(execution).setAttributes(Map.of("thinking_signature", "signed"));
         List<Message> original = execution.getMessages();
 
-        assertFalse(pruner(20_000).compact(new ContextCompactRequest(execution)));
+        assertFalse(pruner().compact(new ContextCompactRequest(execution)));
 
         assertSame(original, execution.getMessages());
         assertEquals("pending reasoning", lastAi(execution).getThinking());
@@ -255,13 +259,13 @@ class DefaultContextPrunerTest {
 
     @Test
     void oversizedIncompleteGroupFailsWithoutChangingItsPendingCall() {
-        Execution execution = execution(system("system"), user("question"),
+        Execution execution = execution(1_000, system("system"), user("question"),
                 AiMessageEntity.builder().text("x".repeat(6_000))
                         .toolCalls(List.of(call("pending", "{}"))).build());
         List<Message> original = execution.getMessages();
 
         assertThrows(TokenBudgetExceededException.class,
-                () -> pruner(1_000).compact(new ContextCompactRequest(execution)));
+                () -> pruner().compact(new ContextCompactRequest(execution)));
 
         assertSame(original, execution.getMessages());
         assertPairedEvents();
@@ -269,11 +273,10 @@ class DefaultContextPrunerTest {
 
     @Test
     void checkpointPrunesAgainAsNewWorkingGroupsAccumulate() {
-        AgentConfig config = AgentConfig.builder().maxTokens(2_000).build();
-        DefaultContextPruner pruner = new DefaultContextPruner(config, reporter(2_000));
-        BoundaryChecker checker = new BoundaryChecker(config, tokenizer,
+        DefaultContextPruner pruner = pruner();
+        BoundaryChecker checker = new BoundaryChecker(AgentConfig.builder().build(), tokenizer,
                 DefaultConversationManager.builder().contextAttachmentProvider(id -> Optional.empty()).build(), pruner, null, null, null);
-        Execution execution = history("{}", "old output".repeat(2_000), "tiny latest result");
+        Execution execution = history(2_000, "{}", "old output".repeat(2_000), "tiny latest result");
 
         checker.before(TokenUsageEntity.empty(), execution);
         assertEquals(1, execution.getCompactionState().pruneGeneration());
@@ -294,17 +297,17 @@ class DefaultContextPrunerTest {
     @Test
     void terminalOverflowEscapesTheSummaryFailureFallback() {
         AtomicInteger modelCalls = new AtomicInteger();
-        AgentConfig config = AgentConfig.builder().maxTokens(1_000).build();
+        AgentConfig config = AgentConfig.builder().build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(id -> Optional.empty()).build();
-        ContextUsageReporter usage = reporter(1_000);
+        ContextUsageReporter usage = reporter();
         DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             modelCalls.incrementAndGet();
             throw new IllegalStateException("offline model failure");
         }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
         BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
-                new DefaultContextPruner(config, usage), compacter, null, null);
-        Execution execution = history("{}", "old output", "latest output".repeat(1_000));
+                new DefaultContextPruner(usage), compacter, null, null);
+        Execution execution = history(1_000, "{}", "old output", "latest output".repeat(1_000));
 
         assertThrows(TokenBudgetExceededException.class, () -> checker.before(TokenUsageEntity.empty(), execution));
 
@@ -315,10 +318,9 @@ class DefaultContextPrunerTest {
 
     @Test
     void businessAttachmentIsProtectedAndDoesNotDuplicateOnAnotherPass() {
-        Execution execution = history("x".repeat(10_000), "old output", "latest output");
+        Execution execution = history(1_000, "x".repeat(10_000), "old output", "latest output");
         ContextAttachmentProvider attachments = id -> Optional.of("authoritative business plan");
-        DefaultContextPruner pruner = new DefaultContextPruner(
-                AgentConfig.builder().maxTokens(1_000).build(), reporter(1_000), attachments);
+        DefaultContextPruner pruner = new DefaultContextPruner(reporter(), attachments);
 
         assertTrue(pruner.compact(new ContextCompactRequest(execution)));
         assertFalse(pruner.compact(new ContextCompactRequest(execution)));
@@ -331,10 +333,9 @@ class DefaultContextPrunerTest {
 
     @Test
     void businessAttachmentIsIncludedInTheTerminalBudgetCheck() {
-        Execution execution = history("{}", "old output", "latest output");
+        Execution execution = history(1_000, "{}", "old output", "latest output");
         List<Message> original = execution.getMessages();
-        DefaultContextPruner pruner = new DefaultContextPruner(
-                AgentConfig.builder().maxTokens(1_000).build(), reporter(1_000),
+        DefaultContextPruner pruner = new DefaultContextPruner(reporter(),
                 id -> Optional.of("business plan".repeat(1_000)));
 
         assertThrows(TokenBudgetExceededException.class, () -> pruner.compact(new ContextCompactRequest(execution)));
@@ -345,8 +346,8 @@ class DefaultContextPrunerTest {
 
     @Test
     void anotherSmallGroupInTheLatestTurnIsKeptInFull() {
-        Execution execution = history("x".repeat(10_000), "old output", "latest output");
-        DefaultContextPruner pruner = pruner(1_000);
+        Execution execution = history(1_000, "x".repeat(10_000), "old output", "latest output");
+        DefaultContextPruner pruner = pruner();
         pruner.compact(new ContextCompactRequest(execution));
 
         execution.getMessages().add(AiMessageEntity.builder().text("new finding")
@@ -363,10 +364,10 @@ class DefaultContextPrunerTest {
 
     @Test
     void orphanResultsAreRemovedWithoutDroppingAssistantFindings() {
-        Execution execution = execution(system("system"), user("question"),
+        Execution execution = execution(1_000, system("system"), user("question"),
                 tool("orphan", "unpaired", false, null), AiMessageEntity.builder().text("finding").build());
 
-        assertTrue(pruner(1_000).compact(new ContextCompactRequest(execution)));
+        assertTrue(pruner().compact(new ContextCompactRequest(execution)));
 
         assertEquals(List.of("finding"), assistantTexts(execution));
         assertEquals(3, execution.getMessages().size());
@@ -374,11 +375,11 @@ class DefaultContextPrunerTest {
 
     @Test
     void invalidToolPairFailsInsteadOfPublishingAPartialRewrite() {
-        Execution execution = execution(system("system"), tool("late", "result", false, null),
+        Execution execution = execution(1_000, system("system"), tool("late", "result", false, null),
                 AiMessageEntity.builder().toolCalls(List.of(call("late", "{}"))).build());
         List<Message> original = execution.getMessages();
 
-        assertThrows(IllegalStateException.class, () -> pruner(1_000).compact(new ContextCompactRequest(execution)));
+        assertThrows(IllegalStateException.class, () -> pruner().compact(new ContextCompactRequest(execution)));
 
         assertSame(original, execution.getMessages());
         assertPairedEvents();
@@ -386,9 +387,9 @@ class DefaultContextPrunerTest {
 
     @Test
     void emptyContextStillClosesTheEventPair() {
-        Execution execution = execution();
+        Execution execution = execution(1_000);
 
-        assertFalse(pruner(1_000).compact(new ContextCompactRequest(execution)));
+        assertFalse(pruner().compact(new ContextCompactRequest(execution)));
 
         assertPairedEvents();
     }
@@ -396,14 +397,14 @@ class DefaultContextPrunerTest {
     @Test
     void irreducibleOverflowStopsTheActualLoopBeforeInvokingTheMainModel() {
         AtomicInteger mainCalls = new AtomicInteger();
-        AgentConfig config = AgentConfig.builder().maxTokens(1_000).build();
+        AgentConfig config = AgentConfig.builder().build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
-                new DefaultContextPruner(config, reporter(1_000)), null, null, null);
+                new DefaultContextPruner(reporter()), null, null, null);
 
         RuntimeContext context = RuntimeContext.builder()
                 .conversationManager(conversations)
-                .tokenizer(tokenizer).usage(reporter(1_000))
+                .tokenizer(tokenizer).usage(reporter())
                 .runtimeBoundaryChecker(checker)
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of()))
                 .invoker(new DefaultChatModelInvoker(request -> {
@@ -412,7 +413,7 @@ class DefaultContextPrunerTest {
                 }))
                 .build();
 
-        Execution execution = history("{}", "old output", "latest output".repeat(1_000));
+        Execution execution = history(1_000, "{}", "old output", "latest output".repeat(1_000));
 
         assertThrows(TokenBudgetExceededException.class, () -> new AgentLoopStepRunner(context)
                 .run(execution, new ExecutionControlSignal(execution.getId())));
@@ -423,8 +424,8 @@ class DefaultContextPrunerTest {
 
     @Test
     void snapshotRestorationKeepsTheCompleteLatestUserTurn() throws Exception {
-        Execution execution = history("x".repeat(10_000), "old output", "latest output");
-        DefaultContextPruner pruner = pruner(1_000);
+        Execution execution = history(1_000, "x".repeat(10_000), "old output", "latest output");
+        DefaultContextPruner pruner = pruner();
         pruner.compact(new ContextCompactRequest(execution));
 
         ObjectMapper mapper = ExecutionJson.newObjectMapper();
@@ -443,14 +444,14 @@ class DefaultContextPrunerTest {
 
     @Test
     void completeLatestTurnIsRetainedEvenWhenItOccupiesMostOfTheContextBelowThreshold() {
-        Execution execution = history("{}", "old output", "x".repeat(1_800));
+        Execution execution = history(1_000, "{}", "old output", "x".repeat(1_800));
         AiMessageEntity another = AiMessageEntity.builder().text("next action")
                 .toolCalls(List.of(call("next", "{\"pid\":42}"))).build();
         ToolMessageEntity result = tool("next", "complete result", false, 0);
         execution.getMessages().add(another);
         execution.getMessages().add(result);
 
-        pruner(1_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         assertEquals(1, execution.getCompactionState().pruneGeneration());
         assertEquals("x".repeat(1_800), findTool(execution, "latest").text());
@@ -467,10 +468,10 @@ class DefaultContextPrunerTest {
                 .toolCalls(List.of(call("a", "{\"path\":\"file\"}"), call("b", "{\"pid\":42}"))).build();
         ToolMessageEntity a = tool("a", "full file result", false, 0);
         ToolMessageEntity b = tool("b", "full process result", true, 7);
-        Execution execution = execution(system("system"), user("question"), earlier, latest,
+        Execution execution = execution(1_000, system("system"), user("question"), earlier, latest,
                 b, tool("discarded", "delayed old result", false, 0), a);
         List<Message> original = new ArrayList<>(execution.getMessages());
-        DefaultContextPruner pruner = pruner(1_000);
+        DefaultContextPruner pruner = pruner();
 
         assertTrue(pruner.compact(new ContextCompactRequest(execution)));
 
@@ -486,11 +487,11 @@ class DefaultContextPrunerTest {
 
     @Test
     void latestPlainAnswerIsKeptWhileEarlierCallsInThatTurnAreRemoved() {
-        Execution execution = execution(system("system"), user("question"),
+        Execution execution = execution(1_000, system("system"), user("question"),
                 AiMessageEntity.builder().toolCalls(List.of(call("old", "x".repeat(6_000)))).build(),
                 tool("old", "old result", false, 0), AiMessageEntity.builder().text("final finding").build());
 
-        pruner(1_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         assertEquals(List.of("final finding"), assistantTexts(execution));
         assertEquals(3, execution.getMessages().size());
@@ -499,16 +500,15 @@ class DefaultContextPrunerTest {
 
     @Test
     void reachingConfiguredThresholdTriggersLatestTurnReductionEvenBelowTheHardBudget() {
-        Execution execution = execution(system("s".repeat(300)), user("question"),
+        Execution execution = execution(1_000, system("s".repeat(300)), user("question"),
                 AiMessageEntity.builder().text("first action").toolCalls(List.of(call("old", "{}"))).build(),
                 tool("old", "x".repeat(1_500), false, 0), AiMessageEntity.builder().text("latest finding").build());
         int tokens = tokenizer.count(execution.getMessages());
-        AgentConfig config = AgentConfig.builder().maxTokens(1_000)
-                .squeezeThreshold(new AgentConfig.ProgressiveSqueezePolicy(
-                        new AgentConfig.ModelSqueeze(tokens / 1_000.0))).build();
-        assertTrue(tokens < 850, "the configured threshold must differ from the default and hard budget");
+        // The request declares a trigger at exactly the occupancy this fixture reaches.
+        withWindow(execution, window(1_000, tokens / 1_000.0));
+        assertTrue(tokens < 850, "the declared threshold must differ from the default and hard budget");
 
-        new DefaultContextPruner(config, reporter(1_000)).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         assertFalse(hasTool(execution, "old"));
         assertEquals(List.of("first action", "latest finding"), assistantTexts(execution));
@@ -516,17 +516,38 @@ class DefaultContextPrunerTest {
         assertTrue(tokenizer.count(execution.getMessages()) < tokens);
     }
 
+    /** The pruner reads the request window on every call, so the next call judges by the revision. */
+    @Test
+    void aWindowRevisedAfterTheFirstCallGovernsTheNextPrune() {
+        Execution execution = execution(20_000, system("s".repeat(300)), user("question"),
+                AiMessageEntity.builder().text("first action").toolCalls(List.of(call("old", "{}"))).build(),
+                tool("old", "x".repeat(1_500), false, 0), AiMessageEntity.builder().text("latest finding").build());
+        int tokens = tokenizer.count(execution.getMessages());
+
+        assertFalse(pruner().compact(new ContextCompactRequest(execution)),
+                "a request whose window has room keeps the history as it is");
+        assertTrue(hasTool(execution, "old"));
+
+        // The application states a budget the very same context now fills.
+        withWindow(execution, window(tokens));
+
+        assertTrue(pruner().compact(new ContextCompactRequest(execution)),
+                "the next call judges by the revised window");
+        assertFalse(hasTool(execution, "old"));
+        assertEquals(2, execution.getCompactionState().pruneGeneration());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {450, 451})
     void latestTurnAtOrBelowHalfCannotBeReducedDespiteReclaimableToolContent(int protectedTokens) {
         // Latest turn: 10 user tokens + 10 assistant tokens + 1 tool-name token + 429 output tokens = 450.
-        Execution execution = execution(system("s".repeat(protectedTokens * 3)), user("u".repeat(30)),
+        Execution execution = execution(1_000, system("s".repeat(protectedTokens * 3)), user("u".repeat(30)),
                 AiMessageEntity.builder().text("a".repeat(30)).toolCalls(List.of(call("old", "{}"))).build(),
                 tool("old", "x".repeat(429 * 3), false, 0), AiMessageEntity.builder().text("").build());
         List<Message> original = execution.getMessages();
 
         TokenBudgetExceededException error = assertThrows(TokenBudgetExceededException.class,
-                () -> pruner(1_000).compact(new ContextCompactRequest(execution)));
+                () -> pruner().compact(new ContextCompactRequest(execution)));
 
         assertTrue(error.getMessage().contains("does not occupy more than half"));
         assertSame(original, execution.getMessages());
@@ -536,7 +557,7 @@ class DefaultContextPrunerTest {
 
     @Test
     void overflowAfterReducingLatestTurnPreservesMessagesAndPersistedState() {
-        Execution execution = execution(system("system"), user("question"),
+        Execution execution = execution(1_000, system("system"), user("question"),
                 AiMessageEntity.builder().text("first action").toolCalls(List.of(call("old", "{}"))).build(),
                 tool("old", "x".repeat(6_000), false, 0),
                 AiMessageEntity.builder().text("latest action").toolCalls(List.of(call("latest", "{}"))).build(),
@@ -545,7 +566,7 @@ class DefaultContextPrunerTest {
         execution.setCompactionState(state);
         List<Message> original = execution.getMessages();
 
-        assertThrows(TokenBudgetExceededException.class, () -> pruner(1_000).compact(new ContextCompactRequest(execution)));
+        assertThrows(TokenBudgetExceededException.class, () -> pruner().compact(new ContextCompactRequest(execution)));
 
         assertSame(original, execution.getMessages());
         assertSame(state, execution.getCompactionState());
@@ -555,7 +576,7 @@ class DefaultContextPrunerTest {
 
     @Test
     void priorSecondStageDoesNotForceRemovalOfToolsFromANewUserTurn() {
-        Execution execution = history("{}", "old output", "latest output");
+        Execution execution = history(1_000, "{}", "old output", "latest output");
         execution.setCompactionState(CompactionState.none().withPruneGeneration(2));
         execution.getMessages().add(user("new user turn"));
         AiMessageEntity first = AiMessageEntity.builder().text("first action")
@@ -566,7 +587,7 @@ class DefaultContextPrunerTest {
                 .toolCalls(List.of(call("second", "{}"))).build());
         execution.getMessages().add(tool("second", "full second result", false, 0));
 
-        pruner(1_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         assertFalse(hasTool(execution, "latest"));
         assertEquals("full first result", findTool(execution, "first").text());
@@ -577,9 +598,9 @@ class DefaultContextPrunerTest {
     @Test
     void successfulSummariesStillOverTheHardBudgetCannotEscapeToTheMainModel() {
         AtomicInteger summaryCalls = new AtomicInteger();
-        AgentConfig config = AgentConfig.builder().maxTokens(1_000).maxSummaryAttempts(2).build();
+        AgentConfig config = AgentConfig.builder().build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        ContextUsageReporter usage = reporter(1_000);
+        ContextUsageReporter usage = reporter();
         DefaultModelCompacter summaries = TestCompactionModels.compacter(request -> {
             summaryCalls.incrementAndGet();
             return ChatResponseEntity.builder().aiMessageEntity(AiMessageEntity.builder()
@@ -588,9 +609,11 @@ class DefaultContextPrunerTest {
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
 
         BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
-                new DefaultContextPruner(config, usage), summaries, null, null);
-        Execution execution = execution(system("system"), user("protected input".repeat(1_000)),
+                new DefaultContextPruner(usage), summaries, null, null);
+        Execution execution = execution(1_000, system("system"), user("protected input".repeat(1_000)),
                 AiMessageEntity.builder().text("latest finding").build());
+        // This request allows two summarize attempts per trigger window.
+        withWindow(execution, window(1_000).toBuilder().summaryAttempts(2).build());
 
         assertThrows(TokenBudgetExceededException.class, () -> checker.before(TokenUsageEntity.empty(), execution));
 
@@ -603,7 +626,7 @@ class DefaultContextPrunerTest {
     @Test
     void pruneKeepsOnlyTheNewestDynamicContextBlock() {
         UserMessageEntity newest = UserMessageEntity.from("<context> NEWEST").markContextContract();
-        Execution execution = execution(
+        Execution execution = execution(20_000,
                 SystemMessageEntity.builder().text("LEADING").build(),
                 UserMessageEntity.from("<context> OLDEST").markContextContract(),
                 UserMessageEntity.from("first question"),
@@ -611,7 +634,7 @@ class DefaultContextPrunerTest {
                 newest,
                 UserMessageEntity.from("second question"));
 
-        pruner(20_000).compact(new ContextCompactRequest(execution));
+        pruner().compact(new ContextCompactRequest(execution));
 
         List<UserMessageEntity> blocks = execution.getMessages().stream()
                 .filter(UserMessageEntity.class::isInstance)
@@ -623,7 +646,7 @@ class DefaultContextPrunerTest {
                 "the newest block survives: pruning must never drop the live background knowledge");
         assertTrue(execution.getMessages().stream().anyMatch(message -> "second question".equals(message.text())),
                 "the current user turn is still there");
-        assertFalse(pruner(20_000).compact(new ContextCompactRequest(execution)),
+        assertFalse(pruner().compact(new ContextCompactRequest(execution)),
                 "a second pass has nothing left to drop, so the prune reports no change");
     }
 
@@ -635,7 +658,7 @@ class DefaultContextPrunerTest {
      */
     @Test
     void anInjectedImageTurnDoesNotBecomeTheUserAnchor() {
-        Execution execution = execution(system("system"),
+        Execution execution = execution(1_000, system("system"),
                 user("earlier question"),
                 AiMessageEntity.builder().text("earlier finding")
                         .toolCalls(List.of(call("old", "x".repeat(10_000)))).build(),
@@ -645,7 +668,7 @@ class DefaultContextPrunerTest {
                 tool("lookup", "result", false, 0),
                 UserMessageEntity.from("image").markRuntimeAuthored(UserMessageEntity.TOOL_IMAGE));
 
-        assertTrue(pruner(1_000).compact(new ContextCompactRequest(execution)));
+        assertTrue(pruner().compact(new ContextCompactRequest(execution)));
 
         assertTrue(hasTool(execution, "lookup"), "the tool round of the real question must survive");
         assertFalse(hasTool(execution, "old"), "the earlier round is the one that gets pruned");
@@ -653,12 +676,13 @@ class DefaultContextPrunerTest {
                 .filter(UserMessageEntity.class::isInstance).map(Message::text).toList());
     }
 
-    private DefaultContextPruner pruner(int budget) {
-        return new DefaultContextPruner(AgentConfig.builder().maxTokens(budget).build(), reporter(budget));
+    /** Pruner over the reporter that captures this test's context events. */
+    private DefaultContextPruner pruner() {
+        return new DefaultContextPruner(reporter());
     }
 
-    private ContextUsageReporter reporter(int budget) {
-        return new ContextUsageReporter(tokenizer, budget, new ContextEventPublisher(List.of(new ContextListener() {
+    private ContextUsageReporter reporter() {
+        return new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of(new ContextListener() {
             @Override public int order() { return 0; }
             @Override
             public void onContextUpdated(ContextUpdateEvent event) {
@@ -674,8 +698,44 @@ class DefaultContextPrunerTest {
         events.forEach(event -> assertEquals(ContextUpdateEvent.Band.PRUNE, event.getBand()));
     }
 
-    static Execution history(String arguments, String oldOutput, String latestOutput) {
-        return execution(system("system"), user("question"),
+    /**
+     * The context window a fixture request declares: the given input budget and the 0.85 trigger.
+     *
+     * @param inputTokens input token budget of one model request
+     */
+    private static ContextWindow window(int inputTokens) {
+        return window(inputTokens, COMPACTION_THRESHOLD);
+    }
+
+    /**
+     * The context window a fixture request declares: an input budget and the occupancy ratio that
+     * starts compaction.
+     *
+     * @param inputTokens         input token budget of one model request
+     * @param compactionThreshold occupancy ratio in (0,1) that opens the compaction band
+     */
+    private static ContextWindow window(int inputTokens, double compactionThreshold) {
+        return ContextWindow.builder().inputTokens(inputTokens)
+                .compactionThreshold(compactionThreshold).build();
+    }
+
+    /**
+     * Re-declares the context window of a fixture request, for a case that revises it after the build.
+     *
+     * @param execution the execution whose request carries the window
+     * @param window    the window the request declares from now on
+     */
+    private static void withWindow(Execution execution, ContextWindow window) {
+        execution.getAgentRequest().getContextSpec().setContextWindow(window);
+    }
+
+    /**
+     * History whose request declares the given input budget and the 0.85 compaction trigger.
+     *
+     * @param inputTokens input token budget of one model request
+     */
+    static Execution history(int inputTokens, String arguments, String oldOutput, String latestOutput) {
+        return execution(inputTokens, system("system"), user("question"),
                 AiMessageEntity.builder().text("earlier finding").toolCalls(List.of(call("old", arguments))).build(),
                 tool("old", oldOutput, true, 7),
                 user("follow-up"),
@@ -684,12 +744,19 @@ class DefaultContextPrunerTest {
                 tool("latest", latestOutput, false, 0));
     }
 
-    static Execution execution(Message... messages) {
+    /**
+     * Execution whose request declares the given input budget and the 0.85 compaction trigger, so
+     * every component reads the window from the request instead of a start-up singleton.
+     *
+     * @param inputTokens input token budget of one model request
+     */
+    static Execution execution(int inputTokens, Message... messages) {
         List<Message> copy = new ArrayList<>(List.of(messages));
         return Execution.builder().id("two-stage")
                 .agentRequest(AgentRequest.builder()
                         .contextSpec(ContextSpec.builder()
                                 .context(copy)
+                                .contextWindow(window(inputTokens))
                                 .build())
                         .build()).messages(copy).build();
     }

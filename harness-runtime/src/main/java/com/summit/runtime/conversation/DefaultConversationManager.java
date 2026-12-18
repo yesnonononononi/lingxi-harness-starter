@@ -37,10 +37,6 @@ public class DefaultConversationManager implements ConversationManager {
     private static final int PREFIX_CHANGED_PARTIAL_TEXT_MAX_LENGTH = 100;
 
     /**
-     * Fallback context cap for the convenience constructors; the Spring bean passes the real one.
-     */
-    private static final int DEFAULT_MAX_TOKENS = 1_024_000;
-    /**
      * How many live per-round context blocks may sit in an uncompacted history before the manager
      * starts complaining.
      */
@@ -64,7 +60,6 @@ public class DefaultConversationManager implements ConversationManager {
     private final Supplier<PromptAssembler> promptAssemblerFactory;
 
     private final Tokenizer tokenizer;
-    private final int maxTokens;
     private final int maxLiveContextBlocks;
     private final ContextRebuilder contextRebuilder;
     private final ConversationTranscriptSink conversationTranscriptSink;
@@ -97,7 +92,6 @@ public class DefaultConversationManager implements ConversationManager {
      */
     @Builder
     private DefaultConversationManager(Tokenizer tokenizer,
-                                       int maxTokens,
                                        int maxLiveContextBlocks,
                                        ContextAttachmentProvider contextAttachmentProvider,
                                        ConversationTranscriptSink conversationTranscriptSink,
@@ -105,7 +99,6 @@ public class DefaultConversationManager implements ConversationManager {
                                        SkillLoader skillLoader,
                                        ContextEventPublisher contextEventPublisher
     ) {
-        this.maxTokens = maxTokens > 0 ? maxTokens : DEFAULT_MAX_TOKENS;
         this.maxLiveContextBlocks = maxLiveContextBlocks > 0 ? maxLiveContextBlocks : DEFAULT_MAX_LIVE_CONTEXT_BLOCKS;
         this.tokenizer = tokenizer == null ? new DefaultTokenizer() : tokenizer;
         this.conversationTranscriptSink = conversationTranscriptSink;
@@ -115,7 +108,7 @@ public class DefaultConversationManager implements ConversationManager {
                 promptAssemblerFactory == null ? SystemPromptAssembler::new : promptAssemblerFactory;
         ContextAttachmentProvider attachmentProvider =
                 contextAttachmentProvider == null ? ContextAttachmentProvider.NONE : contextAttachmentProvider;
-        this.contextRebuilder = new ContextRebuilder(this.tokenizer, this.maxTokens, attachmentProvider);
+        this.contextRebuilder = new ContextRebuilder(this.tokenizer, attachmentProvider);
         this.skillLoader = skillLoader;
         this.contextEventPublisher = contextEventPublisher == null ? EMPTY_CONTEXT_EVENTS : contextEventPublisher;
 
@@ -339,8 +332,8 @@ public class DefaultConversationManager implements ConversationManager {
                 && (live == maxLiveContextBlocks + 1 || live % maxLiveContextBlocks == 0);
         if (crossed) {
             log.warn("Uncompacted history holds {} dynamic context blocks (limit {}): the per-round "
-                            + "context is piling up. Lower compactionThreshold or enable the context "
-                            + "pruner. executionId: {}",
+                            + "context is piling up. Declare a smaller contextWindow threshold on the request "
+                            + "or enable the context pruner. executionId: {}",
                     live, maxLiveContextBlocks, execution.getId());
         }
     }

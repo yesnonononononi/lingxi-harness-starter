@@ -47,9 +47,9 @@ public class AgentLoopStepRunner {
     public AgentLoopStepRunner(RuntimeContext context) {
         this.context = context;
         this.modelRequests = new ModelRequestFactory(context);
-        this.toolImageInjection = new ToolImageInjection(context.getImageWindow(), context.modelVisionSupported());
+        this.toolImageInjection = new ToolImageInjection(context.modelVisionSupported());
         this.usage = context.getUsage() == null
-                ? new ContextUsageReporter(context.getTokenizer(), 0, null, 1,
+                ? new ContextUsageReporter(context.getTokenizer(), null, 1,
                         () -> context.getToolExecutionManager() == null ? null
                                 : context.getToolExecutionManager().toolRegistry()) : context.getUsage();
         this.boundaryGuard = new LoopBoundaryGuard(context.getRuntimeBoundaryChecker(), usage);

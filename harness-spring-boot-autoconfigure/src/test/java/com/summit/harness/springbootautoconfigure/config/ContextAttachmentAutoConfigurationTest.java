@@ -22,7 +22,6 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultContextPruner;
 import com.summit.runtime.compact.DefaultModelCompacter;
 import com.summit.runtime.compact.RequestCompactModelResolver;
@@ -82,7 +81,6 @@ class ContextAttachmentAutoConfigurationTest {
 
     private AnnotationConfigApplicationContext context(AtomicReference<ChatRequestEntity> compactRequest) {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-        context.registerBean(AgentConfig.class, () -> AgentConfig.builder().maxTokens(10_000).build());
         context.registerBean(Tokenizer.class, () -> new DefaultTokenizer());
         context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
         context.registerBean(AgentLoopProperties.class, AgentLoopProperties::new);

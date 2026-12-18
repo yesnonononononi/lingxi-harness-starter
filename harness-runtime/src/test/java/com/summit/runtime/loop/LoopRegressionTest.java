@@ -137,7 +137,7 @@ class LoopRegressionTest {
                 .toolExecutionManager(tools).runtimeEventPublisher(events)
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
                 .runtimeBoundaryChecker(boundaryChecker(3))
-                .usage(new ContextUsageReporter(tokenizer, 1_024_000, new ContextEventPublisher(List.of()), 1))
+                .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
                 .invoker(new DefaultChatModelInvoker(request -> response(rounds.getAndIncrement() == 0))).build();
         ExecutionControlSignal control = repository.register(execution.getId());
         try {
@@ -229,7 +229,7 @@ class LoopRegressionTest {
                 .runtimeLifeStyleManager(notifications)
                 .runtimeBoundaryChecker(checker)
                 .toolFailurePolicy(toolFailurePolicy)
-                .usage(new ContextUsageReporter(tokenizer, 1_024_000, contextEvents, 1))
+                .usage(new ContextUsageReporter(tokenizer, contextEvents, 1))
                 .runtimeEventPublisher(events).agentEventPublisher(agentEvents)
                 .toolExecutionManager(tools).invoker(invoker).build());
     }
@@ -845,7 +845,7 @@ class LoopRegressionTest {
                 .runtimeEventPublisher(events).runtimeLifeStyleManager(lifecycle)
                 .executionRepository(repository)
                 .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
-                .usage(new ContextUsageReporter(tokenizer, 1_024_000, new ContextEventPublisher(List.of()), 1))
+                .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor(), observer)))
                 .boundaryChecker(boundaryChecker(2)).build();
 
@@ -1657,7 +1657,7 @@ class LoopRegressionTest {
                         List.of(new DefaultLoopInterceptor(), interceptor)))
                 .runtimeLifeStyleManager(notifications)
                 .runtimeBoundaryChecker(boundaryChecker(1))
-                .usage(new ContextUsageReporter(tokenizer, 1_024_000, contextEvents, 1))
+                .usage(new ContextUsageReporter(tokenizer, contextEvents, 1))
                 .runtimeEventPublisher(events).toolExecutionManager(tools)
                 .invoker(new DefaultChatModelInvoker(model)).build());
         return new DeferredRuntime(template, deferred);

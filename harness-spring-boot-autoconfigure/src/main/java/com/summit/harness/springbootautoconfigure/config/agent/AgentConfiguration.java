@@ -13,7 +13,6 @@ import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
-import com.summit.harness.springbootautoconfigure.properties.agent.AgentImageWindowProperties;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentToolFailureProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.agent.ChatAgent;
@@ -26,8 +25,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 
 @AutoConfiguration
-@EnableConfigurationProperties({AgentLoopProperties.class, AgentImageWindowProperties.class,
-        AgentToolFailureProperties.class})
+@EnableConfigurationProperties({AgentLoopProperties.class, AgentToolFailureProperties.class})
 public class AgentConfiguration {
     @Bean
     @ConditionalOnMissingBean(ChatAgent.class)
@@ -65,31 +63,19 @@ public class AgentConfiguration {
     }
 
     /**
-     * The compaction ratios and budgets are not read here.
+     * The loop budgets that stay fixed for the whole process.
      *
-     * <p>They are published as {@link AgentConfig.ProgressiveSqueezePolicy} and
-     * {@link AgentConfig.CompactionTuning} beans by the module that
-     * owns compaction ({@code harness-kernel-tools}), and consumed through an {@code ObjectProvider}
-     * so this module needs no dependency on it. A run without that module gets a null policy and the
-     * runtime's own fallback values — which is the right answer for a deployment that has no
-     * compaction configured at all.</p>
+     * <p>The context window is deliberately not here: each request states it on
+     * {@code AgentRequest.contextSpec}, and the loop re-reads it at every checkpoint. The compaction
+     * thresholds the kernel-tools module used to publish are gone with it.</p>
      */
     @Bean
     @ConditionalOnMissingBean(AgentConfig.class)
     public AgentConfig agentConfig(AgentLoopProperties loopProperties,
-                                   AgentImageWindowProperties imageWindow,
-                                   AgentToolFailureProperties toolFailure,
-                                   ObjectProvider<AgentConfig.ProgressiveSqueezePolicy> squeezePolicy,
-                                   ObjectProvider<AgentConfig.CompactionTuning> compactionTuning) {
-        AgentConfig.CompactionTuning tuning = compactionTuning.getIfAvailable();
+                                   AgentToolFailureProperties toolFailure) {
         return AgentConfig.builder()
-                .squeezeThreshold(squeezePolicy.getIfAvailable())
-                .maxTokens(loopProperties.getMaxTokens())
                 .maxIterations(loopProperties.getMaxIterations())
                 .maxConsecutiveCompactions(loopProperties.getMaxConsecutiveCompactions())
-                .maxSummaryAttempts(tuning == null ? null : tuning.maxSummaryAttempts())
-                .imageWindow(new AgentConfig.ImageWindow(imageWindow.maxImages(), imageWindow.retainImages(),
-                        imageWindow.roundInjectLimit()))
                 .toolFailurePolicy(toolFailure == null ? null : toolFailure.toPolicy())
                 .build();
     }

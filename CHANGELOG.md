@@ -9,6 +9,29 @@ release that has any.
 
 ### Breaking changes
 
+- **The context window moved onto the request: `AgentRequest.contextSpec.contextWindow` /
+  `.imageWindow`.** The framework no longer holds an application-level context or image window.
+  Removed with it: `AgentLoopProperties.maxTokens` (`lingxi.agent.loop.max-tokens`),
+  `ContextCompactToolProperties.modelThreshold` / `maxSummaryAttempts`
+  (`lingxi.agent.runtime.tool.context-compact.model-threshold` / `.max-summary-attempts`),
+  `AgentImageWindowProperties`, and the `AgentConfig` components `maxTokens`, `squeezeThreshold`,
+  `maxSummaryAttempts`, `imageWindow` with its nested types. `ContextUsageReporter`,
+  `DefaultContextPruner`, `ContextRebuilder`, `DefaultConversationManager`, `ToolImageInjection`,
+  `DefaultTokenAuditor`, `ToolTokenAuditor` and `BoundaryChecker` lost their `AgentConfig` / budget
+  constructor parameters. `ContextSpec` states the window instead:
+  `ContextWindow(inputTokens, compactionThreshold, summaryAttempts)` and
+  `ImageWindow(maxImages, retainImages, roundInjectLimit)`, both self-normalizing records — an
+  unstated component takes the framework default (262144 tokens, 0.95, one attempt; 15 images, half
+  retained, 7 delivered per round) and an impossible one throws where the request is built or
+  decoded. Every checkpoint re-reads the window from the execution, so a request revised mid-run is
+  judged by the next one, and `CompactionState.latchedWindow` records the window a verdict was
+  reached under, reopening the summarize budget when it changes. The default trigger moved from
+  0.85 to 0.95 and the default budget from 102400 to 262144, which rescales
+  `ContextUsageMetric.ratio` in `ContextUpdateEvent`; a request that wants the old numbers states
+  them. Snapshots written before the move load unchanged: the window decodes as absent and the old
+  verdict latch is kept. Covered by `ContextWindowTest`, `ImageWindowTest`, `CompactionStateTest`,
+  `ExecutionJsonTest` and `CompactionStateMachineTest`.
+
 **The `execution_finish` kernel tool was removed.** A run ends when the model answers with no tool
 calls — the framework no longer declares a loop-completion entry, and the completion decision now
 has a single path. Removed with it:

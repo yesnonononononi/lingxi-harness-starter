@@ -50,7 +50,6 @@ Only loop policy remains as Spring properties:
 lingxi:
   agent:
     loop:
-      max-tokens: 102400
       max-iterations: 50
       max-consecutive-compactions: 3
       usage-report-interval: 5
@@ -461,7 +460,7 @@ No provider lets a tool message hold pixels, so the runtime delivers them as **o
 
 The caption is the only text the model gets about an image, so keep it short — the tool's own output already travelled through `toolOutput`. What the injection step decides, once, is:
 
-- **Budget** — `round-inject-limit` (`AgentConfig.ImageWindow.roundInjectLimit`) per round, default 7, spent in call order; the surplus is dropped. It is configured separately from `retain-images`, which only decides how many images survive a context trim, so both numbers are tunable on their own under `lingxi.agent.runtime.image-window.*`.
+- **Budget** — `ImageWindow.roundInjectLimit` of the request (`ContextSpec.imageWindow()`), default 7, spent in call order; the surplus is dropped. It is a separate component of the same window that states `maxImages` / `retainImages`, so how many images survive a context trim and how many one round may deliver stay two decisions. The window is read on every delivery: a request revised mid-run takes effect on the next tool round.
 - **De-duplication** — an image already in context is not paid for twice.
 - **Ceiling** — a payload above `Image.MAX_INLINE_BASE64_LENGTH` (10 MB of base64) is refused rather than decoded, and the same constant drops an oversized image when the context window is trimmed.
 - **Degradation** — every dropped image gets a written line saying why, because a silently missing image makes the model answer from imagination instead of refusing.
@@ -666,6 +665,29 @@ semantics never fall back to the chat model: `ModelBehavior.COMPACT` owns the ou
 that wants different summary semantics supplies its own `RequestCompactModelResolver` bean.
 
 The runtime boundary decides when to compact based on budget and compaction thresholds. `ContextCompacter` decides how to compact; `ContextAttachmentProvider` supplies business state that must be preserved; `Tokenizer` / `TokenEstimator` provide budget calculation and truncation.
+
+The window those thresholds are judged by belongs to the request, not to an application setting: `ContextSpec.contextWindow()` states the input budget, the occupancy ratio that opens the compaction band and how many summarize attempts one trigger window may spend, while `ContextSpec.imageWindow()` states the inline image window. Every component may be left unstated and the framework defaults apply (262144 tokens, 0.95, one attempt; 15 images, half of them retained by a trim, 7 delivered per round). A window that cannot work is rejected where it is built or decoded — a non-positive budget, a ratio outside (0,1), a retention above the ceiling — so no consumer has to interpret one:
+
+```java
+AgentRequest request = AgentRequest.builder()
+        .contextSpec(ContextSpec.builder()
+                .context(context)
+                // 128K input budget, trigger at 0.85, two summarize attempts per trigger window.
+                .contextWindow(ContextWindow.builder()
+                        .inputTokens(131_072)
+                        .compactionThreshold(0.85)
+                        .summaryAttempts(2)
+                        .build())
+                // 10 images held, 5 retained by a trim, 3 delivered per tool round.
+                .imageWindow(ImageWindow.builder()
+                        .maxImages(10)
+                        .roundInjectLimit(3)
+                        .build())
+                .build())
+        .build();
+```
+
+Every checkpoint reads the window from the execution again (`Execution.contextWindow()` / `imageWindow()`), so an application that revises it while the run is in flight — by replacing the window on its request, or by swapping the whole request — is honoured by the very next `before` / `after` checkpoint. A revised window also reopens the summarize budget: the compaction state remembers the window its verdict was reached under, so a verdict such as "attempts spent" or "summarization closed" does not carry over to a new budget.
 
 When the model proactively calls `compact_context`, that tool must be registered and authorized in the request allowlist. Only a dedicated round with a single successful compaction tool result replaces the context; mixed tool batches keep all ordinary results. The number of consecutive compaction rounds is limited by `lingxi.agent.loop.max-consecutive-compactions` to prevent a compaction loop that cannot converge.
 

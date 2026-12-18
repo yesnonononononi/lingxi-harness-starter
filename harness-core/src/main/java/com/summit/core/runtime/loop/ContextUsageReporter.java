@@ -17,7 +17,6 @@ import java.util.function.Supplier;
 @Slf4j
 public class ContextUsageReporter {
     public final Tokenizer tokenizer;
-    private final int maxTokens;
     private final ContextEventPublisher publisher;
     /**
      * Resolver of the process-wide tool registry, never the registry itself.
@@ -47,28 +46,24 @@ public class ContextUsageReporter {
      * Reporter for a context without process-wide tools.
      *
      * @param tokenizer      estimates the tokens of the conversation
-     * @param maxTokens      input budget of the model; zero or negative means "unknown"
      * @param publisher      sink of the context-update events
      * @param reportInterval rounds between two notifications, floored at one
      */
-    public ContextUsageReporter(Tokenizer tokenizer, int maxTokens, ContextEventPublisher publisher,
-                                int reportInterval) {
-        this(tokenizer, maxTokens, publisher, reportInterval, () -> null);
+    public ContextUsageReporter(Tokenizer tokenizer, ContextEventPublisher publisher, int reportInterval) {
+        this(tokenizer, publisher, reportInterval, () -> null);
     }
 
     /**
      * @param tokenizer      estimates the tokens of the conversation
-     * @param maxTokens      input budget of the model; zero or negative means "unknown"
      * @param publisher      sink of the context-update events
      * @param reportInterval rounds between two notifications, floored at one
      * @param toolRegistry   resolver of the process-wide tool registry, invoked on every usage
      *                       calculation; may answer null when the application publishes no tools
      */
-    public ContextUsageReporter(Tokenizer tokenizer, int maxTokens, ContextEventPublisher publisher,
-                                int reportInterval, Supplier<ToolRegistry> toolRegistry) {
+    public ContextUsageReporter(Tokenizer tokenizer, ContextEventPublisher publisher, int reportInterval,
+                                Supplier<ToolRegistry> toolRegistry) {
         this.tokenizer = tokenizer;
         this.toolRegistry = toolRegistry == null ? () -> null : toolRegistry;
-        this.maxTokens = maxTokens;
         this.publisher = publisher;
         this.reportInterval = Math.max(reportInterval, 1);
     }
@@ -77,9 +72,16 @@ public class ContextUsageReporter {
         if (execution.getModelAttempts() % reportInterval == 0) publish(execution);
     }
 
+    /**
+     * The usage metric of the execution under the window in force right now.
+     *
+     * <p>The window is read from the execution's request on every call: an application that revises
+     * it mid-run is reported against the revised budget from the very next notification, instead of
+     * against the cap the reporter was built with.</p>
+     */
     public ContextUsageMetric report(Execution execution) {
-        if (maxTokens <= 0) return null;
-        return ContextUsageMetric.of(baseline(execution).getTotalTokens(), maxTokens);
+        return ContextUsageMetric.of(baseline(execution).getTotalTokens(),
+                execution.contextWindow().inputTokens());
     }
 
     /** Synchronizes appended messages, including input injected by before-model callbacks. */

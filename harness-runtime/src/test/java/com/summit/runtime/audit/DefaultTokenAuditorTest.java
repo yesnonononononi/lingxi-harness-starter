@@ -2,6 +2,7 @@ package com.summit.runtime.audit;
 
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.Image;
 import com.summit.core.audit.AuditStatus;
@@ -25,7 +26,6 @@ import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.ContextDynamicAssembler;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.conversation.DefaultConversationManager;
@@ -46,6 +46,7 @@ class DefaultTokenAuditorTest {
         var request = AgentRequest.builder().contextSpec(ContextSpec.builder()
                 .context(List.of(UserMessageEntity.from("task")))
                 .memory(java.util.Arrays.asList("project conventions", null, "  ", "user preferences"))
+                .contextWindow(ContextWindow.builder().inputTokens(1000).build())
                 .build()).build();
         var execution = Execution.create(request, "agent");
         var conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).tokenizer(tokenizer).build();
@@ -208,8 +209,7 @@ class DefaultTokenAuditorTest {
                 throw new IllegalStateException("registry unavailable");
             }
         };
-        DefaultTokenAuditor auditor = new DefaultTokenAuditor(new DefaultTokenizer(),
-                AgentConfig.builder().maxTokens(1000).build(), failing);
+        DefaultTokenAuditor auditor = new DefaultTokenAuditor(new DefaultTokenizer(), failing);
 
         var audit = assertDoesNotThrow(() -> auditor.analysis(execution(List.of())));
 
@@ -344,7 +344,6 @@ class DefaultTokenAuditorTest {
         ToolDefinition<ToolExecutor> allowed = definition("lookup");
         ToolDefinition<ToolExecutor> excluded = definition("excluded");
         DefaultTokenAuditor auditor = new DefaultTokenAuditor(tokenizer,
-                AgentConfig.builder().maxTokens(1000).build(),
                 new ToolRegistry(List.of(allowed, excluded)));
         Execution execution = execution(List.of(UserMessageEntity.from("long history ".repeat(1000))));
         execution.getAgentRequest().getToolSpec().setToolList(List.of("lookup"));
@@ -366,6 +365,22 @@ class DefaultTokenAuditorTest {
                 "an empty whitelist declares no static tool, so nothing is billed here");
     }
 
+    /** The auditor reads the request window per analysis, so a revision rescales the very next report. */
+    @Test
+    void aWindowRevisedAfterAnAuditRescalesTheNextReport() {
+        DefaultTokenizer tokenizer = new DefaultTokenizer(new OpenAiTokenizer());
+        DefaultTokenAuditor auditor = auditor(tokenizer);
+        Execution execution = execution(List.of(UserMessageEntity.from("task " + "x".repeat(500))));
+        int userTokens = auditor.analysis(execution).userTokens().getTokenMeta();
+        assertEquals(userTokens / 1000.0, auditor.analysis(execution).userTokens().getRatioByMaxRange());
+
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                ContextWindow.builder().inputTokens(2_000).build());
+
+        assertEquals(userTokens / 2000.0, auditor.analysis(execution).userTokens().getRatioByMaxRange(),
+                "the next audit bills against the revised input budget");
+    }
+
     /**
      * The gateway is an ordinary static definition: exposed by the lookup entry's whitelist, billed
      * exactly like any other tool, while the remote bucket stays empty 鈥?a remote tool's schema is
@@ -375,8 +390,7 @@ class DefaultTokenAuditorTest {
     void theGatewayIsCountedAsAStaticDefinitionAndRemoteToolsAreNotBilledAsDefinitions() {
         ToolDefinition<ToolExecutor> gateway = definition(McpToolGateway.NAME);
         DefaultTokenizer tokenizer = new DefaultTokenizer(new OpenAiTokenizer());
-        DefaultTokenAuditor auditor = new DefaultTokenAuditor(tokenizer,
-                AgentConfig.builder().maxTokens(1000).build(), new ToolRegistry(List.of(gateway)));
+        DefaultTokenAuditor auditor = new DefaultTokenAuditor(tokenizer, new ToolRegistry(List.of(gateway)));
         Execution execution = execution(List.of(UserMessageEntity.from("task")));
         execution.getAgentRequest().getToolSpec().setToolList(List.of(McpToolGateway.NAME));
 
@@ -388,12 +402,13 @@ class DefaultTokenAuditorTest {
     }
 
     private DefaultTokenAuditor auditor(DefaultTokenizer tokenizer) {
-        return new DefaultTokenAuditor(tokenizer, AgentConfig.builder().maxTokens(1000).build(),
-                new ToolRegistry(List.of()));
+        return new DefaultTokenAuditor(tokenizer, new ToolRegistry(List.of()));
     }
 
     private Execution execution(List<Message> messages) {
-        return Execution.builder().agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(messages).build()).build())
+        // The audit reports each bucket as a ratio of the window the request states.
+        return Execution.builder().agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder()
+                        .context(messages).contextWindow(ContextWindow.builder().inputTokens(1000).build()).build()).build())
                 .messages(messages).build();
     }
 

@@ -9,7 +9,6 @@ import com.summit.core.compact.Tokenizer;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.ToolMessageEntity;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.audit.AuditContext.ToolResult;
 import lombok.RequiredArgsConstructor;
 
@@ -25,19 +24,23 @@ final class ToolTokenAuditor {
     static final String UNKNOWN_TOOL = "unknown_tool";
 
     private final Tokenizer tokenizer;
-    private final AgentConfig agentConfig;
 
-    DocumentElement<ToolAuditDocument> audit(AuditContext context) {
+    /**
+     * Audits the retained tool traffic against the window in force.
+     *
+     * @param budget the input token budget of the execution being audited
+     */
+    DocumentElement<ToolAuditDocument> audit(AuditContext context, int budget) {
         ArgumentTokens arguments = countArguments(context.toolCalls());
         ResultGroups groups = groupResults(context.toolResults());
         Map<String, ToolElement> details = buildOrdinaryDetails(groups.ordinary(), arguments);
         int total = tokenizer.count(messages(context.toolResults())) + arguments.total();
-        DocumentElement<ToolElement> mcp = auditGroup(MCP_LABEL, groups.mcp(), arguments);
-        DocumentElement<ToolElement> skill = auditGroup(SKILL_LABEL, groups.skill(), arguments);
+        DocumentElement<ToolElement> mcp = auditGroup(MCP_LABEL, groups.mcp(), arguments, budget);
+        DocumentElement<ToolElement> skill = auditGroup(SKILL_LABEL, groups.skill(), arguments, budget);
 
         return DocumentElement.<ToolAuditDocument>builder()
                 .tokenMeta(new ToolAuditDocument(total, mcp, skill, details))
-                .ratioByMaxRange(total / (double) agentConfig.maxTokens())
+                .ratioByMaxRange(total / (double) budget)
                 .status(AuditStatus.SUCCESS)
                 .build();
     }
@@ -88,8 +91,9 @@ final class ToolTokenAuditor {
                 .collect(Collectors.toMap(Map.Entry::getKey,Map.Entry::getValue,(a,b)->a,LinkedHashMap::new));
     }
 
-    private DocumentElement<ToolElement> auditGroup(String label, List<ToolResult> results, ArgumentTokens arguments) {
-        ContextUsageMetric usage = tokenizer.usage(messages(results), List.of(), agentConfig.maxTokens());
+    private DocumentElement<ToolElement> auditGroup(String label, List<ToolResult> results, ArgumentTokens arguments,
+                                                    int budget) {
+        ContextUsageMetric usage = tokenizer.usage(messages(results), List.of(), budget);
         DocumentElement.DocumentElementBuilder<ToolElement> element = DocumentElement.<ToolElement>builder().type(label);
         if (usage == null) {
             return element.status(AuditStatus.NO_DATA).build();
@@ -97,7 +101,7 @@ final class ToolTokenAuditor {
 
         ToolElement detail = buildDetail(results, arguments, usage.tokenCount());
         return element.tokenMeta(detail)
-                .ratioByMaxRange(detail.totalTokens() / (double) agentConfig.maxTokens())
+                .ratioByMaxRange(detail.totalTokens() / (double) budget)
                 .status(AuditStatus.SUCCESS)
                 .build();
     }

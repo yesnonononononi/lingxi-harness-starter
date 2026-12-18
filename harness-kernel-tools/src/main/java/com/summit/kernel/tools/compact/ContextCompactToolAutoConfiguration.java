@@ -3,7 +3,6 @@ package com.summit.kernel.tools.compact;
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolDefinition;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultModelCompacter;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -12,51 +11,20 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 
 /**
- * Registers the context-compaction tool, and publishes the settings that decide when and how hard
- * the runtime compacts.
+ * Registers the context-compaction tool.
  *
  * <p>A framework built-in: compaction is a property of running a loop against a finite context, not
  * a capability the application decides to hand the model. It is on unless explicitly switched off,
  * and {@code @ConditionalOnMissingBean} keeps it replaceable.</p>
  *
- * <p>Both beans are declared unconditionally, unlike the tool. The ratios are loop behaviour — the
- * checkpoint summarizes and prunes whether or not the model was ever given a tool to call — so
- * gating them on {@code enabled} would silently turn compaction off for a deployment that only
- * wanted to hide the tool.</p>
- *
- * <p>The two beans exist because this module owns the properties while
- * {@code harness-spring-boot-autoconfigure} owns the {@link AgentConfig} bean, and the second must
- * not depend on the first. Publishing plain values keeps the arrow pointing down: this module knows
- * about the runtime, the auto configuration only knows about the two small types it consumes.</p>
+ * <p>The compaction thresholds are not published here: the window that starts compaction — input
+ * budget, trigger ratio and summarize attempts — is stated by each request on
+ * {@code AgentRequest.contextSpec} and read by the checkpoint at every round, so there is no
+ * process-wide value for this module to own.</p>
  */
 @AutoConfiguration
 @EnableConfigurationProperties(ContextCompactToolProperties.class)
 public class ContextCompactToolAutoConfiguration {
-
-    /**
-     * The ratio that opens the summarize band.
-     *
-     * @param properties the compaction settings
-     * @return the squeeze policy read by the boundary checker
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public AgentConfig.ProgressiveSqueezePolicy progressiveSqueezePolicy(ContextCompactToolProperties properties) {
-        return new AgentConfig.ProgressiveSqueezePolicy(
-                new AgentConfig.ModelSqueeze(properties.getModelThreshold()));
-    }
-
-    /**
-     * The summarize-attempt setting handed to {@link AgentConfig}.
-     *
-     * @param properties the compaction settings
-     * @return the tuning values; {@code null} fields mean "use the runtime default"
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public AgentConfig.CompactionTuning compactionTuning(ContextCompactToolProperties properties) {
-        return new AgentConfig.CompactionTuning(properties.getMaxSummaryAttempts());
-    }
 
     @Bean
     @ConditionalOnProperty(

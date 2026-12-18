@@ -4,22 +4,19 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Loop and context-budget policy: {@code lingxi.agent.loop}.
+ * Loop budgets: {@code lingxi.agent.loop}.
  *
- * <p>Deliberately carries no model connection, protocol or reasoning settings. A model
- * configuration states those, is supplied per request, and is the only thing that selects a wire
- * format; a loop budget says how much room the runtime gives that model, not which model it is.</p>
+ * <p>Deliberately carries no model connection, protocol, reasoning or context-window settings. A
+ * model configuration states the connection per request, and the context window (input budget,
+ * compaction threshold, summarize attempts, image window) is stated by the request itself on
+ * {@code AgentRequest.contextSpec} — an application knows the model's real context length and may
+ * revise it while a run is in flight. What remains here is what stays fixed for the whole process:
+ * how many rounds a run may take, how many compaction rounds may run back to back, and how often
+ * usage is reported.</p>
  */
 @Data
 @ConfigurationProperties(prefix = "lingxi.agent.loop")
 public class AgentLoopProperties {
-
-    /**
-     * Input budget of one model request, used to size context usage and compaction.
-     *
-     * <p>Maps to lingxi.agent.loop.max-tokens</p>
-     */
-    private int maxTokens = 102400;
 
     /**
      * Model rounds one run may take before the loop stops it.

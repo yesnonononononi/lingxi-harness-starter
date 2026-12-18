@@ -2,6 +2,7 @@ package com.summit.runtime.compact;
 
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
@@ -40,10 +41,11 @@ import com.summit.core.conversation.CheckpointSaver;
  * failing summary hands the checkpoint over to pruning instead of retrying the model.</p>
  */
 class CompactionRegressionTest {
+    /** Input budget every fixture request states, judged by the 0.85 trigger these cases encode. */
     private static final int MAX_TOKENS = 10_000;
 
     private final DefaultTokenizer tokenizer = new DefaultTokenizer();
-    private final ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 100_000,
+    private final ContextUsageReporter usage = new ContextUsageReporter(tokenizer,
             new ContextEventPublisher(List.of()), 1);
 
     @Test
@@ -59,7 +61,8 @@ class CompactionRegressionTest {
         ArrayList<Message> history = new ArrayList<Message>(List.of(
                 SystemMessageEntity.builder().text("system").build(), UserMessageEntity.from("history")));
         Execution execution = Execution.builder().id("e").messages(history)
-                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(history).build()).build()).build();
+                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(history)
+                        .contextWindow(window()).build()).build()).build();
         assertTrue(compacter.compact(new ContextCompactRequest(execution, null)));
         assertEquals(ToolResultType.CONTEXT_COMPACT,
                 compacter.execute(ToolExecution.builder().executionId("e").args("{\"context\":\"history\"}").build()).getToolResultType());
@@ -76,7 +79,7 @@ class CompactionRegressionTest {
                 ToolMessageEntity.builder().id("c1").name("read").toolOutput("x".repeat(3_000)).build(),
                 UserMessageEntity.from("follow-up"),
                 AiMessageEntity.builder().text("latest work").build());
-        assertTrue(pruner(MAX_TOKENS).compact(new ContextCompactRequest(rebuilt, null)));
+        assertTrue(pruner().compact(new ContextCompactRequest(rebuilt, null)));
         assertEquals(List.of("system", "summary"), rebuilt.getMessages().stream()
                         .filter(SystemMessageEntity.class::isInstance).map(Message::text).toList(),
                 "pruning keeps every system message, in order and untouched");
@@ -146,7 +149,7 @@ class CompactionRegressionTest {
                 UserMessageEntity.from("follow-up"),
                 AiMessageEntity.builder().text("latest work").build());
 
-        assertTrue(pruner(MAX_TOKENS).compact(new ContextCompactRequest(execution, null)));
+        assertTrue(pruner().compact(new ContextCompactRequest(execution, null)));
 
         assertEquals(5, execution.getMessages().size(), "the historical segment and latest answer survive");
         AiMessageEntity ai = assertInstanceOf(AiMessageEntity.class, execution.getMessages().get(2));
@@ -159,9 +162,7 @@ class CompactionRegressionTest {
     @Test
     void pruneEmitsAPairedBandTaggedSqueeze() {
         List<ContextUpdateEvent> events = new ArrayList<>();
-        DefaultContextPruner pruner = new DefaultContextPruner(
-                AgentConfig.builder().maxTokens(MAX_TOKENS).build(),
-                capturingReporter(events));
+        DefaultContextPruner pruner = new DefaultContextPruner(capturingReporter(events));
 
         Execution trimmable = executionWith(
                 SystemMessageEntity.builder().text("system").build(),
@@ -218,13 +219,10 @@ class CompactionRegressionTest {
 
         // The next checkpoints must not call the failing model again: the summarize gate is closed,
         // so the checkpoint prunes instead.
-        AgentConfig config = AgentConfig.builder().maxTokens(MAX_TOKENS)
-                .squeezeThreshold(new AgentConfig.ProgressiveSqueezePolicy(
-                        new AgentConfig.ModelSqueeze(0.85)))
-                .build();
+        AgentConfig config = AgentConfig.builder().build();
         ContextUsageReporter boundaryUsage = capturingReporter(events);
         BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
-                new DefaultContextPruner(config, boundaryUsage), compacter, boundaryUsage, null);
+                new DefaultContextPruner(boundaryUsage), compacter, boundaryUsage, null);
         events.clear();
 
         checker.before(TokenUsageEntity.empty(), execution);
@@ -245,7 +243,7 @@ class CompactionRegressionTest {
 
     /** Reporter wired to a capturing listener: the tests assert on the emitted event sequence. */
     private ContextUsageReporter capturingReporter(List<ContextUpdateEvent> events) {
-        return new ContextUsageReporter(tokenizer, 100_000, new ContextEventPublisher(List.of(new ContextListener() {
+        return new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of(new ContextListener() {
             @Override public int order() { return 0; }
             @Override
             public void onContextUpdated(ContextUpdateEvent event) {
@@ -254,14 +252,19 @@ class CompactionRegressionTest {
         })), 1);
     }
 
-    private DefaultContextPruner pruner(int budget) {
-        return new DefaultContextPruner(AgentConfig.builder()
-                .maxTokens(budget).build(), usage);
+    private DefaultContextPruner pruner() {
+        return new DefaultContextPruner(usage);
+    }
+
+    /** The context window every fixture request states: the 10K budget and the 0.85 trigger. */
+    private static ContextWindow window() {
+        return ContextWindow.builder().inputTokens(MAX_TOKENS).compactionThreshold(0.85).build();
     }
 
     private static Execution executionWith(Message... messages) {
         List<Message> list = new ArrayList<>(List.of(messages));
         return Execution.builder().id("e").messages(list)
-                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(list).build()).build()).build();
+                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(list)
+                        .contextWindow(window()).build()).build()).build();
     }
 }

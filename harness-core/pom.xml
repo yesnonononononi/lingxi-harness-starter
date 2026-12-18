@@ -47,9 +47,8 @@
     <build>
         <plugins>
             <!-- Mutation testing: never bound to a lifecycle phase, it only runs on an explicit
-                 `mvn pitest:mutationCoverage`. The target is the file backend whose answers other
-                 modules act on; a wrong "is it a directory" or a wrong exception type there changes
-                 behaviour in every tool built on top of it. -->
+                 `mvn pitest:mutationCoverage`. The targets are the context window contract and the
+                 compaction state machine, whose answers other modules act on. -->
             <plugin>
                 <groupId>org.pitest</groupId>
                 <artifactId>pitest-maven</artifactId>
@@ -64,9 +63,16 @@
                 <configuration>
                     <targetClasses>
                         <param>com.summit.core.runtime.workspace.LocalWorkspaceFiles</param>
+                        <param>com.summit.core.agent.ContextWindow</param>
+                        <param>com.summit.core.agent.ImageWindow</param>
+                        <param>com.summit.core.agent.CompactionState</param>
                     </targetClasses>
                     <targetTests>
                         <param>com.summit.core.runtime.workspace.WorkspaceFilesWalkTest</param>
+                        <param>com.summit.core.agent.ContextWindowTest</param>
+                        <param>com.summit.core.agent.ImageWindowTest</param>
+                        <param>com.summit.core.agent.CompactionStateTest</param>
+                        <param>com.summit.core.json.ExecutionJsonTest</param>
                     </targetTests>
                 </configuration>
             </plugin>

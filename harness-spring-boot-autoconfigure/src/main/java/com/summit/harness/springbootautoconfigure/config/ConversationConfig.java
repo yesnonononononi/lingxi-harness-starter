@@ -23,7 +23,6 @@ import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResolver;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.*;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
@@ -64,11 +63,9 @@ public class ConversationConfig {
                                                    ObjectProvider<PromptAssembler> promptAssembler,
                                                    SkillLoader skillLoader,
                                                    Tokenizer tokenizer,
-                                                   AgentConfig agentConfig,
                                                    ObjectProvider<ContextEventPublisher> contextEventPublisher) {
         return DefaultConversationManager.builder()
                 .tokenizer(tokenizer)
-                .maxTokens(agentConfig.maxTokens())
                 .conversationTranscriptSink(conversationTranscriptSink.getIfAvailable())
                 .contextAttachmentProvider(ContextAttachmentProvider.compose(contextAttachmentProviders))
                 .promptAssemblerFactory(() -> promptAssembler.getIfAvailable(SystemPromptAssembler::new))
@@ -136,7 +133,10 @@ public class ConversationConfig {
     }
 
     /**
-     * Tracks how much of the model input budget an execution has consumed.
+     * Tracks how much of the context window an execution has consumed.
+     *
+     * <p>The window is read from the execution's request on every usage report, so a window the
+     * application revises mid-run is reflected from the next notification on.</p>
      *
      * <p>The tool registry is passed as an {@link ObjectProvider} and only its resolver is handed to
      * the reporter: an injection point alone does not defer resolution, and calling
@@ -149,9 +149,9 @@ public class ConversationConfig {
     @Bean
     @ConditionalOnMissingBean
     public ContextUsageReporter contextUsageReporter(
-            Tokenizer tokenizer, AgentConfig config, ContextEventPublisher publisher,
+            Tokenizer tokenizer, ContextEventPublisher publisher,
             AgentLoopProperties loopProperties, ObjectProvider<ToolRegistry> toolRegistry) {
-        return new ContextUsageReporter(tokenizer, config.maxTokens(), publisher,
+        return new ContextUsageReporter(tokenizer, publisher,
                 loopProperties.getUsageReportInterval(), toolRegistry::getIfAvailable);
     }
 
@@ -164,9 +164,9 @@ public class ConversationConfig {
      */
     @Bean
     @ConditionalOnMissingBean(name = "contextPruner")
-    public DefaultContextPruner contextPruner(AgentConfig config, ContextUsageReporter usage,
+    public DefaultContextPruner contextPruner(ContextUsageReporter usage,
                                              List<ContextAttachmentProvider> attachments) {
-        return new DefaultContextPruner(config, usage, ContextAttachmentProvider.compose(attachments));
+        return new DefaultContextPruner(usage, ContextAttachmentProvider.compose(attachments));
     }
 
     @Bean

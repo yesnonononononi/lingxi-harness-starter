@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.AgentRuntimeParameters;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
@@ -26,7 +27,6 @@ import com.summit.core.tool.ToolRegistry;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolExecuteResult;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.ContextDynamicAssembler;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import openAi.OpenAiTokenizer;
@@ -62,8 +62,7 @@ class ExecutionTokenAuditRecorderTest {
 
     @Test
     void unsupportedAttachmentStillPublishesTheRemainingAudit() {
-        var auditor = new DefaultTokenAuditor(new DefaultTokenizer(),
-                AgentConfig.builder().maxTokens(1000).build(), new ToolRegistry(List.of()));
+        var auditor = new DefaultTokenAuditor(new DefaultTokenizer(), new ToolRegistry(List.of()));
         var execution = execution(ExecutionState.COMPLETED);
         execution.getMessages().add(UserMessageEntity.from(Image.from("unused")));
         var recorder = new ExecutionTokenAuditRecorder(auditor, new RuntimeEventPublisher(List.of(listener)));
@@ -111,8 +110,7 @@ class ExecutionTokenAuditRecorderTest {
     /** Suspended is audited on purpose: it is the approval wait, when the panel is looked at. */
     @Test
     void auditsASuspendedExecutionWithoutWaitingForTheTerminalState() {
-        var auditor = new DefaultTokenAuditor(new DefaultTokenizer(),
-                AgentConfig.builder().maxTokens(1000).build(), new ToolRegistry(List.of()));
+        var auditor = new DefaultTokenAuditor(new DefaultTokenizer(), new ToolRegistry(List.of()));
         Execution execution = execution(ExecutionState.SUSPENDED);
         ExecutionTokenAuditRecorder recorder = new ExecutionTokenAuditRecorder(
                 auditor, new RuntimeEventPublisher(List.of(listener)));
@@ -150,8 +148,7 @@ class ExecutionTokenAuditRecorderTest {
         execution.getMessages().add(ToolMessageEntity.builder()
                 .id("missing-call").name("read").toolOutput("result").build());
         DefaultTokenAuditor auditor = new DefaultTokenAuditor(
-                new DefaultTokenizer(), AgentConfig.builder().maxTokens(1000).build(),
-                new ToolRegistry(List.of()));
+                new DefaultTokenizer(), new ToolRegistry(List.of()));
         ExecutionTokenAuditRecorder recorder = new ExecutionTokenAuditRecorder(
                 auditor, new RuntimeEventPublisher(List.of(listener)));
 
@@ -172,7 +169,6 @@ class ExecutionTokenAuditRecorderTest {
                 .executor(ignored -> ToolExecuteResult.success("ok")).build();
         DefaultTokenizer tokenizer = new DefaultTokenizer(new OpenAiTokenizer());
         DefaultTokenAuditor auditor = new DefaultTokenAuditor(tokenizer,
-                AgentConfig.builder().maxTokens(1000).build(),
                 new ToolRegistry(List.of(definition)));
         Execution execution = execution(ExecutionState.COMPLETED);
         execution.getAgentRequest().getToolSpec().setToolList(List.of("lookup"));
@@ -250,9 +246,11 @@ class ExecutionTokenAuditRecorderTest {
     }
 
     private Execution execution(ExecutionState state) {
+        // The audit reports each bucket as a ratio of the window the request states.
         AgentRequest request = AgentRequest.builder()
                 .contextSpec(ContextSpec.builder()
                         .context(List.of(UserMessageEntity.from("task")))
+                        .contextWindow(ContextWindow.builder().inputTokens(1000).build())
                         .build())
                 .executionId("audit-run")
                 .runtimeParameters(AgentRuntimeParameters.builder()

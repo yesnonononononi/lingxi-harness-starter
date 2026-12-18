@@ -171,9 +171,9 @@ public class ExecutionRuntimeConfig {
 
     @Bean
     @ConditionalOnProperty(prefix = "lingxi.agent.runtime.token-audit", name = "enabled", havingValue = "true")
-    public ExecutionTokenAuditRecorder executionTokenAuditRecorder(Tokenizer tokenizer, AgentConfig agentConfig,
+    public ExecutionTokenAuditRecorder executionTokenAuditRecorder(Tokenizer tokenizer,
                                                                    RuntimeEventPublisher runtimeEventPublisher, ToolRegistry toolRegistry) {
-        return new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer, agentConfig, toolRegistry),
+        return new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer, toolRegistry),
                 runtimeEventPublisher);
     }
 

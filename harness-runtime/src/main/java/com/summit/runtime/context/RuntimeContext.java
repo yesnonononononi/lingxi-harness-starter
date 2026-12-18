@@ -81,15 +81,6 @@ public class RuntimeContext {
     private final AgentConfig.ToolFailurePolicy toolFailurePolicy;
 
     /**
-     * Inline image budget of this run.
-     *
-     * <p>Same rule as the budgets above: the trimming policy is a configuration decision, so the loop
-     * receives it instead of reading a constant. {@code null} means the caller wired none and the
-     * defaults apply.</p>
-     */
-    private final AgentConfig.ImageWindow imageWindow;
-
-    /**
      * Whether the model of this run accepts image input; {@code null} means unstated.
      *
      * <p>Carried here because only the layer that resolved the model configuration knows it, and the
@@ -123,11 +114,6 @@ public class RuntimeContext {
     /** Tool failure budgets, never {@code null}: an unconfigured context uses the runtime defaults. */
     public AgentConfig.ToolFailurePolicy getToolFailurePolicy() {
         return toolFailurePolicy == null ? AgentConfig.ToolFailurePolicy.DEFAULT : toolFailurePolicy;
-    }
-
-    /** The inline image budget of this run, never {@code null}. */
-    public AgentConfig.ImageWindow getImageWindow() {
-        return imageWindow == null ? new AgentConfig.ImageWindow(null, null) : imageWindow;
     }
 
     /**

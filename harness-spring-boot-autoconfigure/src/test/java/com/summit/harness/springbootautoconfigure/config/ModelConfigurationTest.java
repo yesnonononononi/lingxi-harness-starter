@@ -4,6 +4,7 @@ import com.summit.core.conversation.message.TokenUsageEntity;
 
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextSqueezeRequest;
@@ -44,18 +45,20 @@ class ModelConfigurationTest {
         int withLookup = tokenizer.count(messages, List.of(allowed));
         assertTrue(withLookup > messagesOnly, "the whitelisted tool is billed on top of the messages");
         assertTrue(tokenizer.count(messages, List.of(allowed, hidden)) > withLookup);
-        var config = AgentConfig.builder().maxTokens(withLookup).build();
-        var reporter = conversations.contextUsageReporter(tokenizer, config,
+        var config = AgentConfig.builder().build();
+        var reporter = conversations.contextUsageReporter(tokenizer,
                 conversations.contextEventPublisher(List.of()),
                 new AgentLoopProperties(), beans.getBeanProvider(ToolRegistry.class));
         var visibleExecution = Execution.create(AgentRequest.builder()
                 .contextSpec(ContextSpec.builder()
                         .context(messages)
+                        .contextWindow(ContextWindow.builder().inputTokens(withLookup).build())
                         .build())
                 .toolSpec(com.summit.core.agent.ToolSpec.builder().toolList(List.of("lookup")).build()).build(), "test");
         var hiddenExecution = Execution.create(AgentRequest.builder()
                 .contextSpec(ContextSpec.builder()
                         .context(messages)
+                        .contextWindow(ContextWindow.builder().inputTokens(withLookup).build())
                         .build())
                 .build(), "test");
         assertEquals(withLookup, reporter.report(visibleExecution).tokenCount());

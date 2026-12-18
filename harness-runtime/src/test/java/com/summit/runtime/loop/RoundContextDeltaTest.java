@@ -5,6 +5,7 @@ import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.agent.Image;
+import com.summit.core.agent.ImageWindow;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.conversation.CheckpointSaver;
@@ -81,8 +82,7 @@ class RoundContextDeltaTest {
         execution.getMessages().add(UserMessageEntity.from("q2"));
 
         DefaultContextPruner pruner = new DefaultContextPruner(
-                AgentConfig.builder().build(),
-                new ContextUsageReporter(tokenizer, 100_000, new ContextEventPublisher(List.of()), 1));
+                new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1));
 
         assertTrue(pruner.compact(new ContextCompactRequest(execution)));
         assertEquals(2L, execution.getMessagesGeneration());
@@ -99,7 +99,7 @@ class RoundContextDeltaTest {
                             new ImageContent(Image.builder().mimeType("image/png").base64Data("AAAA").build())))
                     .build());
         }
-        ImageWindowTrimmer.trim(execution, new AgentConfig.ImageWindow(1, 1));
+        ImageWindowTrimmer.trim(execution, ImageWindow.builder().maxImages(1).build());
         assertEquals(3L, execution.getMessagesGeneration());
 
         conversations.rebuildContext("summary", execution, CheckpointSaver.NONE);
@@ -332,7 +332,7 @@ class RoundContextDeltaTest {
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of());
         AgentConfig config = AgentConfig.builder().maxIterations(5).build();
         DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events,
-                new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer, config,
+                new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer,
                         new ToolRegistry(List.of())), events));
         List<LoopInterceptor> all = new ArrayList<>();
         all.add(new DefaultLoopInterceptor());
@@ -348,7 +348,7 @@ class RoundContextDeltaTest {
                 .runtimeBoundaryChecker(new BoundaryChecker(config, tokenizer, conversations, null, null, null, null))
                 .toolExecutionManager(tools)
                 .invoker(new DefaultChatModelInvoker(model))
-                .usage(new ContextUsageReporter(tokenizer, 100_000, new ContextEventPublisher(List.of()), 1))
+                .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
                 .build());
     }
 

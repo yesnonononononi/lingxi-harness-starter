@@ -2,11 +2,11 @@ package com.summit.runtime.loop;
 
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.Image;
+import com.summit.core.agent.ImageWindow;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.content.Content;
 import com.summit.core.conversation.message.content.ImageContent;
-import com.summit.runtime.agent.AgentConfig.ImageWindow;
 
 import java.util.ArrayList;
 import java.util.List;

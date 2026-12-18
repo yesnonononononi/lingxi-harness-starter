@@ -2,6 +2,7 @@ package com.summit.runtime.compact;
 
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
@@ -94,7 +95,7 @@ class SummaryRebuildContractTest {
         List<ChatRequestEntity> requests = new ArrayList<>();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         StubContextTokenizer tokenizer = new StubContextTokenizer(OVER_THRESHOLD);
-        ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 100_000,
+        ContextUsageReporter usage = new ContextUsageReporter(tokenizer,
                 new ContextEventPublisher(List.of()), 1);
         DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
             requests.add(request);
@@ -191,7 +192,6 @@ class SummaryRebuildContractTest {
         // TAIL_COMPACT_THRESHOLD (20%) of it.
         DefaultConversationManager conversations = DefaultConversationManager.builder()
                 .tokenizer(new DefaultTokenizer())
-                .maxTokens(900)
                 .contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .promptAssemblerFactory(SystemPromptAssembler::new)
                 .build();
@@ -200,6 +200,10 @@ class SummaryRebuildContractTest {
                 UserMessageEntity.from("do the work"),
                 AiMessageEntity.builder().text("OLDSTEP " + "x".repeat(700)).build(),
                 AiMessageEntity.builder().text("NEWSTEP " + "y".repeat(200)).build());
+        // Small cap so the trailing turn (everything after the last user message) clearly exceeds
+        // TAIL_COMPACT_THRESHOLD (20%) of it: the request states the window the rebuild judges by.
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                ContextWindow.builder().inputTokens(900).build());
 
         conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
 
@@ -210,6 +214,40 @@ class SummaryRebuildContractTest {
                 "the last assistant message survives: " + texts);
         assertEquals(List.of("do the work"), userTexts(execution),
                 "user messages still survive regardless of the tail shrink");
+    }
+
+    /** A summary rebuild reads the request window, so a revision applies to the very next rebuild. */
+    @Test
+    void aWindowRevisedAfterARebuildShrinksTheNextRetainedTail() {
+        DefaultConversationManager conversations = DefaultConversationManager.builder()
+                .tokenizer(new DefaultTokenizer())
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .promptAssemblerFactory(SystemPromptAssembler::new)
+                .build();
+        Execution execution = execution(
+                SystemMessageEntity.builder().text("LEADING").build(),
+                UserMessageEntity.from("do the work"),
+                AiMessageEntity.builder().text("OLDSTEP " + "x".repeat(700)).build(),
+                AiMessageEntity.builder().text("NEWSTEP " + "y".repeat(200)).build());
+        // A wide request window keeps the whole trailing turn inside the tail budget.
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                ContextWindow.builder().inputTokens(100_000).build());
+
+        conversations.rebuildContext("first summary", execution, CheckpointSaver.NONE);
+
+        List<String> wide = execution.getMessages().stream().map(Message::text).toList();
+        assertTrue(wide.stream().anyMatch(t -> t != null && t.contains("OLDSTEP")),
+                "the whole tail fits a wide window: " + wide);
+
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                ContextWindow.builder().inputTokens(900).build());
+        conversations.rebuildContext("second summary", execution, CheckpointSaver.NONE);
+
+        List<String> narrowed = execution.getMessages().stream().map(Message::text).toList();
+        assertFalse(narrowed.stream().anyMatch(t -> t != null && t.contains("OLDSTEP")),
+                "the revised window shrinks the tail at the next rebuild: " + narrowed);
+        assertTrue(narrowed.stream().anyMatch(t -> t != null && t.contains("NEWSTEP")),
+                "the last assistant message survives: " + narrowed);
     }
 
     /** A summary rebuild strips the stale thinking signature from the trailing assistant turn. */
@@ -239,7 +277,6 @@ class SummaryRebuildContractTest {
     void oversizedToolTrailingTurnKeepsLatestUserAndRecentToolGroupsWithoutDuplicates() {
         DefaultConversationManager conversations = DefaultConversationManager.builder()
                 .tokenizer(new DefaultTokenizer())
-                .maxTokens(900)
                 .contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .promptAssemblerFactory(SystemPromptAssembler::new)
                 .build();
@@ -260,6 +297,9 @@ class SummaryRebuildContractTest {
                 AiMessageEntity.builder().text("old answer").build(),
                 UserMessageEntity.from("current task"),
                 tc1, tr1, earlyNotice, tc2, tr2, tc3, tr3, tc4, tr4, lateNotice);
+        // The trailing turn must clearly exceed TAIL_COMPACT_THRESHOLD (20%) of the stated window.
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                ContextWindow.builder().inputTokens(900).build());
 
         conversations.rebuildContext("compressed summary", execution, CheckpointSaver.NONE);
 

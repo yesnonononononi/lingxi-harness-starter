@@ -2,6 +2,7 @@ package com.summit.core.json;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.InvalidTypeIdException;
+import com.fasterxml.jackson.databind.exc.ValueInstantiationException;
 import com.fasterxml.jackson.databind.jsontype.NamedType;
 import com.summit.core.agent.*;
 import com.summit.core.conf.SensitiveDataSpec;
@@ -37,6 +38,68 @@ class ExecutionJsonTest {
         assertEquals(Map.of(UserMessageEntity.COMPACT, true),
                 assertInstanceOf(UserMessageEntity.class, restored.getMessages().get(1)).getAttrs());
         assertFalse(assertInstanceOf(UserMessageEntity.class, restored.getMessages().get(2)).hasCompactionMarker());
+    }
+
+    @Test
+    void roundTripsTheRequestWindowsAndTheLatchedWindow() throws Exception {
+        ContextWindow window = ContextWindow.builder()
+                .inputTokens(8_000).compactionThreshold(0.9).summaryAttempts(3).build();
+        ImageWindow images = ImageWindow.builder().maxImages(4).retainImages(2).roundInjectLimit(1).build();
+        Execution original = Execution.builder().id("windows")
+                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder()
+                        .context(List.of(UserMessageEntity.from("task")))
+                        .contextWindow(window).imageWindow(images).build()).build())
+                .compactionState(new CompactionState(1, 1, true, 1, window))
+                .build();
+
+        Execution restored = mapper.readValue(mapper.writeValueAsString(original), Execution.class);
+
+        assertEquals(window, restored.getAgentRequest().getContextSpec().getContextWindow());
+        assertEquals(window, restored.contextWindow());
+        assertEquals(images, restored.getAgentRequest().getContextSpec().getImageWindow());
+        assertEquals(images, restored.imageWindow());
+        assertEquals(window, restored.getCompactionState().latchedWindow());
+        String written = mapper.writeValueAsString(restored);
+        assertFalse(written.contains("effectiveContextWindow"),
+                "the derived accessors are not wire fields: " + written);
+        assertFalse(written.contains("effectiveImageWindow"), written);
+    }
+
+    @Test
+    void restoresSnapshotsWrittenBeforeTheWindowsMovedOntoTheRequest() throws Exception {
+        Execution restored = mapper.readValue(
+                "{\"id\":\"legacy\",\"agentRequest\":{\"contextSpec\":{\"systemPrompt\":\"role\"}},"
+                        + "\"compactionState\":{\"summaryGeneration\":1,\"summaryAttempts\":1,"
+                        + "\"summaryUnavailable\":true,\"pruneGeneration\":1}}",
+                Execution.class);
+
+        assertNull(restored.getAgentRequest().getContextSpec().getContextWindow());
+        assertNull(restored.getAgentRequest().getContextSpec().getImageWindow());
+        assertNull(restored.getCompactionState().latchedWindow());
+        assertEquals(ContextWindow.DEFAULT, restored.contextWindow(),
+                "an unstated window is the framework default");
+        assertEquals(ImageWindow.DEFAULT, restored.imageWindow());
+        assertTrue(restored.getCompactionState().summaryUnavailable(),
+                "a legacy latch has no verdict window and stays exactly as stored");
+    }
+
+    /**
+     * A window that cannot work must never reach the loop: it is rejected while the snapshot or the
+     * request is decoded, so no consumer has to decide what an impossible window would mean.
+     */
+    @Test
+    void anInvalidWindowIsRejectedWhileDecoding() {
+        for (String window : List.of("{\"compactionThreshold\":1.5}", "{\"inputTokens\":0}",
+                "{\"summaryAttempts\":0}")) {
+            ValueInstantiationException error = assertThrows(ValueInstantiationException.class,
+                    () -> mapper.readValue("{\"id\":\"bad\",\"agentRequest\":{\"contextSpec\":"
+                            + "{\"contextWindow\":" + window + "}}}", Execution.class), window);
+            assertInstanceOf(IllegalArgumentException.class, error.getCause(), error.getMessage());
+        }
+        ValueInstantiationException images = assertThrows(ValueInstantiationException.class,
+                () -> mapper.readValue("{\"id\":\"bad\",\"agentRequest\":{\"contextSpec\":"
+                        + "{\"imageWindow\":{\"retainImages\":20}}}}", Execution.class));
+        assertInstanceOf(IllegalArgumentException.class, images.getCause(), images.getMessage());
     }
 
     @Test

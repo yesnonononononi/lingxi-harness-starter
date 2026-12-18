@@ -11,6 +11,7 @@ import openAi.ResponseSerializer;
 import java.net.http.HttpClient;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
@@ -24,7 +25,6 @@ import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.runtime.loop.ContextUsageReporter;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.sun.net.httpserver.HttpServer;
@@ -287,14 +287,13 @@ class PrunedContextWireAcceptanceTest {
 
     /** Runs the real pruner over the messages and returns its product. */
     private static List<Message> prune(List<Message> messages) {
-        AgentConfig config = AgentConfig.builder().maxTokens(MAX_TOKENS)
-                .build();
-        DefaultContextPruner pruner = new DefaultContextPruner(config,
-                new ContextUsageReporter(new DefaultTokenizer(), MAX_TOKENS,
+        DefaultContextPruner pruner = new DefaultContextPruner(
+                new ContextUsageReporter(new DefaultTokenizer(),
                         new ContextEventPublisher(List.of()), 1));
         List<Message> copy = new ArrayList<>(messages);
         Execution execution = Execution.builder().id("execution-1")
-                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(copy).build()).build())
+                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(copy)
+                        .contextWindow(ContextWindow.builder().inputTokens(MAX_TOKENS).build()).build()).build())
                 .messages(copy).build();
         pruner.compact(new ContextCompactRequest(execution, null));
         return execution.getMessages();

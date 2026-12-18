@@ -37,14 +37,11 @@ public final class ContextRebuilder {
     private static final int FURTHER_COMPACT_MAX_GROUPS = 3;
 
     private final Tokenizer tokenizer;
-    private final int maxTokens;
     private final ContextAttachmentProvider contextAttachmentProvider;
 
     public ContextRebuilder(Tokenizer tokenizer,
-                            int maxTokens,
                             ContextAttachmentProvider contextAttachmentProvider) {
         this.tokenizer = Objects.requireNonNull(tokenizer, "tokenizer");
-        this.maxTokens = maxTokens;
         this.contextAttachmentProvider = Objects.requireNonNull(
                 contextAttachmentProvider, "contextAttachmentProvider");
     }
@@ -79,7 +76,7 @@ public final class ContextRebuilder {
         List<Message> dynamicContext = retained.stream()
                 .filter(message -> message instanceof UserMessageEntity user && user.hasContextContract())
                 .toList();
-        List<Message> tail = stripOldThinking(retainableTail(retained));
+        List<Message> tail = stripOldThinking(retainableTail(retained, execution));
 
         rebuilt.add(leading);
         rebuilt.addAll(attachment);
@@ -141,7 +138,7 @@ public final class ContextRebuilder {
         return ContextDynamicAssembler.assembleSections(surviving);
     }
 
-    private List<Message> retainableTail(List<Message> messages) {
+    private List<Message> retainableTail(List<Message> messages, Execution execution) {
         int lastUserMessageIndex = -1;
         for (int i = messages.size() - 1; i >= 0; i--) {
             if (messages.get(i) instanceof UserMessageEntity user && user.authoredByUser()) {
@@ -162,7 +159,8 @@ public final class ContextRebuilder {
             result.add(message);
         }
 
-        double ratio = tokenizer.calcCurrentTokenRatio(result, List.of(), maxTokens);
+        double ratio = tokenizer.calcCurrentTokenRatio(result, List.of(),
+                execution.contextWindow().inputTokens());
         if (ratio >= TAIL_COMPACT_THRESHOLD) {
             return furtherCompact(result);
         }

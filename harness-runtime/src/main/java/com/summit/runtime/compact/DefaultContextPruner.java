@@ -1,5 +1,6 @@
 package com.summit.runtime.compact;
 
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
@@ -10,7 +11,6 @@ import com.summit.core.conversation.event.ContextUpdateEvent;
 import com.summit.core.conversation.message.*;
 import com.summit.core.exception.TokenBudgetExceededException;
 import com.summit.core.runtime.loop.ContextUsageReporter;
-import com.summit.runtime.agent.AgentConfig;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
@@ -28,18 +28,16 @@ public class DefaultContextPruner implements ContextCompacter {
 
 
 
-    private final AgentConfig agentConfig;
     private final ContextUsageReporter usage;
     private final Tokenizer tokenizer;
     private final ContextAttachmentProvider attachments;
 
-    public DefaultContextPruner(AgentConfig agentConfig, ContextUsageReporter usage) {
-        this(agentConfig, usage, ContextAttachmentProvider.NONE);
+    public DefaultContextPruner(ContextUsageReporter usage) {
+        this(usage, ContextAttachmentProvider.NONE);
     }
 
-    public DefaultContextPruner(AgentConfig agentConfig, ContextUsageReporter usage,
+    public DefaultContextPruner(ContextUsageReporter usage,
                                 ContextAttachmentProvider attachments) {
-        this.agentConfig = Objects.requireNonNull(agentConfig, "agentConfig");
         this.usage = Objects.requireNonNull(usage, "usage");
         this.tokenizer = Objects.requireNonNull(usage.tokenizer, "usage.tokenizer");
         this.attachments = Objects.requireNonNull(attachments, "attachments");
@@ -67,12 +65,14 @@ public class DefaultContextPruner implements ContextCompacter {
     private boolean prune(Execution execution) {
         List<Message> source = execution.getMessages() == null ? List.of() : execution.getMessages();
         if (source.isEmpty()) return false;
+        // One read per compaction: the whole candidate is judged by the window in force right now.
+        ContextWindow window = execution.contextWindow();
 
         History history = indexHistory(source);
 
         // A pending tool continuation must keep its entire signed prefix, not just its last group.
         if (history.pending()) {
-            checkBudget(execution, source);
+            checkBudget(execution, source, window);
             return false;
         }
 
@@ -86,17 +86,18 @@ public class DefaultContextPruner implements ContextCompacter {
         boolean compactLatest = false;
         List<Message> product = project(input, history, false);
         int tokens = usage.countInput(execution, product);
-        if (atThreshold(tokens)) {
+        if (atThreshold(tokens, window)) {
             int latestTurnTokens = tokenizer.count(latestTurn(product));
             // Tool definitions consume the request budget but cannot be pruned with a user turn.
             if ((long) latestTurnTokens * 2 <= tokenizer.count(product)) {
-                throw budgetExceeded(tokens, "The latest user turn does not occupy more than half the pruned context.");
+                throw budgetExceeded(tokens, window,
+                        "The latest user turn does not occupy more than half the pruned context.");
             }
             compactLatest = true;
             product = project(input, history, true);
         }
 
-        checkBudget(execution, product);
+        checkBudget(execution, product, window);
 
         if (indexHistory(product).pending()) {
             throw new IllegalStateException("Context pruning left an unanswered tool call");
@@ -239,22 +240,22 @@ public class DefaultContextPruner implements ContextCompacter {
         return messages.stream().filter(message -> !(message instanceof SystemMessageEntity)).toList();
     }
 
-    private void checkBudget(Execution execution, List<Message> messages) {
+    private void checkBudget(Execution execution, List<Message> messages, ContextWindow window) {
         int tokens = usage.countInput(execution, messages);
-        if (!atThreshold(tokens)) return;
+        if (!atThreshold(tokens, window)) return;
 
-        throw budgetExceeded(tokens, "The retained context cannot be reduced below the compaction threshold.");
+        throw budgetExceeded(tokens, window, "The retained context cannot be reduced below the compaction threshold.");
     }
 
-    private boolean atThreshold(int tokens) {
-        return tokens / (double) agentConfig.maxTokens() >= agentConfig.compactionThreshold();
+    private boolean atThreshold(int tokens, ContextWindow window) {
+        return tokens / (double) window.inputTokens() >= window.compactionThreshold();
     }
 
-    private TokenBudgetExceededException budgetExceeded(int tokens, String reason) {
+    private TokenBudgetExceededException budgetExceeded(int tokens, ContextWindow window, String reason) {
         return new TokenBudgetExceededException("Context compaction failed: " + reason
                 + " Protected messages, user messages, assistant text, retained tool groups, and exposed tool definitions still use "
-                + tokens + " tokens; the compaction threshold is " + agentConfig.compactionThreshold()
-                + " of the input budget of " + agentConfig.maxTokens()
+                + tokens + " tokens; the compaction threshold is " + window.compactionThreshold()
+                + " of the input budget of " + window.inputTokens()
                 + " tokens. Increase the context budget or reduce system prompts, protected application state, "
                 + "and historical input.");
     }

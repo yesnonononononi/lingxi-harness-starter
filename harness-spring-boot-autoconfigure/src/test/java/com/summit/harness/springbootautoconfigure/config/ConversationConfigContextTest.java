@@ -17,7 +17,6 @@ import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
 import com.summit.runtime.model.DefaultModelGateway;
 import org.junit.jupiter.api.Test;
@@ -119,11 +118,6 @@ class ConversationConfigContextTest {
         @Bean
         TokenEstimator tokenEstimator() {
             return new CountingTokenEstimator();
-        }
-
-        @Bean
-        AgentConfig agentConfig() {
-            return AgentConfig.builder().maxTokens(1_000).build();
         }
 
         @Bean

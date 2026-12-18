@@ -73,7 +73,7 @@ class EventMetadataPropagationTest {
         lifecycle.onComplete(execution);
         lifecycle.onCancel(execution);
         lifecycle.onError(execution, new IllegalStateException("failed"));
-        ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(), 1000, contextPublisher, 1);
+        ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(), contextPublisher, 1);
         for (ContextUpdateEvent.Phase phase : ContextUpdateEvent.Phase.values()) {
             usage.publish(execution, phase, "");
         }

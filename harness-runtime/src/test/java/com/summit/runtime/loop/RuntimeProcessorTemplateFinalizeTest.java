@@ -164,7 +164,7 @@ class RuntimeProcessorTemplateFinalizeTest {
         DefaultTokenizer tokenizer = new DefaultTokenizer();
         AgentConfig config = AgentConfig.builder().maxIterations(5).build();
         DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events,
-                new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer, config,
+                new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer,
                         new ToolRegistry(List.of())), events));
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         ToolExecutionManager tools = new ToolExecutionManager() {
@@ -185,7 +185,7 @@ class RuntimeProcessorTemplateFinalizeTest {
                         List.of(new DefaultLoopInterceptor())))
                 .runtimeBoundaryChecker(new BoundaryChecker(config, tokenizer, conversations, null, null, null, null))
                 .toolExecutionManager(tools).invoker(new DefaultChatModelInvoker(model()))
-                .usage(new ContextUsageReporter(tokenizer, 100_000, contextEvents, 1));
+                .usage(new ContextUsageReporter(tokenizer, contextEvents, 1));
         if (support != null) context.runtimeTransactionalSupport(support);
         return new RuntimeProcessorTemplate(context.build());
     }

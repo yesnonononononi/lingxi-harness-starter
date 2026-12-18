@@ -5,8 +5,12 @@ import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.CompactionState;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.Image;
+import com.summit.core.agent.ImageWindow;
+import com.summit.core.compact.ContextSqueezeRequest;
+import com.summit.core.compact.ContextSqueezeRequest.SqueezeBand;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
@@ -17,6 +21,7 @@ import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.content.ImageContent;
+import com.summit.core.exception.MaxStepsExceededException;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.runtime.agent.AgentConfig;
@@ -31,8 +36,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -66,9 +73,11 @@ class CompactionStateMachineTest {
     @Test
     void imageWindowHonorsConfiguredHighAndLowWatermarks() {
         tokenizer = new StubContextTokenizer(SAFE_RATIO);
-        AgentConfig config = AgentConfig.builder().imageWindow(new AgentConfig.ImageWindow(4, 2)).build();
-        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations, null, null, null, null);
+        BoundaryChecker checker = new BoundaryChecker(AgentConfig.builder().build(), tokenizer, conversations, null, null, null, null);
         Execution execution = execution();
+        // The request states the inline image window: at most 4 images, 2 retained.
+        execution.getAgentRequest().getContextSpec().setImageWindow(
+                ImageWindow.builder().maxImages(4).retainImages(2).build());
         List<Image> images = IntStream.range(0, 5)
                 .mapToObj(index -> Image.from(URI.create("https://example.test/configured-" + index))).toList();
         execution.getMessages().add(UserMessageEntity.from("images", images.subList(0, 4)));
@@ -83,21 +92,9 @@ class CompactionStateMachineTest {
     }
 
     @Test
-    void imageWindowDerivesHeadroomAndRejectsInvalidLimits() {
-        assertEquals(3, new AgentConfig.ImageWindow(6, null).retainImages());
-        assertEquals(1, new AgentConfig.ImageWindow(1, null).retainImages());
-        assertEquals(AgentConfig.ImageWindow.DEFAULT_ROUND_INJECT_LIMIT,
-                new AgentConfig.ImageWindow(6, null).roundInjectLimit(),
-                "the per-round budget must not be derived from the context window");
-        assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(0, null));
-        assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(4, 5));
-        assertThrows(IllegalArgumentException.class, () -> new AgentConfig.ImageWindow(4, 2, 0));
-    }
-
-    @Test
     void imageWindowTrimsInOneBatchAndLeavesHeadroomBeforeRewritingAgain() {
         tokenizer = new StubContextTokenizer(SAFE_RATIO);
-        BoundaryChecker checker = checker(answeringModel(), 2);
+        BoundaryChecker checker = checker(answeringModel());
         Execution execution = execution();
         List<Image> images = IntStream.range(0, 16)
                 .mapToObj(index -> Image.from(URI.create("https://example.test/image-" + index))).toList();
@@ -131,7 +128,7 @@ class CompactionStateMachineTest {
     @Test
     void imageBytesTriggerTrimmingEvenBelowTheImageCountLimit() {
         tokenizer = new StubContextTokenizer(SAFE_RATIO);
-        BoundaryChecker checker = checker(answeringModel(), 2);
+        BoundaryChecker checker = checker(answeringModel());
         Execution execution = execution();
         // Three images below the per-image ceiling but well above the combined one.
         Image oldest = Image.from("A".repeat(9 * 1024 * 1024));
@@ -152,9 +149,11 @@ class CompactionStateMachineTest {
     @Test
     void anImageAboveThePerImageCeilingIsDroppedDuringATrim() {
         tokenizer = new StubContextTokenizer(SAFE_RATIO);
-        AgentConfig config = AgentConfig.builder().imageWindow(new AgentConfig.ImageWindow(1, 1)).build();
-        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations, null, null, null, null);
+        BoundaryChecker checker = new BoundaryChecker(AgentConfig.builder().build(), tokenizer, conversations, null, null, null, null);
         Execution execution = execution();
+        // One image in the window: the single payload is judged by the per-image ceiling alone.
+        execution.getAgentRequest().getContextSpec().setImageWindow(
+                ImageWindow.builder().maxImages(1).retainImages(1).build());
         execution.getMessages().add(UserMessageEntity.from("image references", List.of(
                 Image.from("A".repeat(1024)),
                 Image.from("B".repeat((int) Image.MAX_INLINE_BASE64_LENGTH + 1)))));
@@ -177,8 +176,8 @@ class CompactionStateMachineTest {
     /** Case 1: one failure closes summarization, so the failing model is called exactly once. */
     @Test
     void summaryFailureDegradesOnceAndNeverRetriesWithinExecution() {
-        Execution execution = execution();
-        BoundaryChecker checker = checker(failingModel(), 2);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(failingModel());
 
         for (int round = 0; round < 5; round++) {
             checker.before(TokenUsageEntity.empty(), execution);
@@ -195,8 +194,8 @@ class CompactionStateMachineTest {
     /** Case 2: a rerun re-summarizes the whole live context (previous summary + retained), not the compressed history. */
     @Test
     void summaryInputSummarizesTheWholeLiveContext() {
-        Execution execution = execution();
-        BoundaryChecker checker = checker(answeringModel(), 3);
+        Execution execution = execution(3);
+        BoundaryChecker checker = checker(answeringModel());
 
         checker.before(TokenUsageEntity.empty(), execution);
         checker.before(TokenUsageEntity.empty(), execution);
@@ -217,8 +216,8 @@ class CompactionStateMachineTest {
     /** Case 2b (regression): a chained summary folds in work produced after the previous rebuild. */
     @Test
     void summaryFoldsInMessagesAddedAfterRebuild() {
-        Execution execution = execution();
-        BoundaryChecker checker = checker(answeringModel(), 4);
+        Execution execution = execution(4);
+        BoundaryChecker checker = checker(answeringModel());
 
         checker.before(TokenUsageEntity.empty(), execution); // first generation: summarize the history and rebuild
 
@@ -241,8 +240,8 @@ class CompactionStateMachineTest {
     /** Case 3: at the attempt budget the last result is accepted and summarization is closed. */
     @Test
     void chainedSummaryStopsAtMaxAttemptsAndAcceptsOversizedResult() {
-        Execution execution = execution();
-        BoundaryChecker checker = checker(answeringModel(), 2);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(answeringModel());
 
         for (int round = 0; round < 4; round++) {
             checker.before(TokenUsageEntity.empty(), execution);
@@ -259,8 +258,8 @@ class CompactionStateMachineTest {
     /** Case 4: an unconfigured budget means a single attempt. */
     @Test
     void summaryAttemptsDefaultsToSingleWhenUnconfigured() {
-        Execution execution = execution();
-        BoundaryChecker checker = checker(answeringModel(), null);
+        Execution execution = execution(null);
+        BoundaryChecker checker = checker(answeringModel());
 
         for (int round = 0; round < 3; round++) {
             checker.before(TokenUsageEntity.empty(), execution);
@@ -274,8 +273,8 @@ class CompactionStateMachineTest {
     @Test
     void summaryAttemptsResetsPerTriggerWindow() {
         tokenizer = new StubContextTokenizer(OVER_THRESHOLD, SAFE_RATIO);
-        Execution execution = execution();
-        BoundaryChecker checker = checker(answeringModel(), 2);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(answeringModel());
 
         checker.before(TokenUsageEntity.empty(), execution);
 
@@ -296,8 +295,8 @@ class CompactionStateMachineTest {
     /** Case 6: the unavailable latch is execution-level and no rebuild may clear it. */
     @Test
     void summaryUnavailableStaysTrueForWholeExecution() {
-        Execution execution = execution();
-        BoundaryChecker checker = checker(failingModel(), 2);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(failingModel());
         checker.before(TokenUsageEntity.empty(), execution);
         assertTrue(execution.getCompactionState().summaryUnavailable());
 
@@ -333,7 +332,7 @@ class CompactionStateMachineTest {
     void rebuildDoesNotResetAttemptsOrUnavailable() {
         conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         Execution execution = execution();
-        execution.setCompactionState(new CompactionState(1, 1, true, 1));
+        execution.setCompactionState(new CompactionState(1, 1, true, 1, null));
 
         conversations.rebuildContext("first rebuilt summary", execution, CheckpointSaver.NONE);
         conversations.rebuildContext("second rebuilt summary", execution, CheckpointSaver.NONE);
@@ -348,13 +347,13 @@ class CompactionStateMachineTest {
     /** Case 9 (P0-1 regression): the attempt is counted before the model call, exception included. */
     @Test
     void attemptsIncrementsBeforeModelCallNotAfter() {
-        Execution execution = execution();
+        Execution execution = execution(2);
         List<Integer> attemptsSeenByModel = new ArrayList<>();
         ChatModel model = request -> {
             attemptsSeenByModel.add(execution.getCompactionState().summaryAttempts());
             throw new IllegalStateException("compact model unavailable");
         };
-        BoundaryChecker checker = checker(model, 2);
+        BoundaryChecker checker = checker(model);
 
         checker.before(TokenUsageEntity.empty(), execution);
 
@@ -365,12 +364,164 @@ class CompactionStateMachineTest {
         assertTrue(execution.getCompactionState().summaryUnavailable());
     }
 
+    // ---------------------------------------------------------------- Window revisions
+
+    /**
+     * The request states the window and may revise it mid-run: a budget the context now fills is
+     * judged by the very next checkpoint, and the verdict records which window reached it.
+     */
+    @Test
+    void aWindowShrunkInPlaceMovesTheNextCheckpointIntoTheSummarizeBand() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(answeringModel());
+
+        checker.before(TokenUsageEntity.empty(), execution);
+        assertTrue(requests.isEmpty(), "under the declared 100K budget the context sits in the safe zone");
+
+        // The application shrinks the budget in place: at 10K tokens the request is exactly full.
+        ContextWindow revised = window(2).toBuilder().inputTokens(10_000).build();
+        execution.getAgentRequest().getContextSpec().setContextWindow(revised);
+
+        checker.before(TokenUsageEntity.empty(), execution);
+
+        assertEquals(1, requests.size(), "the revised window is judged by the very next checkpoint");
+        assertEquals(revised, execution.getCompactionState().latchedWindow(),
+                "the verdict records the window it was reached under");
+    }
+
+    /** The after checkpoint honours the revision too: a verdict of the old window is stale there. */
+    @Test
+    void wideningTheWindowAtTheAfterCheckpointReturnsToTheSafeZone() {
+        Execution execution = execution(1);
+        BoundaryChecker checker = checker(failingModel());
+
+        checker.before(TokenUsageEntity.empty(), execution);
+        CompactionState closed = execution.getCompactionState();
+        assertEquals(1, requests.size());
+        assertTrue(closed.summaryUnavailable());
+        assertEquals(window(1), closed.latchedWindow());
+
+        // The application raises the budget in place: the same 10K tokens now fit with room to spare.
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                window(1).toBuilder().inputTokens(200_000).build());
+
+        checker.after(TokenUsageEntity.empty(), execution);
+
+        CompactionState reopened = execution.getCompactionState();
+        assertEquals(0, reopened.summaryAttempts(), "a revised window opens a fresh summarize budget");
+        assertNull(reopened.latchedWindow(), "the verdict of the revised-away window no longer applies");
+        assertEquals(1, requests.size(), "the widened context sits in the safe zone, so nothing runs");
+    }
+
+    /** Only the context window judges the summarize band: an image window revision leaves it intact. */
+    @Test
+    void revisingTheImageWindowLeavesTheSummaryVerdictIntact() {
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(failingModel());
+
+        checker.before(TokenUsageEntity.empty(), execution);
+        CompactionState closed = execution.getCompactionState();
+        assertTrue(closed.summaryUnavailable());
+
+        execution.getAgentRequest().getContextSpec().setImageWindow(ImageWindow.builder().maxImages(4).build());
+
+        checker.before(TokenUsageEntity.empty(), execution);
+
+        assertEquals(1, requests.size(), "a revised image window must not reopen the closed summarize band");
+        CompactionState after = execution.getCompactionState();
+        assertEquals(closed.summaryAttempts(), after.summaryAttempts());
+        assertEquals(closed.latchedWindow(), after.latchedWindow());
+    }
+
+    /** The band starts at the declared threshold itself, not one token above it. */
+    @Test
+    void theSummarizeBandStartsAtTheDeclaredThresholdExactly() {
+        tokenizer = new StubContextTokenizer(MODEL_THRESHOLD);
+        Execution execution = execution(2);
+
+        checker(answeringModel()).before(TokenUsageEntity.empty(), execution);
+
+        assertEquals(1, requests.size(), "a context exactly at the declared ratio is already over the line");
+    }
+
+    /** The after checkpoint judges and compacts by itself, exactly as the before checkpoint does. */
+    @Test
+    void theAfterCheckpointCompactsOnItsOwn() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(answeringModel());
+
+        checker.before(TokenUsageEntity.empty(), execution);
+        assertTrue(requests.isEmpty(), "a round that ends in the safe zone compacts nothing");
+
+        // The model round pushed the context over the trigger the request states.
+        tokenizer.ratio(OVER_THRESHOLD);
+        execution.setContextTokenBaseline(null);
+        TokenUsageEntity baseline = TokenUsageEntity.empty();
+        checker.after(baseline, execution);
+
+        assertEquals(1, requests.size(), "the after checkpoint judges the round it closes");
+        assertEquals(1, execution.getCompactionState().summaryGeneration());
+        assertTrue(baseline.getTotalTokens() > 0, "the checkpoint refreshes the shared baseline");
+    }
+
+    /** The public judgment is pure and reads the window the request states right now. */
+    @Test
+    void thePublicJudgmentReadsTheLiveWindowWithoutWritingState() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(answeringModel());
+        TokenUsageEntity baseline = TokenUsageEntity.empty();
+        baseline.setTotalTokens(20_000);
+        CompactionState before = execution.getCompactionState();
+
+        assertEquals(SqueezeBand.NONE, checker.shouldSqueezeContext(baseline, execution, false).band(),
+                "20K tokens fit the 100K budget the request states");
+
+        execution.getAgentRequest().getContextSpec().setContextWindow(window(2).toBuilder().inputTokens(20_000).build());
+
+        assertEquals(SqueezeBand.SUMMARIZE, checker.shouldSqueezeContext(baseline, execution, false).band(),
+                "the judgment divides by the window in force now, not by one captured earlier");
+        assertEquals(before, execution.getCompactionState(), "a pure judgment writes no state");
+    }
+
+    /** A recalculation recounts the context and divides it by the live budget, not by the baseline. */
+    @Test
+    void recalculatingTheJudgmentDividesTheLiveBudget() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(answeringModel());
+        TokenUsageEntity baseline = TokenUsageEntity.empty();
+        baseline.setTotalTokens(99_000);
+
+        assertEquals(SqueezeBand.NONE, checker.shouldSqueezeContext(baseline, execution, true).band(),
+                "10K recounted tokens are a tenth of the 100K budget, whatever the stale baseline says");
+    }
+
+    /** The checkpoint itself enforces the step budget the execution declares. */
+    @Test
+    void theCheckpointEnforcesTheStepBudgetDeclaredOnTheExecution() {
+        tokenizer = new StubContextTokenizer(SAFE_RATIO);
+        Execution execution = execution(2);
+        BoundaryChecker checker = checker(answeringModel());
+        execution.setMaxSteps(3);
+        execution.setModelAttempts(2);
+
+        assertDoesNotThrow(() -> checker.before(TokenUsageEntity.empty(), execution),
+                "an attempt inside the declared budget passes the checkpoint");
+
+        execution.setModelAttempts(3);
+        assertThrows(MaxStepsExceededException.class, () -> checker.before(TokenUsageEntity.empty(), execution),
+                "the checkpoint stops an execution that spent its declared step budget");
+    }
+
     // ------------------------------------------------------------------ fixtures
 
     /** A checker wired exactly like the runtime does, with the scripted tokenizer. */
-    private BoundaryChecker checker(ChatModel model, Integer maxSummaryAttempts) {
+    private BoundaryChecker checker(ChatModel model) {
         conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 100_000,
+        ContextUsageReporter usage = new ContextUsageReporter(tokenizer,
                 new ContextEventPublisher(List.of()), 1) {
             @Override public int countInput(Execution execution, List<Message> messages) {
                 return 0; // These state-machine cases script the trigger; pruning size is tested separately.
@@ -379,15 +530,11 @@ class CompactionStateMachineTest {
         DefaultModelCompacter modelCompacter = TestCompactionModels.compacter(model)
                 .conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
-        AgentConfig agentConfig = AgentConfig.builder()
-                .maxTokens(100_000)
-                .maxSummaryAttempts(maxSummaryAttempts)
-                .squeezeThreshold(new AgentConfig.ProgressiveSqueezePolicy(
-                        new AgentConfig.ModelSqueeze(MODEL_THRESHOLD)))
-                .build();
+        // The context window is stated by each request, so the fixture only carries loop budgets.
+        AgentConfig agentConfig = AgentConfig.builder().build();
         // The prune band backs the summarize band up: once summarization is closed the checkpoint
         // prunes, which these cases exercise indirectly through the execution state.
-        DefaultContextPruner contextPruner = new DefaultContextPruner(agentConfig, usage);
+        DefaultContextPruner contextPruner = new DefaultContextPruner(usage);
         return new BoundaryChecker(agentConfig, tokenizer, conversations, contextPruner, modelCompacter, usage, null);
     }
 
@@ -411,6 +558,21 @@ class CompactionStateMachineTest {
 
     /** A session with a leading prompt, two user turns and a marker on the second one. */
     private static Execution execution() {
+        return execution(null);
+    }
+
+    /** The window the fixture request declares: a 100K input budget, the fixture trigger and N attempts. */
+    private static ContextWindow window(Integer summaryAttempts) {
+        return ContextWindow.builder().inputTokens(100_000)
+                .compactionThreshold(MODEL_THRESHOLD).summaryAttempts(summaryAttempts).build();
+    }
+
+    /**
+     * Same session, with the context window its request states: a 100K input budget, the 0.85
+     * trigger of the fixture and {@code summaryAttempts} attempts per trigger window, {@code null}
+     * for the framework default.
+     */
+    private static Execution execution(Integer summaryAttempts) {
         List<Message> messages = new ArrayList<>(List.of(
                 SystemMessageEntity.builder().text("LEADING-SYSTEM-PROMPT").build(),
                 UserMessageEntity.from("first user request"),
@@ -421,6 +583,7 @@ class CompactionStateMachineTest {
                         .contextSpec(ContextSpec.builder()
                                 .context(messages)
                                 .systemPrompt("LEADING-SYSTEM-PROMPT")
+                                .contextWindow(window(summaryAttempts))
                                 .build())
                         .build())
                 .messages(messages).build();

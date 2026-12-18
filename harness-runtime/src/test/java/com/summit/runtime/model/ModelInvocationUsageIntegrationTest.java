@@ -504,7 +504,7 @@ class ModelInvocationUsageIntegrationTest {
                     .runtimeLifeStyleManager(lifecycle)
                     .runtimeBoundaryChecker(new BoundaryChecker(AgentConfig.builder().maxIterations(4).build(),
                             tokenizer, conversations, null, null, null, null))
-                    .usage(new ContextUsageReporter(tokenizer, 1_024_000, new ContextEventPublisher(List.of()), 1))
+                    .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
                     .runtimeEventPublisher(events).agentEventPublisher(agentEvents).toolExecutionManager(tools)
                     .responseIdGenerator(previous -> Integer.toString(previous == null ? 1 : Integer.parseInt(previous) + 1))
                     .invoker(attempts -> invoker.invoke(() -> {

@@ -3,9 +3,11 @@ package com.summit.runtime.loop;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextCompactRequest;
+import com.summit.core.compact.ContextUsageMetric;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.ContextUpdateEvent;
@@ -52,6 +54,25 @@ class ContextUsageBaselineTest {
         assertNull(restored.getContextTokenBaseline());
         assertEquals(baseline.getTotalTokens(), usage.baseline(restored).getTotalTokens());
         assertEquals(12345, restored.getTokenUsage().getTotalTokens());
+    }
+
+    /** The reporter reads the request window on every report, so a revision rescales the very next one. */
+    @Test
+    void aWindowRevisedMidRunRescalesTheNextReport() {
+        DefaultTokenizer tokenizer = new DefaultTokenizer();
+        ContextUsageReporter usage = reporter(tokenizer);
+        Execution execution = execution(UserMessageEntity.from("context"));
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                ContextWindow.builder().inputTokens(1_000).build());
+        int tokens = usage.baseline(execution).getTotalTokens();
+
+        assertEquals(new ContextUsageMetric(tokens, 1_000, tokens / 1_000.0), usage.report(execution));
+
+        execution.getAgentRequest().getContextSpec().setContextWindow(
+                ContextWindow.builder().inputTokens(2_000).build());
+
+        assertEquals(new ContextUsageMetric(tokens, 2_000, tokens / 2_000.0), usage.report(execution),
+                "the next report divides by the revised budget instead of a construction-time cap");
     }
 
     @Test
@@ -113,7 +134,7 @@ class ContextUsageBaselineTest {
             }
         };
         CountingTokenizer tokenizer = new CountingTokenizer();
-        ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 1000, publisher, 5);
+        ContextUsageReporter usage = new ContextUsageReporter(tokenizer, publisher, 5);
         Execution execution = execution(UserMessageEntity.from("history"));
         TokenUsageEntity baseline = usage.baseline(execution);
         execution.setMessages(new ArrayList<>(List.of(UserMessageEntity.from("summary"))));
@@ -147,7 +168,7 @@ class ContextUsageBaselineTest {
         ToolDefinition<?> tool = ToolDefinition.builder().id("read").name("read").description("reads files")
                 .maxOutput(100).timeout(1L).executor(call -> ToolExecuteResult.success("ok")).build();
         ToolRegistry registry = new ToolRegistry(List.of(tool));
-        ContextUsageReporter usage = new ContextUsageReporter(tokenizer, 1000, null, 5, () -> registry);
+        ContextUsageReporter usage = new ContextUsageReporter(tokenizer, null, 5, () -> registry);
         Execution execution = execution();
         execution.getAgentRequest().getToolSpec().setToolList(List.of("read"));
         usage.baseline(execution);
@@ -167,7 +188,7 @@ class ContextUsageBaselineTest {
         Execution execution = history();
         TokenUsageEntity baseline = usage.baseline(execution);
         int before = baseline.getTotalTokens();
-        assertTrue(new DefaultContextPruner(config(2), usage).compact(new ContextCompactRequest(execution)));
+        assertTrue(new DefaultContextPruner(usage).compact(new ContextCompactRequest(execution)));
         assertTrue(baseline.getTotalTokens() < before);
         assertEquals(tokenizer.count(execution.getMessages()), baseline.getTotalTokens());
     }
@@ -186,6 +207,10 @@ class ContextUsageBaselineTest {
         DefaultTokenizer tokenizer = new DefaultTokenizer();
         ContextUsageReporter usage = reporter(tokenizer);
         Execution execution = history();
+        // The request states the window that judges the context: 1000 tokens, a 0.85 trigger and two
+        // summarize attempts per trigger window.
+        execution.getAgentRequest().getContextSpec().setContextWindow(ContextWindow.builder()
+                .inputTokens(1000).compactionThreshold(0.85).summaryAttempts(2).build());
         TokenUsageEntity baseline = usage.baseline(execution);
         AtomicInteger attempts = new AtomicInteger();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
@@ -196,15 +221,16 @@ class ContextUsageBaselineTest {
                     .text("{\"summary\":\"" + summary + "\"}").build()).build();
         }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
-        BoundaryChecker checker = new BoundaryChecker(config(2), tokenizer, conversations,
-                new DefaultContextPruner(config(2), usage), compacter, usage, null);
+        BoundaryChecker checker = new BoundaryChecker(config(), tokenizer, conversations,
+                new DefaultContextPruner(usage), compacter, usage, null);
         if (alwaysOversized) {
             assertThrows(TokenBudgetExceededException.class, () -> checker.before(baseline, execution));
             assertTrue(execution.getCompactionState().summaryUnavailable());
             assertEquals(2, execution.getCompactionState().summaryAttempts());
         } else {
             checker.before(baseline, execution);
-            assertTrue(baseline.getTotalTokens() < 850);
+            assertTrue(baseline.getTotalTokens() < 850,
+                    "the rebuild landed under the 0.85 trigger of the request window");
             assertEquals(0, execution.getCompactionState().summaryAttempts());
         }
         assertEquals(2, attempts.get());
@@ -212,12 +238,12 @@ class ContextUsageBaselineTest {
         assertEquals(12345, execution.getTokenUsage().getTotalTokens());
     }
 
-    private static AgentConfig config(int attempts) {
-        return AgentConfig.builder().maxTokens(1000).maxSummaryAttempts(attempts).build();
+    private static AgentConfig config() {
+        return AgentConfig.builder().build();
     }
 
     private static ContextUsageReporter reporter(DefaultTokenizer tokenizer) {
-        return new ContextUsageReporter(tokenizer, 1000, null, 5);
+        return new ContextUsageReporter(tokenizer, null, 5);
     }
 
     private static Execution history() {

@@ -58,7 +58,7 @@ class CompactInputCustomizerTest {
                 .executions(new InMemoryActiveExecutionRegistry())
                 .conversationManager(conversations)
                 .contextAttachmentProvider(ContextAttachmentProvider.NONE)
-                .usage(new ContextUsageReporter(new DefaultTokenizer(), 10_000,
+                .usage(new ContextUsageReporter(new DefaultTokenizer(),
                         new ContextEventPublisher(List.of()), 1))
                 .summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE))
                 .inputCustomizer(customizer)

@@ -11,7 +11,6 @@ import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.skill.SkillResume;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.ContextDynamicAssembler;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import openAi.OpenAiTokenizer;
@@ -106,8 +105,7 @@ class DefaultTokenAuditorDynamicSectionsTest {
     }
 
     private DefaultTokenAuditor auditor(DefaultTokenizer tokenizer) {
-        return new DefaultTokenAuditor(tokenizer, AgentConfig.builder().maxTokens(1000).build(),
-                new ToolRegistry(List.of()));
+        return new DefaultTokenAuditor(tokenizer, new ToolRegistry(List.of()));
     }
 
     private Execution execution(List<Message> messages, List<String> requestMemory) {

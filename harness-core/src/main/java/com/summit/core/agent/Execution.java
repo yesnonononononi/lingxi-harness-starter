@@ -54,9 +54,15 @@ public class Execution {
     private Instant startAt;
     /** The timestamp when the execution completed. */
     private Instant completedAt;
-    /** The request for the execution. */
-   @NonNull
-   private AgentRequest agentRequest;
+    /**
+     * The request for the execution.
+     *
+     * <p>Volatile because an application may replace it while the run is in flight; the loop re-reads
+     * the request at every checkpoint, so a write from another thread has to be visible to that
+     * read.</p>
+     */
+    @NonNull
+    private volatile AgentRequest agentRequest;
     /** The messages for the execution. */
     private List<Message> messages;
     /** The final assistant message produced by this execution. */
@@ -223,6 +229,32 @@ public class Execution {
                 .messages(new ArrayList<>(context))
                 .executionState(ExecutionState.CREATED)
                 .createAt(Instant.now()).build();
+    }
+
+    /**
+     * The context window in force for this execution; never {@code null}.
+     *
+     * <p>Read from the live request on every call instead of being cached: an application that
+     * revises the window mid-run expects the next checkpoint to judge by the new value.</p>
+     */
+    @JsonIgnore
+    public ContextWindow contextWindow() {
+        ContextSpec spec = contextSpec();
+        return spec == null ? ContextWindow.DEFAULT : spec.effectiveContextWindow();
+    }
+
+    /** The inline image window in force for this execution; never {@code null}. */
+    @JsonIgnore
+    public ImageWindow imageWindow() {
+        ContextSpec spec = contextSpec();
+        return spec == null ? ImageWindow.DEFAULT : spec.effectiveImageWindow();
+    }
+
+    /** The live context specification of this execution, or {@code null} when the request carries none. */
+    @JsonIgnore
+    private ContextSpec contextSpec() {
+        AgentRequest request = this.agentRequest;
+        return request == null ? null : request.getContextSpec();
     }
 
     public void fillContextUsage(ContextUsageMetric metric){

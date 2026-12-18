@@ -34,11 +34,13 @@ class KernelToolsConfigurationMetadataTest {
             assertTrue(metadata.contains("lingxi.agent.runtime.tool.read-skill.timeout"));
             assertFalse(metadata.contains("lingxi.agent.runtime.tool.execution-finish"));
             assertTrue(metadata.contains("lingxi.agent.runtime.tool.context-compact.enabled"));
-            assertTrue(metadata.contains("lingxi.agent.runtime.tool.context-compact.model-threshold"));
+            // The window that starts compaction is stated by each request, so this module publishes
+            // only the tool switch.
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.model-threshold"));
             assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.prune-target-ratio"));
             assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.full-segment-count"));
             assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.full-tool-output-cap"));
-            assertTrue(metadata.contains("lingxi.agent.runtime.tool.context-compact.max-summary-attempts"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.max-summary-attempts"));
         }
     }
 }

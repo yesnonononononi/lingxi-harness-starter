@@ -10,7 +10,6 @@ import com.summit.core.conversation.message.content.ImageContent;
 import com.summit.core.conversation.message.content.TextContent;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolImage;
-import com.summit.runtime.agent.AgentConfig;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
@@ -35,11 +34,9 @@ import java.util.Set;
 @Slf4j
 final class ToolImageInjection {
 
-    private final AgentConfig.ImageWindow window;
     private final boolean modelVisionSupported;
 
-    ToolImageInjection(AgentConfig.ImageWindow window, boolean modelVisionSupported) {
-        this.window = window;
+    ToolImageInjection(boolean modelVisionSupported) {
         this.modelVisionSupported = modelVisionSupported;
     }
 
@@ -66,6 +63,8 @@ final class ToolImageInjection {
         }
 
         Set<String> visible = visiblePayloads(execution.getMessages());
+        // Read from the execution on every delivery: the request may revise the round budget mid-run.
+        int roundInjectLimit = execution.imageWindow().roundInjectLimit();
         List<Image> injectable = new ArrayList<>(produced.size());
         List<String> lines = new ArrayList<>(produced.size());
         int repeats = 0;
@@ -89,11 +88,11 @@ final class ToolImageInjection {
                         + "MB, not injected");
                 continue;
             }
-            if (injectable.size() >= window.roundInjectLimit()) {
+            if (injectable.size() >= roundInjectLimit) {
                 // The round's budget is separate from the context window: how many images stay in
                 // context is a cost decision, how many one round may deliver is a different one.
                 overLimit++;
-                lines.add("- " + label + ": over this round's limit of " + window.roundInjectLimit()
+                lines.add("- " + label + ": over this round's limit of " + roundInjectLimit
                         + " images, not injected");
                 continue;
             }

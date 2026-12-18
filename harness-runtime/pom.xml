@@ -73,8 +73,9 @@
     <build>
         <plugins>
             <!-- Mutation testing: never bound to a lifecycle phase, it only runs on an explicit
-                 `mvn -pl harness-runtime pitest:mutationCoverage`. Covers the batch scheduler planner
-                 whose segment boundaries and window clamping drive tool execution order. -->
+                 `mvn -pl harness-runtime pitest:mutationCoverage`. Covers the batch scheduler planner,
+                 whose segment boundaries and window clamping drive tool execution order, and the
+                 boundary checker that judges every checkpoint by the window in force. -->
             <plugin>
                 <groupId>org.pitest</groupId>
                 <artifactId>pitest-maven</artifactId>
@@ -89,10 +90,17 @@
                 <configuration>
                     <targetClasses>
                         <param>com.summit.runtime.tool.ToolExecutionBatchPlanner</param>
+                        <param>com.summit.runtime.loop.BoundaryChecker</param>
                     </targetClasses>
                     <targetTests>
                         <param>com.summit.runtime.tool.DefaultToolExecutionManagerConcurrencyTest</param>
                         <param>com.summit.runtime.tool.ToolExecutionCancelTest</param>
+                        <param>com.summit.runtime.compact.CompactionStateMachineTest</param>
+                        <param>com.summit.runtime.compact.DefaultContextPrunerTest</param>
+                        <param>com.summit.runtime.compact.CompactionRegressionTest</param>
+                        <param>com.summit.runtime.loop.ContextUsageBaselineTest</param>
+                        <param>com.summit.runtime.loop.LoopCheckpointPolicyTest</param>
+                        <param>com.summit.runtime.loop.LoopRegressionTest</param>
                     </targetTests>
                 </configuration>
             </plugin>

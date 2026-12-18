@@ -3,6 +3,7 @@ package com.summit.harness.springbootautoconfigure.config.execution;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.compact.Tokenizer;
@@ -27,6 +28,7 @@ import com.summit.core.tool.ToolRegistry;
 import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.harness.springbootautoconfigure.config.InterceptorConfig;
 import com.summit.harness.springbootautoconfigure.config.agent.AgentConfiguration;
+import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.agent.ChatAgent;
 import com.summit.runtime.agent.DefaultChatAgent;
@@ -92,7 +94,6 @@ class ExecutionRuntimeConfigTest {
         try (AnnotationConfigApplicationContext context = responseGeneratorContext()) {
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("audit",
                     Map.of("lingxi.agent.runtime.token-audit.enabled", "true")));
-            context.registerBean(AgentConfig.class, () -> AgentConfig.builder().maxTokens(100).build());
             ToolDefinition<ToolExecutor> definition = ToolDefinition.<ToolExecutor>builder()
                     .id("lookup").name("lookup").description("Find a file")
                     .parametersJsonSchema("{\"type\":\"object\"}").maxOutput(64).timeout(5L)
@@ -117,6 +118,8 @@ class ExecutionRuntimeConfigTest {
             Execution execution = Execution.create(AgentRequest.builder()
                     .contextSpec(ContextSpec.builder()
                             .context(List.of(UserMessageEntity.from("task")))
+                            // The audit reports ratios of this window, so the request states it.
+                            .contextWindow(ContextWindow.builder().inputTokens(100).build())
                             .build())
                     .executionId("audit-run").toolSpec(com.summit.core.agent.ToolSpec.builder().toolList(List.of("lookup")).build()).build(), "a-1");
             execution.startChecked();
@@ -150,10 +153,6 @@ class ExecutionRuntimeConfigTest {
     @Test
     void defaultAgentAndRuntimeFactoryShareTheControllerWithoutACircularDependency() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("imageWindow",
-                    Map.of("lingxi.agent.runtime.image-window.max-images", "9",
-                            "lingxi.agent.runtime.image-window.retain-images", "4",
-                            "lingxi.agent.runtime.image-window.round-inject-limit", "3")));
             context.registerBean(ExecutionRepository.class, () -> new InMemoryActiveExecutionRegistry());
             context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
             context.registerBean(RuntimeLifeStyleManager.class,
@@ -172,7 +171,10 @@ class ExecutionRuntimeConfigTest {
 
             assertInstanceOf(DefaultChatAgent.class, context.getBean(ChatAgent.class));
             assertInstanceOf(DefaultExecutionController.class, context.getBean(ExecutionControl.class));
-            assertEquals(new AgentConfig.ImageWindow(9, 4, 3), context.getBean(AgentConfig.class).imageWindow());
+            // The inline image window is stated by each request, so the agent config carries only the
+            // process-wide loop budgets: the iteration budget bound from the loop properties.
+            assertEquals(new AgentLoopProperties().getMaxIterations(),
+                    context.getBean(AgentConfig.class).maxIterations());
         }
     }
 

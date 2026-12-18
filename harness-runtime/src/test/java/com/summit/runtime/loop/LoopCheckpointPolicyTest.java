@@ -184,7 +184,7 @@ class LoopCheckpointPolicyTest {
         DefaultTokenizer tokenizer = new DefaultTokenizer();
         AgentConfig config = AgentConfig.builder().maxIterations(5).build();
         DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events,
-                new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer, config,
+                new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer,
                         new ToolRegistry(List.of())), events));
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         ToolExecutionManager tools = new ToolExecutionManager() {
@@ -201,7 +201,7 @@ class LoopCheckpointPolicyTest {
                         List.of(new DefaultLoopInterceptor(), application)))
                 .runtimeBoundaryChecker(new BoundaryChecker(config, tokenizer, conversations, null, null, null, null))
                 .toolExecutionManager(tools).invoker(new DefaultChatModelInvoker(model))
-                .usage(new ContextUsageReporter(tokenizer, 100_000, new ContextEventPublisher(List.of()), 1)).build());
+                .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1)).build());
     }
 
     private Execution execution() {

@@ -214,7 +214,7 @@ class RequestCompactModelResolverTest {
         executions.save(tool);
 
         List<String> served = new ArrayList<>();
-        ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(), 10_000,
+        ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(),
                 new ContextEventPublisher(List.of()), 1);
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         DefaultModelCompacter compacter = DefaultModelCompacter.builder()
