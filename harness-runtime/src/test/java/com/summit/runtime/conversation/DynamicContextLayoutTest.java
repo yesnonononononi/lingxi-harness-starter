@@ -330,13 +330,7 @@ class DynamicContextLayoutTest {
     /** The leading system message the framework assembles when there is no workspace to describe. */
     private static SystemMessageEntity frameworkSystemPrompt(String businessPrompt) {
         return SystemMessageEntity.builder()
-                .text("## Execution finish\n"
-                        + "Call `execution_finish` once the task is complete and nothing remains to be done: the run"
-                        + " stops after this round is recorded and no further model round runs."
-                        + " It must be the only tool call in its round — a round that also carries another tool call,"
-                        + " or calls `execution_finish` more than once, has its `execution_finish` call rejected."
-                        + " Keep calling other tools while work is still pending."
-                        + "\n\n## Business Prompt\n" + businessPrompt)
+                .text("## Business Prompt\n" + businessPrompt)
                 .build();
     }
 

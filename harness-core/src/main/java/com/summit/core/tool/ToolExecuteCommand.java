@@ -72,16 +72,10 @@ public record ToolExecuteCommand(List<ToolCallRequest> requests,
     }
 
     /**
-     * Resolves a tool of this batch: the framework loop-completion entry, then the static registry,
-     * then the request's MCP scope. The completion entry is answered from the framework definition
-     * first — it is the loop's own contract, so neither a registry entry of the same name nor an MCP
-     * tool can shadow it, and the model is served it regardless (see {@link ToolVisibility}). The
-     * static registry beats the scope so a request-level remote tool cannot shadow a built-in.
+     * Resolves a tool of this batch: the static registry, then the request's MCP scope. The static
+     * registry beats the scope so a request-level remote tool cannot shadow a built-in.
      */
     public ToolDefinition<?> resolve(ToolRegistry registry, String toolName) {
-        if (ExecutionFinishTool.NAME.equals(toolName)) {
-            return ExecutionFinishTool.definition();
-        }
         ToolDefinition<?> registered = registry.getTool(toolName);
         if (registered != null) {
             return registered;

@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>Model visibility: an application tool appears in the declarations only when the request names
  * it — {@code null} and empty both mean "no application tool", because an absent list must never
  * widen to "everything registered". Framework kernel tools are the deliberate exception: running a
- * loop needs compaction, MCP discovery, the MCP gateway, skill loading and loop completion whether
+ * loop needs compaction, MCP discovery, the MCP gateway and skill loading whether
  * or not the caller remembered to ask.</p>
  *
  * <p>Execution adds one thing to that: the per-round blacklist. It must never leak into visibility,
@@ -26,7 +26,7 @@ class ToolWhitelistAdmissionTest {
     @Test
     void kernelToolsAreVisibleWithoutAnyWhitelist() {
         for (String name : List.of(KernelTools.SEARCH, KernelTools.LIST_MCP, KernelTools.CALL_MCP,
-                KernelTools.READ_SKILL, KernelTools.COMPACT_CONTEXT, KernelTools.EXECUTION_FINISH)) {
+                KernelTools.READ_SKILL, KernelTools.COMPACT_CONTEXT)) {
             assertTrue(definition(name).visibleToModel(null), name);
             assertTrue(definition(name).visibleToModel(List.of()), name);
             assertTrue(definition(name).visibleToModel(List.of("something_else")), name);
@@ -109,7 +109,6 @@ class ToolWhitelistAdmissionTest {
         assertTrue(KernelTools.isKernel("call_mcp_tool"));
         assertTrue(KernelTools.isKernel("read_skill"));
         assertTrue(KernelTools.isKernel("compact_context"));
-        assertTrue(KernelTools.isKernel("execution_finish"));
 
         assertFalse(KernelTools.isKernel(null));
         assertFalse(KernelTools.isKernel(""));

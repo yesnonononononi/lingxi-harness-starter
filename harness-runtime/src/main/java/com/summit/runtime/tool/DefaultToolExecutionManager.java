@@ -166,10 +166,10 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                         request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED));
             }
 
-            // A call declared EXCLUSIVE tolerates no company in its batch: an entry that ends the run
-            // sharing a round with other calls would settle the execution around work requested in the
-            // same breath. The refusal is per call, not per batch — the remaining calls still run and
-            // their results stay usable, while the model is told to issue this one alone.
+            // A call declared EXCLUSIVE tolerates no company in its batch: a call that acts on the round
+            // itself, sharing a round with work requested in the same breath, would settle that round
+            // around an unrelated request. The refusal is per call, not per batch — the remaining calls
+            // still run and their results stay usable, while the model is told to issue this one alone.
             if (toolDef.executionMode() == ToolExecutionMode.EXCLUSIVE && batchSize(toolExecuteCommand) > 1) {
                 return publishEndEvent(toolExecuteCommand, request, toolDef,
                         identified(ToolExecuteResult.rejected(

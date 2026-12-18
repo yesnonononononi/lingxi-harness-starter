@@ -21,7 +21,6 @@ import com.summit.core.conversation.message.content.PdfFileContent;
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.ConcurrentPolicy;
-import com.summit.core.tool.ExecutionFinishTool;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutor;
@@ -352,8 +351,7 @@ class DefaultTokenAuditorTest {
 
         TokenAuditDocument audit = auditor.analysis(execution);
         DocumentElement<Integer> definitions = audit.otherTokens().toolDefinitionTokens();
-        // The finish entry is declared every round whatever the whitelist says, so it is billed too.
-        int expected = tokenizer.count(List.of(), List.of(allowed, ExecutionFinishTool.definition()));
+        int expected = tokenizer.count(List.of(), List.of(allowed));
 
         assertTrue(expected > 0);
         assertEquals(AuditStatus.SUCCESS, definitions.getStatus());
@@ -363,9 +361,9 @@ class DefaultTokenAuditorTest {
         execution.setMessages(List.of(UserMessageEntity.from("short")));
         assertEquals(expected, auditor.analysis(execution).otherTokens().toolDefinitionTokens().getTokenMeta());
         execution.getAgentRequest().getToolSpec().setToolList(List.of());
-        assertEquals(tokenizer.count(List.of(), List.of(ExecutionFinishTool.definition())),
+        assertEquals(tokenizer.count(List.of(), List.of()),
                 auditor.analysis(execution).otherTokens().toolDefinitionTokens().getTokenMeta(),
-                "an empty whitelist still bills the finish entry the model is served");
+                "an empty whitelist declares no static tool, so nothing is billed here");
     }
 
     /**
@@ -385,7 +383,7 @@ class DefaultTokenAuditorTest {
         TokenAuditDocument audit = auditor.analysis(execution);
 
         assertCount(audit.otherTokens().toolDefinitionTokens(),
-                tokenizer.count(List.of(), List.of(gateway, ExecutionFinishTool.definition())));
+                tokenizer.count(List.of(), List.of(gateway)));
         assertCount(audit.otherTokens().mcpToolDefinitionTokens(), 0);
     }
 

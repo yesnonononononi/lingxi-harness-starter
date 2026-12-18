@@ -152,12 +152,12 @@ class ContextUsageBaselineTest {
         execution.getAgentRequest().getToolSpec().setToolList(List.of("read"));
         usage.baseline(execution);
         execution.getMessages().add(UserMessageEntity.from("input"));
-        assertEquals(tokenizer.count(execution.getMessages(), List.of(tool, ExecutionFinishTool.definition())),
+        assertEquals(tokenizer.count(execution.getMessages(), List.of(tool)),
                 usage.baseline(execution).getTotalTokens());
         execution.getAgentRequest().getToolSpec().setToolList(List.of());
-        assertEquals(tokenizer.count(execution.getMessages(), List.of(ExecutionFinishTool.definition())),
+        assertEquals(tokenizer.count(execution.getMessages(), List.of()),
                 usage.baseline(execution).getTotalTokens(),
-                "the finish entry stays visible, so the baseline never drops it");
+                "an empty whitelist declares no tool, so the baseline bills none");
     }
 
     @Test

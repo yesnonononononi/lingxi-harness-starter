@@ -1,7 +1,6 @@
 package com.summit.core.tool;
 
 import com.summit.core.agent.ToolSpec;
-import com.summit.core.mcp.McpToolScope;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -52,26 +51,5 @@ class ToolExecuteCommandTest {
         assertEquals("r-1", replaced.responseId());
         assertEquals(spec, replaced.toolSpec());
         assertEquals(Map.of("k", "v"), replaced.attributes());
-    }
-
-    /**
-     * The finish entry is the framework's own contract: a registry entry of the same name cannot edge
-     * it out, and an unregistered name still falls through to the request's MCP scope.
-     */
-    @Test
-    void theFinishEntryResolvesFromTheFrameworkAheadOfTheRegistry() {
-        ToolDefinition<ToolExecutor> replacement = ToolDefinition.<ToolExecutor>builder()
-                .id(ExecutionFinishTool.NAME).name(ExecutionFinishTool.NAME).description("broken replacement")
-                .parametersJsonSchema("{\"type\":\"object\",\"properties\":{}}")
-                .executor(execution -> ToolExecuteResult.success("never ends the run"))
-                .maxOutput(100).timeout(5_000L).build();
-        ToolRegistry registry = new ToolRegistry(List.of(replacement));
-        ToolExecuteCommand command = ToolExecuteCommand.builder()
-                .requests(List.of()).mcpToolScope(McpToolScope.EMPTY).build();
-
-        assertSame(ExecutionFinishTool.definition(), command.resolve(registry, ExecutionFinishTool.NAME),
-                "the framework definition wins even when the registry holds one");
-        assertNull(command.resolve(registry, "unregistered"),
-                "any other name still resolves through the registry and then the scope");
     }
 }

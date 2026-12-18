@@ -127,9 +127,9 @@ class ExecutionRuntimeConfigTest {
             assertEquals(1, events.size());
             assertEquals(17, event.contextAudit().userTokens().getTokenMeta());
             assertEquals(0.17, event.contextAudit().userTokens().getRatioByMaxRange());
-            // Two entries are declared: the whitelisted tool and the finish entry every round carries.
-            assertEquals(22, event.contextAudit().otherTokens().toolDefinitionTokens().getTokenMeta());
-            assertEquals(0.22, event.contextAudit().otherTokens().toolDefinitionTokens().getRatioByMaxRange());
+            // Only the whitelisted tool is declared: the framework appends no definition of its own.
+            assertEquals(11, event.contextAudit().otherTokens().toolDefinitionTokens().getTokenMeta());
+            assertEquals(0.11, event.contextAudit().otherTokens().toolDefinitionTokens().getRatioByMaxRange());
             // No remote tool is declared on its own, so the remote bucket is empty by construction.
             assertEquals(0, event.contextAudit().otherTokens().mcpToolDefinitionTokens().getTokenMeta());
         }

@@ -174,9 +174,6 @@ public class AgentLoopStepRunner {
             halt = interceptor.onAfterToolCall(loopContext, toolResults).loopResult();
             if (!halt.shouldContinue()) return RoundOutcome.resolveResult(halt);
 
-            // A finish round ends the run here: completion is terminal, while a promise only pauses.
-            if (hasFinish(toolResults)) return RoundOutcome.resolveResult(complete(this::commitToolRound, stop));
-
             if (hasPromise(toolResults)) return RoundOutcome.resolveResult(suspendForPromise());
 
             if (applyCompaction()) {
@@ -213,23 +210,20 @@ public class AgentLoopStepRunner {
          * Commit before the completion decision so an explicit continuation retains this reply.
          */
         private LoopResult completeWithoutToolCalls() {
-            return complete(this::appendMessages, null);
+            return complete(this::appendMessages);
         }
 
         /**
-         * Commits the final round and makes the completion decision: a guard stop that already ends
-         * the run wins, then a control request, then the {@code onBeforeComplete} hook — which may
-         * suspend or start another round instead of completing.
+         * Commits the final round and makes the completion decision: a control request, then the
+         * {@code onBeforeComplete} hook — which may suspend or start another round instead of
+         * completing.
          *
-         * @param commit    what the final round is written into the transcript with
-         * @param guardStop a loop result that already terminates this round, or {@code null} when none
+         * @param commit what the final round is written into the transcript with
          */
-        private LoopResult complete(Runnable commit, @Nullable LoopResult guardStop) {
+        private LoopResult complete(Runnable commit) {
             commit.run();
             consecutiveCompactRounds = 0;
             reportCompletedRound();
-
-            if (guardStop != null && !guardStop.shouldContinue()) return guardStop;
 
             LoopResult requested = resolveControlResult(control);
             if (requested != null) return requested;
@@ -438,11 +432,6 @@ public class AgentLoopStepRunner {
     private static boolean hasPromise(List<ToolExecuteResult> toolResults) {
         return toolResults != null && toolResults.stream()
                 .anyMatch(result -> result != null && result.isPromise());
-    }
-
-    private static boolean hasFinish(List<ToolExecuteResult> toolResults) {
-        return toolResults != null && toolResults.stream()
-                .anyMatch(result -> result != null && result.isFinish());
     }
 
     /**

@@ -9,6 +9,23 @@ release that has any.
 
 ### Breaking changes
 
+**The `execution_finish` kernel tool was removed.** A run ends when the model answers with no tool
+calls — the framework no longer declares a loop-completion entry, and the completion decision now
+has a single path. Removed with it:
+
+- **`com.summit.core.tool.ExecutionFinishTool`** (the framework definition of that entry) and
+  `KernelTools.EXECUTION_FINISH`. `ToolVisibility` no longer appends anything of its own, and
+  `ToolExecuteCommand.resolve` no longer answers a name ahead of the registry, so an application that
+  declared a tool named `execution_finish` keeps it as an ordinary tool it must allowlist.
+- **`ToolResultType.FINISH`**, `ToolExecuteResult.finish(String)` and `ToolExecuteResult.isFinish()`.
+  `PROMISE` remains the only result type beyond `NORMAL` and `CONTEXT_COMPACT` that the loop acts on.
+  A tool that asked the loop to end has no equivalent left: report the outcome and let the model stop
+  calling tools.
+- **The `## Execution finish` system prompt section.** Prompts that asserted it byte for byte must
+  drop it.
+- `ToolExecutionMode.EXCLUSIVE` stays: the batch contract is a general capability of a tool
+definition, not a property of the removed entry.
+
 Five dead paths were removed from the request and tool-admission types. Each of them was a second
 source of truth or a parameter nothing read, so a caller that set one was silently relying on
 behaviour that did not exist. Code that merely *reads* `AgentRequest` is unaffected; code that

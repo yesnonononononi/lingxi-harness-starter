@@ -36,8 +36,7 @@ import com.summit.core.conversation.CheckpointSaver;
 
 /**
  * Model-visible tools = the whitelisted static tools, plus the framework kernel tools the registry
- * holds — and nothing else. The finish entry is the one exception: the framework declares it itself,
- * every round, whatever the registry holds. The request's MCP scope contributes no declaration of
+ * holds — and nothing else. The request's MCP scope contributes no declaration of
  * its own.
  *
  * <p>The tool list sits at the head of the prompt, so anything that moves it in the middle of a run
@@ -55,11 +54,11 @@ class ModelRequestFactoryVisibilityTest {
         Fixture fixture = new Fixture(List.of(staticTool("static_tool")),
                 List.of(remoteTool("mcp_remote"), remoteTool("mcp_other")));
 
-        assertEquals(Set.of(ExecutionFinishTool.NAME), fixture.visible(null),
+        assertEquals(Set.of(), fixture.visible(null),
                 "an unnamed run declares no application tool, remote or not");
-        assertEquals(Set.of(ExecutionFinishTool.NAME), fixture.visible(List.of()),
+        assertEquals(Set.of(), fixture.visible(List.of()),
                 "an empty whitelist admits no application tool either");
-        assertEquals(Set.of(ExecutionFinishTool.NAME, "static_tool"), fixture.visible(List.of("static_tool")),
+        assertEquals(Set.of("static_tool"), fixture.visible(List.of("static_tool")),
                 "a remote tool is never declared, not even next to its own server");
     }
 
@@ -67,14 +66,14 @@ class ModelRequestFactoryVisibilityTest {
     void theGatewayIsDeclaredWithoutAnyWhitelistEntry() {
         Fixture fixture = new Fixture(List.of(gateway(), staticTool("static_tool")), List.of());
 
-        assertEquals(Set.of(ExecutionFinishTool.NAME, McpToolGateway.NAME), fixture.visible(null),
+        assertEquals(Set.of(McpToolGateway.NAME), fixture.visible(null),
                 "the gateway is a framework kernel tool: naming it is no longer a precondition");
-        assertEquals(Set.of(ExecutionFinishTool.NAME, McpToolGateway.NAME), fixture.visible(List.of()),
+        assertEquals(Set.of(McpToolGateway.NAME), fixture.visible(List.of()),
                 "an empty whitelist still declares it");
-        assertEquals(Set.of(ExecutionFinishTool.NAME, McpToolGateway.NAME, "static_tool"),
+        assertEquals(Set.of(McpToolGateway.NAME, "static_tool"),
                 fixture.visible(List.of("static_tool")),
                 "the kernel tool rides along with whatever the whitelist does name");
-        assertEquals(Set.of(ExecutionFinishTool.NAME, McpToolGateway.NAME),
+        assertEquals(Set.of(McpToolGateway.NAME),
                 fixture.visible(List.of(McpToolGateway.DISCOVERY_TOOL)),
                 "the lookup entry is a separate name and implies nothing");
     }
@@ -84,7 +83,7 @@ class ModelRequestFactoryVisibilityTest {
         Fixture fixture = new Fixture(
                 List.of(staticTool("static_tool"), staticTool("static_other")), List.of());
 
-        assertEquals(Set.of(ExecutionFinishTool.NAME, "static_tool"),
+        assertEquals(Set.of("static_tool"),
                 fixture.visible(List.of("static_tool")));
     }
 

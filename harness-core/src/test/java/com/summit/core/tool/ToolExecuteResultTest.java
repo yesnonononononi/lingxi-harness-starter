@@ -27,17 +27,6 @@ class ToolExecuteResultTest {
     }
 
     @Test
-    void finishIsASuccessfulResultThatEndsTheLoop() {
-        ToolExecuteResult result = ToolExecuteResult.finish("finished");
-
-        assertTrue(result.isSuccess());
-        assertTrue(result.isFinish());
-        assertFalse(result.isPromise());
-        assertEquals(ToolResultType.FINISH, result.getToolResultType());
-        assertEquals("finished", result.getToolOutput());
-    }
-
-    @Test
     void plainSuccessAndErrorFallBackToANormalResultType() {
         ToolExecuteResult ok = ToolExecuteResult.success("ok");
         assertTrue(ok.isSuccess());

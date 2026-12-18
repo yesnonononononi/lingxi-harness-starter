@@ -101,9 +101,6 @@ class DefaultConversationManagerSystemPromptTest {
                 - Reported OS: LINUX; shell: BASH; charset: UTF-8.
                 - This workspace is isolated; host tools and files are available only when explicitly exposed.
 
-                ## Execution finish
-                Call `execution_finish` once the task is complete and nothing remains to be done: the run stops after this round is recorded and no further model round runs. It must be the only tool call in its round — a round that also carries another tool call, or calls `execution_finish` more than once, has its `execution_finish` call rejected. Keep calling other tools while work is still pending.
-
                 ## Business Prompt
                 You are LingXi, a coding agent. Reply in the user's language.""", prompt.system(),
                 "the cacheable half holds the static environment and the application's own prompt, nothing else");
@@ -132,8 +129,8 @@ class DefaultConversationManagerSystemPromptTest {
         assertFalse(prompt.system().contains("## System Prompt"),
                 "框架不再有自己的提示词段落：提示词只有一个来源");
         assertTrue(prompt.system().startsWith("## Execution environment"), "只剩环境段");
-        assertTrue(prompt.system().contains("## Execution finish"),
-                "如何结束运行不是环境信息：没有工作区时它也必须在那里");
+        assertEquals(1, prompt.system().lines().filter(line -> line.startsWith("## ")).count(),
+                "除环境段外没有别的段落标题: " + prompt.system());
         assertEquals("", prompt.dynamic(), "没有动态内容就只有两条消息");
     }
 

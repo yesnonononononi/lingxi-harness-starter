@@ -19,13 +19,6 @@ import java.util.List;
  * through the {@code call_mcp_tool} gateway, which is an ordinary registered definition. Framework
  * kernel tools are exempt from the whitelist (see {@link KernelTools}): they are declared here by
  * default and a caller never has to name them.</p>
- *
- * <p>Loop completion is the one declaration this selection owns outright. The framework definition of
- * {@link ExecutionFinishTool#NAME} is declared every round, and a registered definition of the same
- * name is dropped rather than allowed to stand in for it: ending a run is the loop's own contract,
- * so a registry that holds a broken replacement, no definition at all or a removed entry can never
- * leave the model without a way to say it is done. A {@code null} registry still yields that one
- * declaration.</p>
  */
 public final class ToolVisibility {
     private ToolVisibility() {
@@ -36,12 +29,11 @@ public final class ToolVisibility {
         List<ToolDefinition<?>> selected = new ArrayList<>();
         if (registered != null) {
             for (ToolDefinition<?> tool : registered) {
-                if (tool.visibleToModel(allowed) && !ExecutionFinishTool.NAME.equals(tool.name())) {
+                if (tool.visibleToModel(allowed)) {
                     selected.add(tool);
                 }
             }
         }
-        selected.add(ExecutionFinishTool.definition());
         selected.sort(Comparator.comparing(ToolDefinition::name));
         return List.copyOf(selected);
     }

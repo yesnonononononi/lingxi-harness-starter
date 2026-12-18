@@ -9,7 +9,6 @@ import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.compact.ContextSqueezeRequest;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.tool.ExecutionFinishTool;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolRegistry;
@@ -42,11 +41,9 @@ class ModelConfigurationTest {
         beans.registerSingleton("toolRegistry", new ToolRegistry(List.of(allowed, hidden)));
         List<Message> messages = List.of(UserMessageEntity.from("Find the config"));
         int messagesOnly = tokenizer.count(messages);
-        int finishOnly = tokenizer.count(messages, List.of(ExecutionFinishTool.definition()));
-        int withLookup = tokenizer.count(messages, List.of(allowed, ExecutionFinishTool.definition()));
-        assertTrue(withLookup > messagesOnly);
-        assertTrue(withLookup > finishOnly, "the whitelisted tool is billed on top of the finish entry");
-        assertTrue(tokenizer.count(messages, List.of(allowed, hidden, ExecutionFinishTool.definition())) > withLookup);
+        int withLookup = tokenizer.count(messages, List.of(allowed));
+        assertTrue(withLookup > messagesOnly, "the whitelisted tool is billed on top of the messages");
+        assertTrue(tokenizer.count(messages, List.of(allowed, hidden)) > withLookup);
         var config = AgentConfig.builder().maxTokens(withLookup).build();
         var reporter = conversations.contextUsageReporter(tokenizer, config,
                 conversations.contextEventPublisher(List.of()),
@@ -62,8 +59,8 @@ class ModelConfigurationTest {
                         .build())
                 .build(), "test");
         assertEquals(withLookup, reporter.report(visibleExecution).tokenCount());
-        assertEquals(finishOnly, reporter.report(hiddenExecution).tokenCount(),
-                "an empty whitelist still counts the finish entry the model is served");
+        assertEquals(tokenizer.count(messages, List.of()), reporter.report(hiddenExecution).tokenCount(),
+                "an empty whitelist exposes no tools, so no tool definition is billed");
         var manager = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         var checker = new BoundaryChecker(config, tokenizer, manager, null, null, reporter, null);
         assertEquals(ContextSqueezeRequest.prune(), checker.shouldSqueezeContext(TokenUsageEntity.empty(), visibleExecution, true));

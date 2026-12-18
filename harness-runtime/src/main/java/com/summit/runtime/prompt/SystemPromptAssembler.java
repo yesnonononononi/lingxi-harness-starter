@@ -8,8 +8,8 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Assembles the stable leading system message of one execution: where the agent runs, the
- * framework's note on ending a run, and the prompt the application wrote.
+ * Assembles the stable leading system message of one execution: where the agent runs and the
+ * prompt the application wrote.
  *
  * <p>Nothing that changes between rounds belongs here. Remote-tool résumés, skills, memory and the
  * task manifest are rendered by {@code ContextDynamicAssembler} and travel as a user message, so
@@ -23,18 +23,6 @@ public class SystemPromptAssembler implements PromptAssembler {
     private String systemPrompt;
 
     private final StringBuilder stringBuilder = new StringBuilder();
-
-    /**
-     * The framework's operating note on the one entry that ends a run, and the batch condition that
-     * entry has to meet. Constant text like the environment section above it, so it costs the prompt
-     * cache nothing and never moves between rounds.
-     */
-    private static final String EXECUTION_FINISH_SECTION = "\n\n## Execution finish"
-            + "\nCall `execution_finish` once the task is complete and nothing remains to be done: the run"
-            + " stops after this round is recorded and no further model round runs."
-            + " It must be the only tool call in its round — a round that also carries another tool call, or"
-            + " calls `execution_finish` more than once, has its `execution_finish` call rejected. Keep"
-            + " calling other tools while work is still pending.";
 
     /**
      * Starts a fresh assembly over the given workspace.
@@ -68,9 +56,6 @@ public class SystemPromptAssembler implements PromptAssembler {
             }
         }
 
-        // Not environment information: how a run ends holds for every execution, so it is appended
-        // whether or not a workspace was resolved.
-        started.stringBuilder.append(EXECUTION_FINISH_SECTION);
         return started;
     }
 
