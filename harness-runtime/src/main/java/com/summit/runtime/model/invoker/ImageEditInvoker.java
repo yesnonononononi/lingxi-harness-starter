@@ -28,10 +28,10 @@ public class ImageEditInvoker extends ChatResponseInvoker<ImageEditCommand> {
         String prompt = command.prompt();
         ImageGenerationOptions options = command.imageOptions();
         if (images.size() > 1) {
-            return imageModel.editWithReferences(images, mask, prompt, options);
+            return imageModel.editWithReferences(images, mask, prompt, options, command.requestHeaders());
         }
         Image image = images.getFirst();
-        return mask == null ? imageModel.edit(image, prompt, options)
-                : imageModel.edit(image, mask, prompt, options);
+        return mask == null ? imageModel.edit(image, prompt, options, command.requestHeaders())
+                : imageModel.edit(image, mask, prompt, options, command.requestHeaders());
     }
 }

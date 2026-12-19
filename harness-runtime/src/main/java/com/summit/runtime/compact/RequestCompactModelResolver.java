@@ -40,7 +40,10 @@ public final class RequestCompactModelResolver {
      * @param config      the configuration the summary call speaks
      * @param retryConfig the budget to apply, {@code null} when the call must not be retried
      */
-    public record CompactionModel(TextModelConfig config, ModelRetryConfig retryConfig) {
+    public record CompactionModel(TextModelConfig config, ModelRetryConfig retryConfig, boolean reused) {
+        public CompactionModel(TextModelConfig config, ModelRetryConfig retryConfig) {
+            this(config, retryConfig, true);
+        }
     }
 
     public CompactionModel resolve(AgentRequest request) {
@@ -62,9 +65,11 @@ public final class RequestCompactModelResolver {
         TextModelConfig config = resolved.asText();
 
         TextModelConfig selected;
+        boolean reused;
         if (config.isReuseModelForCompaction()) {
             // Connection from the request revision, call semantics from the summary profile.
             selected = ModelBehavior.COMPACT.applyTo(config);
+            reused = true;
         } else if (config.getCompactModel() != null) {
             CompactModelConfig compact = config.getCompactModel();
 
@@ -87,13 +92,14 @@ public final class RequestCompactModelResolver {
                     .maxRetries(config.getMaxRetries())
                     .appendEndpoint(compact.appendEndpoint() == null
                             ? config.getAppendEndpoint() : compact.appendEndpoint())
+                    .headers(compact.headers())
                     .build());
-
+            reused = false;
         } else {
             throw new IllegalStateException(
                     "Compaction requires either reuseModelForCompaction or a dedicated compact model configuration");
         }
-        return new CompactionModel(selected, retryBudget(selected));
+        return new CompactionModel(selected, retryBudget(selected), reused);
     }
 
     /** Applies the compact call's retry budget at the invocation boundary. */

@@ -82,9 +82,11 @@ public class AnthropicChatModel implements ChatModel {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(ModelEndpoints.resolve(modelConfig, "Anthropic"))
                 .header("Authorization", "Bearer " + modelConfig.getApiKey())
-                .header("anthropic-version", "2023-06-01")
-                .header("Content-Type", "application/json");
+                .header("anthropic-version", "2023-06-01");
         if (stream) builder.header("Accept", "text/event-stream");
+        transport.ModelHttpHeaders.apply(builder, modelConfig.headersOrEmpty(),
+                request == null ? java.util.Map.of() : request.headersOrEmpty());
+        builder.setHeader("Content-Type", "application/json");
         if (modelConfig.getTimeout() != null) builder.timeout(modelConfig.getTimeout());
         HttpRequest http = builder.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
         return new Built(http, AnthropicThinkingBinding.fingerprint(modelConfig.getModelName(), body.getTools()),

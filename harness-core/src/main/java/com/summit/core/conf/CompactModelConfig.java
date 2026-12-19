@@ -13,10 +13,20 @@ import lombok.extern.jackson.Jacksonized;
  */
 @Builder(toBuilder = true)
 @Jacksonized
-public record CompactModelConfig(String baseUrl, String apiKey, String modelName, Boolean appendEndpoint) {
+public record CompactModelConfig(String baseUrl, String apiKey, String modelName, Boolean appendEndpoint,
+                                 java.util.Map<String, String> headers) {
+
+    public CompactModelConfig {
+        headers = ModelHeaders.normalize(headers);
+    }
+
+    /** A summarization connection with no custom static headers. */
+    public CompactModelConfig(String baseUrl, String apiKey, String modelName, Boolean appendEndpoint) {
+        this(baseUrl, apiKey, modelName, appendEndpoint, java.util.Map.of());
+    }
 
     /** A summarization connection that keeps the endpoint switch of the request it serves. */
     public CompactModelConfig(String baseUrl, String apiKey, String modelName) {
-        this(baseUrl, apiKey, modelName, null);
+        this(baseUrl, apiKey, modelName, null, java.util.Map.of());
     }
 }

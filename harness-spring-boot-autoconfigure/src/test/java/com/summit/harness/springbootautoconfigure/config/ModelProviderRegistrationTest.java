@@ -92,7 +92,7 @@ class ModelProviderRegistrationTest {
                     .modelName("openAi.image-test")
                     .timeout(Duration.ofSeconds(7))
                     .maxRetries(0)
-                    .imageOptions(new ImageOptions("high", "1024x1024", Map.of(), 2))
+                    .imageOptions(new ImageOptions("high", "1024x1024", 2))
                     .build();
             var model = assertInstanceOf(DefaultImageModel.class,
                     context.getBean("openAiImageModelProvider", ModelProvider.class).create(config));
@@ -156,7 +156,8 @@ class ModelProviderRegistrationTest {
                             .protocol(ModelProtocol.OPENAI)
                             .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/gateway/v1/images/edits")
                             .modelName("openAi.image-test").apiKey("local-test").maxRetries(1)
-                            .imageOptions(new ImageOptions("high", "1024x1024", Map.of("X-Route", "images"), 2))
+                            .headers(Map.of("X-Route", "images"))
+                            .imageOptions(new ImageOptions("high", "1024x1024", 2))
                             .build()));
             Image source = Image.from("c291cmNl", "image/jpeg");
             Image mask = Image.from("bWFzaw==");

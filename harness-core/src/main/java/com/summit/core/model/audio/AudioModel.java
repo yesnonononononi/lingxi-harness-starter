@@ -30,4 +30,20 @@ public interface AudioModel extends Model {
      * @return the transcription plus the usage the provider reported
      */
     Transcription transcribe(Audio audio, TranscriptionOptions options);
+
+    /** Reads the given text aloud with per-call dynamic request headers. */
+    default ChatResponseEntity speech(String text, AudioGenerationOptions options, java.util.Map<String, String> requestHeaders) {
+        if (requestHeaders != null && !requestHeaders.isEmpty()) {
+            throw new UnsupportedOperationException("Per-call request headers are not supported");
+        }
+        return speech(text, options);
+    }
+
+    /** Transcribes one audio payload with per-call dynamic request headers. */
+    default Transcription transcribe(Audio audio, TranscriptionOptions options, java.util.Map<String, String> requestHeaders) {
+        if (requestHeaders != null && !requestHeaders.isEmpty()) {
+            throw new UnsupportedOperationException("Per-call request headers are not supported");
+        }
+        return transcribe(audio, options);
+    }
 }

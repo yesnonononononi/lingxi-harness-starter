@@ -40,13 +40,15 @@ class ModelConfigHierarchyTest {
     @Test
     void visionAndAudioSelectionsCarryOnlyTheirOwnOptions() throws Exception {
         VisionModelConfig vision = VisionModelConfig.builder()
-                .imageOptions(new ImageOptions("high", "1024x1024", Map.of("X-Route", "images")))
+                .headers(Map.of("X-Route", "images"))
+                .imageOptions(new ImageOptions("high", "1024x1024", null))
                 .build();
         assertEquals(vision, mapper.readValue(mapper.writeValueAsString(vision), VisionModelConfig.class));
         assertEquals("images", mapper.readTree(mapper.writeValueAsString(vision))
-                .path("imageOptions").path("customHeaders").path("X-Route").asText());
+                .path("headers").path("X-Route").asText());
 
         AudioModelConfig audio = AudioModelConfig.builder()
+                .headers(Map.of("X-Audio", "speech"))
                 .tts(AudioGenerationOptions.builder().voice("alloy").build())
                 .stt(TranscriptionOptions.builder().language("zh").build())
                 .build();
@@ -93,12 +95,16 @@ class ModelConfigHierarchyTest {
     }
 
     @Test
-    void imageHeadersAreAnImmutableSnapshot() {
+    void modelHeadersAreAnImmutableCaseInsensitiveSnapshotAndLegacyImageHeadersDeserializeCleanly() throws Exception {
         Map<String, String> headers = new HashMap<>(Map.of("X-Route", "images"));
-        var options = new ImageOptions(null, null, headers);
+        VisionModelConfig config = VisionModelConfig.builder().headers(headers).build();
         headers.put("X-Route", "changed");
-        assertEquals("images", options.customHeaders().get("X-Route"));
-        assertThrows(UnsupportedOperationException.class, () -> options.customHeaders().put("X-Route", "changed"));
-        assertTrue(ImageOptions.builder().build().customHeaders().isEmpty());
+        assertEquals("images", config.headersOrEmpty().get("X-Route"));
+        assertThrows(UnsupportedOperationException.class, () -> config.headersOrEmpty().put("X-Route", "changed"));
+        assertTrue(VisionModelConfig.builder().build().headersOrEmpty().isEmpty());
+
+        // Legacy snapshot carrying retired ImageOptions.customHeaders still deserializes cleanly.
+        ImageOptions legacy = mapper.readValue("{\"quality\":\"high\",\"customHeaders\":{\"X-Old\":\"1\"}}", ImageOptions.class);
+        assertEquals("high", legacy.quality());
     }
 }

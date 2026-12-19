@@ -71,6 +71,33 @@ public abstract class ModelConfig {
     private Boolean appendEndpoint;
 
     /**
+     * Static connection-level HTTP headers sent with every call on this configuration.
+     *
+     * <p>Frozen with the model configuration revision; per-request or per-session values belong on
+     * {@code AgentRequest.requestHeaders} / {@code ModelCommand.requestHeaders()} so dynamic values
+     * do not churn configuration snapshots.</p>
+     */
+    private java.util.Map<String, String> headers = java.util.Map.of();
+
+    public void setHeaders(java.util.Map<String, String> headers) {
+        this.headers = ModelHeaders.normalize(headers);
+    }
+
+    /** Never {@code null}: an unstated header map reads as empty. */
+    public java.util.Map<String, String> headersOrEmpty() {
+        return ModelHeaders.normalize(headers);
+    }
+
+    public abstract static class ModelConfigBuilder<C extends ModelConfig, B extends ModelConfigBuilder<C, B>> {
+        private java.util.Map<String, String> headers = java.util.Map.of();
+
+        public B headers(java.util.Map<String, String> headers) {
+            this.headers = ModelHeaders.normalize(headers);
+            return self();
+        }
+    }
+
+    /**
      * Effective vision capability of this selection.
      *
      * <p>The single place the null case is decided; consumers ask here instead of repeating

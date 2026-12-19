@@ -53,10 +53,15 @@ public class DefaultImageModel implements ImageModel {
 
     @Override
     public ChatResponseEntity generate(String prompt, ImageGenerationOptions options) {
+        return generate(prompt, options, java.util.Map.of());
+    }
+
+    @Override
+    public ChatResponseEntity generate(String prompt, ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
         ImageRequest request = requestOf(prompt, options, false);
         try {
             return send("generations", "application/json",
-                    HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(request)));
+                    HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(request)), requestHeaders);
         } catch (JsonProcessingException error) {
             throw new NonRetriableModelException("Cannot serialize openAi.image request", error);
         }
@@ -69,7 +74,12 @@ public class DefaultImageModel implements ImageModel {
 
     @Override
     public ChatResponseEntity edit(Image image, String prompt, ImageGenerationOptions options) {
-        return edit(image, null, prompt, options);
+        return edit(image, null, prompt, options, java.util.Map.of());
+    }
+
+    @Override
+    public ChatResponseEntity edit(Image image, String prompt, ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
+        return edit(image, null, prompt, options, requestHeaders);
     }
 
     @Override
@@ -79,11 +89,21 @@ public class DefaultImageModel implements ImageModel {
 
     @Override
     public ChatResponseEntity edit(Image image, Image mask, String prompt, ImageGenerationOptions options) {
-        return editWithReferences(Collections.singletonList(image), mask, prompt, options);
+        return editWithReferences(Collections.singletonList(image), mask, prompt, options, java.util.Map.of());
+    }
+
+    @Override
+    public ChatResponseEntity edit(Image image, Image mask, String prompt, ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
+        return editWithReferences(Collections.singletonList(image), mask, prompt, options, requestHeaders);
     }
 
     @Override
     public ChatResponseEntity editWithReferences(List<Image> images, Image mask, String prompt, ImageGenerationOptions options) {
+        return editWithReferences(images, mask, prompt, options, java.util.Map.of());
+    }
+
+    @Override
+    public ChatResponseEntity editWithReferences(List<Image> images, Image mask, String prompt, ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
         if (images == null || images.isEmpty()) {
             throw new NonRetriableModelException("Image editing requires at least one reference image", null);
         }
@@ -101,7 +121,7 @@ public class DefaultImageModel implements ImageModel {
         }
         if (mask != null) addImagePart(body, "mask", mask);
         MultipartBody.Body prepared = body.build();
-        return send("edits", prepared.contentType(), prepared.publisher());
+        return send("edits", prepared.contentType(), prepared.publisher(), requestHeaders);
     }
 
     private ImageRequest requestOf(String prompt, ImageGenerationOptions options, boolean edit) {
@@ -133,8 +153,9 @@ public class DefaultImageModel implements ImageModel {
     }
 
 
-    private ChatResponseEntity send(String operation, String contentType, HttpRequest.BodyPublisher body) {
-        HttpRequest request = buildRequest(operation, contentType, body);
+    private ChatResponseEntity send(String operation, String contentType, HttpRequest.BodyPublisher body,
+                                    java.util.Map<String, String> requestHeaders) {
+        HttpRequest request = buildRequest(operation, contentType, body, requestHeaders);
         try {
             return toResponse(mapper.readValue(doSend(operation, request), ImageResponse.class));
         } catch (JsonProcessingException error) {
@@ -147,10 +168,10 @@ public class DefaultImageModel implements ImageModel {
         }
     }
 
-    private HttpRequest buildRequest(String operation, String contentType, HttpRequest.BodyPublisher body) {
-        ImageOptions imageOptions = modelConfig.getImageOptions();
+    private HttpRequest buildRequest(String operation, String contentType, HttpRequest.BodyPublisher body,
+                                     java.util.Map<String, String> requestHeaders) {
         return OpenAiRequests.post(modelConfig, ModelEndpoints.resolve(modelConfig, LABEL),
-                contentType, DEFAULT_TIMEOUT, imageOptions == null ? null : imageOptions.customHeaders())
+                contentType, DEFAULT_TIMEOUT, requestHeaders)
                 .POST(body).build();
     }
 

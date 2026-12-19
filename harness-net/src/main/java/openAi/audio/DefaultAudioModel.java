@@ -50,6 +50,11 @@ public class DefaultAudioModel implements AudioModel {
 
     @Override
     public ChatResponseEntity speech(String text, AudioGenerationOptions options) {
+        return speech(text, options, java.util.Map.of());
+    }
+
+    @Override
+    public ChatResponseEntity speech(String text, AudioGenerationOptions options, java.util.Map<String, String> requestHeaders) {
         if (text == null || text.isBlank()) throw new NonRetriableModelException("Speech text must be non-blank", null);
         AudioGenerationOptions effective = Objects.requireNonNullElse(options, AudioGenerationOptions.EMPTY);
         SpeechRequest body = new SpeechRequest(modelConfig.getModelName(), text, effective.voice(),
@@ -60,7 +65,7 @@ public class DefaultAudioModel implements AudioModel {
         try {
             request = OpenAiRequests.post(modelConfig,
                             ModelEndpoints.resolve(modelConfig, LABEL),
-                            "application/json", DEFAULT_TIMEOUT, null)
+                            "application/json", DEFAULT_TIMEOUT, requestHeaders)
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
         } catch (JsonProcessingException error) {
             throw new NonRetriableModelException("Cannot serialize audio speech request", error);
@@ -84,6 +89,11 @@ public class DefaultAudioModel implements AudioModel {
 
     @Override
     public Transcription transcribe(Audio audio, TranscriptionOptions options) {
+        return transcribe(audio, options, java.util.Map.of());
+    }
+
+    @Override
+    public Transcription transcribe(Audio audio, TranscriptionOptions options, java.util.Map<String, String> requestHeaders) {
         if (audio == null) throw new NonRetriableModelException("Transcription requires audio", null);
         byte[] bytes = payloadOf(audio);
         TranscriptionOptions effective = Objects.requireNonNullElse(options, TranscriptionOptions.EMPTY);
@@ -96,7 +106,7 @@ public class DefaultAudioModel implements AudioModel {
                 .build();
         HttpRequest request = OpenAiRequests.post(modelConfig,
                         ModelEndpoints.resolve(modelConfig, LABEL),
-                        body.contentType(), DEFAULT_TIMEOUT, null)
+                        body.contentType(), DEFAULT_TIMEOUT, requestHeaders)
                 .POST(body.publisher()).build();
 
         TranscriptionResponse response = readTranscription(send("transcriptions", request));

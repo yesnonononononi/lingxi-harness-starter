@@ -60,6 +60,7 @@ public class ModelRequestFactory {
     private ChatRequestEntity snapshotRequest(Execution execution, List<String> allowedTools) {
         return ChatRequestEntity.builder()
                 .modalityOptions(execution.getAgentRequest().getModalityOptions())
+                .headers(execution.getAgentRequest().requestHeadersOrEmpty())
                 .messages(List.copyOf(context.getConversationManager().messages(execution)))
                 .tools(availableTools(allowedTools)).build();
     }
@@ -72,6 +73,7 @@ public class ModelRequestFactory {
                 .responseId(responseId)
                 .signal(control)
                 .eventMetaData(execution.eventMetaData())
+                .requestHeaders(snapshot.headersOrEmpty())
                 .beforeAttempt(() -> {
                     context.getRuntimeBoundaryChecker().checkModelAttempt(execution);
                     if (control != null) control.checkInterruption();
@@ -79,6 +81,7 @@ public class ModelRequestFactory {
                 })
                 .chatRequest(ChatRequestEntity.builder()
                         .modalityOptions(snapshot.getModalityOptions())
+                        .headers(snapshot.headersOrEmpty())
                         .messages(snapshot.getMessages())
                         .tools(snapshot.getTools())
                         .build())

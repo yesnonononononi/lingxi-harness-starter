@@ -66,6 +66,50 @@ public class AgentRequest {
     /** Absent or disabled settings leave framework retries off. */
     private ModelRetryConfig retryConfig;
 
+    /**
+     * Per-execution dynamic HTTP headers for the primary model connection (e.g. session affinity
+     * headers like {@code Command-Session-id}), kept out of {@link #modelConfigSpec} so dynamic
+     * values do not churn frozen configuration revisions.
+     */
+    private java.util.Map<String, String> requestHeaders = java.util.Map.of();
+
+    /**
+     * Per-execution dynamic HTTP headers for a dedicated compaction connection when
+     * {@code reuseModelForCompaction} is {@code false}.
+     */
+    private java.util.Map<String, String> compactRequestHeaders = java.util.Map.of();
+
+    public void setRequestHeaders(java.util.Map<String, String> requestHeaders) {
+        this.requestHeaders = com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
+    }
+
+    public void setCompactRequestHeaders(java.util.Map<String, String> compactRequestHeaders) {
+        this.compactRequestHeaders = com.summit.core.conf.ModelHeaders.normalize(compactRequestHeaders);
+    }
+
+    public java.util.Map<String, String> requestHeadersOrEmpty() {
+        return com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
+    }
+
+    public java.util.Map<String, String> compactRequestHeadersOrEmpty() {
+        return com.summit.core.conf.ModelHeaders.normalize(compactRequestHeaders);
+    }
+
+    public abstract static class AgentRequestBuilder<C extends AgentRequest, B extends AgentRequestBuilder<C, B>> {
+        private java.util.Map<String, String> requestHeaders = java.util.Map.of();
+        private java.util.Map<String, String> compactRequestHeaders = java.util.Map.of();
+
+        public B requestHeaders(java.util.Map<String, String> requestHeaders) {
+            this.requestHeaders = com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
+            return self();
+        }
+
+        public B compactRequestHeaders(java.util.Map<String, String> compactRequestHeaders) {
+            this.compactRequestHeaders = com.summit.core.conf.ModelHeaders.normalize(compactRequestHeaders);
+            return self();
+        }
+    }
+
     public AgentRuntimeParameters runtimeParametersOrDefault() {
         return runtimeParameters != null ? runtimeParameters : AgentRuntimeParameters.builder().build();
     }

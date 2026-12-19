@@ -28,9 +28,11 @@ public record ModelChatCommand(
         ModelRetryConfig retryConfig,
         ModelInvocationUsage invocationUsage,
         Runnable beforeAttempt,
-        Map<String, Object> eventMetaData
+        Map<String, Object> eventMetaData,
+        Map<String, String> requestHeaders
 ) implements ModelCommand<TextModelConfig, ChatResponseEntity> {
     public ModelChatCommand {
         eventMetaData = eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
+        requestHeaders = com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
     }
 }

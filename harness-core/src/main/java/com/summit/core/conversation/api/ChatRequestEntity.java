@@ -26,4 +26,25 @@ public class ChatRequestEntity {
     public ModalityOptions getModalityOptions() {
         return modalityOptions == null ? ModalityOptions.EMPTY : modalityOptions;
     }
+
+    /** Per-request dynamic HTTP headers merged on top of {@code ModelConfig.headers} at transport time. */
+    private java.util.Map<String, String> headers = java.util.Map.of();
+
+    public void setHeaders(java.util.Map<String, String> headers) {
+        this.headers = com.summit.core.conf.ModelHeaders.normalize(headers);
+    }
+
+    /** Never {@code null}: a request that states no dynamic headers carries the empty map. */
+    public java.util.Map<String, String> headersOrEmpty() {
+        return com.summit.core.conf.ModelHeaders.normalize(headers);
+    }
+
+    public static class ChatRequestEntityBuilder {
+        private java.util.Map<String, String> headers = java.util.Map.of();
+
+        public ChatRequestEntityBuilder headers(java.util.Map<String, String> headers) {
+            this.headers = com.summit.core.conf.ModelHeaders.normalize(headers);
+            return this;
+        }
+    }
 }

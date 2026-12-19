@@ -41,8 +41,9 @@ class ImageProviderWireContractTest {
     @Test
     void perCallSpecificationsInheritDefaultsAndReuseOneTransportWithoutMutatingConfiguration() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            var config = config(endpoint, GENERATIONS).imageOptions(new ImageOptions("high", "1024x1024",
-                    Map.of("X-Route", "images"), 2)).build();
+            var config = config(endpoint, GENERATIONS)
+                    .headers(Map.of("X-Route", "images"))
+                    .imageOptions(new ImageOptions("high", "1024x1024", 2)).build();
             var model = endpoint.create(config);
             assertEquals(2, model.generate("default").getMeta().getImages().size());
             assertSpecification(endpoint.take(), "1024x1024", "high", 2);
@@ -106,7 +107,8 @@ class ImageProviderWireContractTest {
     void singleAndBatchGenerationCarryOptionsAndParseImagesAndUsage() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
             var model = endpoint.create(config(endpoint, GENERATIONS)
-                    .imageOptions(new ImageOptions("high", "1024x1024", Map.of("X-Route", "images"))).build());
+                    .headers(Map.of("X-Route", "images"))
+                    .imageOptions(new ImageOptions("high", "1024x1024", null)).build());
             var single = model.generate("draw a tree");
             Request first = endpoint.take();
             var body = mapper.readTree(first.body());
@@ -154,7 +156,8 @@ class ImageProviderWireContractTest {
     void editsUploadImageAndOptionalMaskAsMultipart(boolean masked) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
             var model = endpoint.create(config(endpoint, EDITS)
-                    .imageOptions(new ImageOptions("high", "1024x1024", Map.of("X-Route", "edits"))).build());
+                    .headers(Map.of("X-Route", "edits"))
+                    .imageOptions(new ImageOptions("high", "1024x1024", null)).build());
             Image image = Image.from(Base64.getEncoder().encodeToString("original-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)), "image/jpeg");
             Image mask = Image.from(Base64.getEncoder().encodeToString("mask-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)));
             var response = masked ? model.edit(image, mask, "replace sky") : model.edit(image, "replace sky");
@@ -206,8 +209,9 @@ class ImageProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void editOverridesReachMultipartWithoutMutatingDefaultsOrRebuildingTransport(boolean masked) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            VisionModelConfig configuration = config(endpoint, EDITS).imageOptions(new ImageOptions(
-                    "high", "1024x1024", Map.of("X-Route", "edits"), 2)).build();
+            VisionModelConfig configuration = config(endpoint, EDITS)
+                    .headers(Map.of("X-Route", "edits"))
+                    .imageOptions(new ImageOptions("high", "1024x1024", 2)).build();
             ImageModel model = endpoint.create(configuration);
             Image image = Image.from(Base64.getEncoder().encodeToString("original-openAi.image-bytes".getBytes(StandardCharsets.UTF_8)), "image/jpeg");
             Image mask = Image.from("bWFzaw==");

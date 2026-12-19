@@ -34,11 +34,13 @@ public record ImageEditCommand(
         ModelRetryConfig retryConfig,
         ModelInvocationUsage invocationUsage,
         Runnable beforeAttempt,
-        Map<String, Object> eventMetaData
+        Map<String, Object> eventMetaData,
+        Map<String, String> requestHeaders
 ) implements ModelCommand<VisionModelConfig, ChatResponseEntity> {
 
     public ImageEditCommand {
         eventMetaData = eventMetaData == null ? Map.of() : Map.copyOf(eventMetaData);
+        requestHeaders = com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
         images = images == null ? List.of() : List.copyOf(images);
         if (images.isEmpty()) {
             throw new IllegalArgumentException("Image editing requires at least one reference image");

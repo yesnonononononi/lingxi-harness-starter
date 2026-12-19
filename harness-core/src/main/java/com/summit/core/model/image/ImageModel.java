@@ -85,6 +85,39 @@ public interface ImageModel extends Model {
         throw new UnsupportedOperationException("Multiple reference images are not supported");
     }
 
+    /** Generates images with per-call overrides and dynamic request headers. */
+    default ChatResponseEntity generate(String prompt, ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
+        if (requestHeaders != null && !requestHeaders.isEmpty()) {
+            throw new UnsupportedOperationException("Per-call request headers are not supported");
+        }
+        return generate(prompt, options);
+    }
+
+    /** Edits one image with per-call overrides and dynamic request headers. */
+    default ChatResponseEntity edit(Image image, String prompt, ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
+        if (requestHeaders != null && !requestHeaders.isEmpty()) {
+            throw new UnsupportedOperationException("Per-call request headers are not supported");
+        }
+        return edit(image, prompt, options);
+    }
+
+    /** Edits the masked area with per-call overrides and dynamic request headers. */
+    default ChatResponseEntity edit(Image image, Image mask, String prompt, ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
+        if (requestHeaders != null && !requestHeaders.isEmpty()) {
+            throw new UnsupportedOperationException("Per-call request headers are not supported");
+        }
+        return edit(image, mask, prompt, options);
+    }
+
+    /** Edits using ordered reference images with per-call dynamic request headers. */
+    default ChatResponseEntity editWithReferences(List<Image> images, Image mask, String prompt,
+                                                  ImageGenerationOptions options, java.util.Map<String, String> requestHeaders) {
+        if (requestHeaders != null && !requestHeaders.isEmpty()) {
+            throw new UnsupportedOperationException("Per-call request headers are not supported");
+        }
+        return editWithReferences(images, mask, prompt, options);
+    }
+
     private static void validateEditOptions(ImageGenerationOptions options) {
         if (options != null && (options.size() != null || options.quality() != null || options.background() != null || options.outputFormat() != null
                 || options.count() != null && options.count() != 1)) {

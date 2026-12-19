@@ -95,9 +95,11 @@ public class ModelChatResolver {
         boolean stream = modelConfig.isStream();
 
         HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(ModelEndpoints.resolve(modelConfig, "Chat"))
-                .header("Content-Type", "application/json");
+                .uri(ModelEndpoints.resolve(modelConfig, "Chat"));
         if (modelConfig.getApiKey() != null) builder.header("Authorization", "Bearer " + modelConfig.getApiKey());
+        transport.ModelHttpHeaders.apply(builder, modelConfig.headersOrEmpty(),
+                chatRequestEntity == null ? java.util.Map.of() : chatRequestEntity.headersOrEmpty());
+        builder.setHeader("Content-Type", "application/json");
 
         if (modelConfig.getTimeout() != null) builder.timeout(modelConfig.getTimeout());
 

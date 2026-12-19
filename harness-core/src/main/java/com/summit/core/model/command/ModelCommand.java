@@ -39,6 +39,11 @@ public interface ModelCommand<CF extends ModelConfig, R> {
     /** Metadata attached to the runtime events an attempt may publish. */
     Map<String, Object> eventMetaData();
 
+    /** Per-request dynamic HTTP headers merged on top of {@link com.summit.core.conf.ModelConfig#headersOrEmpty()} at transport time. */
+    default Map<String, String> requestHeaders() {
+        return Map.of();
+    }
+
     /** Publisher for retry events; chat invocations carry one, detached media calls do not. */
     default RuntimeEventPublisher runtimeEventPublisher() {
         return null;

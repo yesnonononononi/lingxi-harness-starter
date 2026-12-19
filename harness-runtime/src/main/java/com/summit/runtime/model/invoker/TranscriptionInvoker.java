@@ -19,7 +19,7 @@ public class TranscriptionInvoker extends AbstractInvoker<TranscriptionCommand, 
 
     @Override
     protected Transcription action(TranscriptionCommand command) {
-        Transcription transcription = audioModel.transcribe(command.audio(), command.options());
+        Transcription transcription = audioModel.transcribe(command.audio(), command.options(), command.requestHeaders());
         recordUsage(command, transcription.usage());
         return transcription;
     }

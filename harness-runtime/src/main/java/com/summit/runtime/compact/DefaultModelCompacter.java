@@ -120,19 +120,23 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
         StringBuilder payload = new StringBuilder(ContextCompactionPrompt.INPUT_HEADER).append(history);
         attachment.ifPresent(value -> payload.append("\n\n[PROTECTED APPLICATION STATE]\n").append(value));
         payload.append(ContextCompactionPrompt.INPUT_FOOTER);
+        RequestCompactModelResolver.CompactionModel model = compactionModels.apply(request);
+        java.util.Map<String, String> dynamicHeaders = request == null ? java.util.Map.of()
+                : (model.reused() ? request.requestHeadersOrEmpty() : request.compactRequestHeadersOrEmpty());
         ChatRequestEntity chatRequest = ChatRequestEntity.builder()
+                .headers(dynamicHeaders)
                 .messages(List.of(
                         SystemMessageEntity.builder()
                                 .text(prompt)
                                 .build(),
                         UserMessageEntity.from(payload.toString())))
                 .build();
-        RequestCompactModelResolver.CompactionModel model = compactionModels.apply(request);
         ChatResponseEntity response;
         try {
             response = modelGateway.invoke(model.config(), ModelChatCommand.class,
                     () -> ModelChatCommand.builder()
                             .chatRequest(chatRequest)
+                            .requestHeaders(dynamicHeaders)
                             .retryConfig(model.retryConfig())
                             .build());
         } catch (RuntimeException error) {

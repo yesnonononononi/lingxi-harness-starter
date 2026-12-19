@@ -19,6 +19,6 @@ public class SpeechInvoker extends ChatResponseInvoker<SpeechCommand> {
 
     @Override
     protected ChatResponseEntity call(SpeechCommand command) {
-        return audioModel.speech(command.text(), command.audioOptions());
+        return audioModel.speech(command.text(), command.audioOptions(), command.requestHeaders());
     }
 }

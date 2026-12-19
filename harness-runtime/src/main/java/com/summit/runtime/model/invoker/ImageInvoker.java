@@ -13,6 +13,6 @@ public class ImageInvoker extends ChatResponseInvoker<ImageCommand> {
 
     @Override
     protected ChatResponseEntity call(ImageCommand command) {
-        return imageModel.generate(command.prompt(), command.imageOptions());
+        return imageModel.generate(command.prompt(), command.imageOptions(), command.requestHeaders());
     }
 }
