@@ -180,13 +180,17 @@ class ContextChangedReportingTest {
                 UserMessageEntity.from("q2")));
         Execution execution = execution(history, AgentRequest.builder().build());
 
-        conversations.rebuildContext("summary", execution, CheckpointSaver.NONE);
+        conversations.rebuildContext("compressed history: the user asked for X", execution, CheckpointSaver.NONE);
 
         ContextRebuiltEvent event = only(recorder.rebuilds);
         assertEquals("CONTEXT_REBUILT", event.type());
         assertEquals(execution.getMessages().size(), event.getMessageCount(),
                 "the reported count is the session a listener can already read");
         assertTrue(event.getSummaryGeneration() >= 1, "the first summary of a session is generation one");
+        assertEquals("compressed history: the user asked for X", event.getSummary(),
+                "the event carries the summary text itself, so a consumer can show it without reading the session back");
+        assertFalse(event.getSummary().contains("Continue the work from there"),
+                "the framework's continue prompt is protocol text, not part of the summary");
         assertTrue(recorder.changes.isEmpty(), "a rebuild is its own fact, not an ordinary change");
     }
 

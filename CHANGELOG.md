@@ -150,6 +150,15 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
 
 ### Added
 
+- `ContextRebuiltEvent` carries the summary text the rebuild was made from. `summary` is the
+  rendered summary verbatim — not the continue-after-compaction prompt that `ContextRebuilder`
+  appends to it in the rebuilt history, which is protocol text rather than part of the summary — so
+  a UI can preview what the compaction produced without reading the session back. In
+  `rebuildContext` it is the same string the caller handed in; a blank one rebuilds nothing and
+  publishes nothing, so a published event never carries an empty summary. The addition is
+  backwards-compatible for consumers: a listener that ignores the field keeps working.
+  `ContextChangedReportingTest#aRebuildPublishesItsOwnEventDuringTheCall` pins the text and the
+  absence of the prompt.
 - An `execution_finish` kernel tool lets the model end the loop explicitly. The executor takes no
   argument and returns a `FINISH` tool result (`ToolExecuteResult.finish(...)`); the loop commits that
   tool round and completes instead of starting another model round. A reply without tool calls still

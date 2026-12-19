@@ -53,4 +53,21 @@ class EventWireContractTest {
         assertEquals("e-2", json.path("executionId").asText());
         assertTrue(json.hasNonNull("timestamp"));
     }
+
+    @Test
+    void aRebuildPublishesTheSummaryTextUnderItsOwnWireName() {
+        ObjectNode json = plain.valueToTree(ContextRebuiltEvent.builder()
+                .executionId("e-3")
+                .contextRevision(4)
+                .summaryGeneration(2)
+                .messageCount(5)
+                .summary("compacted history")
+                .build());
+
+        assertEquals("CONTEXT_REBUILT", json.path("type").asText());
+        assertEquals("compacted history", json.path("summary").asText(),
+                "the field name is the wire name: a client reads it off the frame, not off the session");
+        assertEquals(2, json.path("summaryGeneration").asInt());
+        assertEquals(5, json.path("messageCount").asInt());
+    }
 }

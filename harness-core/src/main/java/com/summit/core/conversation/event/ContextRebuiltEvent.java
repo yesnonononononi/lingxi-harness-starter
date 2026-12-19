@@ -25,14 +25,26 @@ public class ContextRebuiltEvent extends AbstractEvent {
     /** Which revision of the execution's context this rebuild created (per-execution, starting at one). */
     private final long contextRevision;
 
+    /**
+     * The rendered summary the session was rebuilt around, verbatim.
+     *
+     * <p>Carried so a consumer can show what the compaction produced without reading the session
+     * back. This is the summary alone: the rebuilt history stores it as a leading
+     * {@code SystemMessageEntity} followed by the framework's continue-after-compaction prompt, and
+     * that prompt is protocol text rather than part of the summary. A blank summary rebuilds nothing
+     * and reports nothing, so a published event never carries one.</p>
+     */
+    private final String summary;
+
     @Builder
     private ContextRebuiltEvent(String executionId, Map<String, Object> metaData, long contextRevision,
-                                int summaryGeneration, int messageCount) {
+                                int summaryGeneration, int messageCount, String summary) {
         super(executionId, metaData);
         this.contextRevision = contextRevision;
 
         this.summaryGeneration = summaryGeneration;
         this.messageCount = messageCount;
+        this.summary = summary;
     }
 
     @Override

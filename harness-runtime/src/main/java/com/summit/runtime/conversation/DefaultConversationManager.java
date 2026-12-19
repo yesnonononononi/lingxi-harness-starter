@@ -306,6 +306,7 @@ public class DefaultConversationManager implements ConversationManager {
                 .contextRevision(contextRevision)
                 .summaryGeneration(execution.getCompactionState().summaryGeneration())
                 .messageCount(rebuilt.size())
+                .summary(summary)
                 .build());
     }
 
