@@ -9,8 +9,9 @@ import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import com.summit.core.model.streaming.StreamingHandler;
+import sse.SseEventReader;
+import sse.SseFrame;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -20,6 +21,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -112,21 +114,15 @@ final class AnthropicStreaming implements StreamingHandler {
     }
 
     private ChatResponseEntity read(InputStream input) throws IOException {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
         MessageBuffer message = new MessageBuffer();
-        StringBuilder data = new StringBuilder();
-        String line;
-        while (!isCancelled() && (line = reader.readLine()) != null) {
-            if (line.startsWith(":") || line.startsWith("event:")) {
+        try (SseEventReader reader = new SseEventReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            while (!isCancelled()) {
+                Optional<SseFrame> next = reader.next();
+                if (next.isEmpty()) break;
+                SseFrame frame = next.get();
                 handler.onStreamingActivity();
-            } else if (line.startsWith("data:")) {
-                if (!data.isEmpty()) data.append('\n');
-                int start = line.startsWith("data: ") ? 6 : 5;
-                data.append(line, start, line.length());
-            } else if (line.isEmpty() && !data.isEmpty() && !isCancelled()) {
-                handler.onStreamingActivity();
-                JsonNode event = mapper.readTree(data.toString());
-                data.setLength(0);
+                if (frame.data().isEmpty()) continue;
+                JsonNode event = mapper.readTree(frame.data());
                 if (message.accept(event)) return message.finish();
             }
         }

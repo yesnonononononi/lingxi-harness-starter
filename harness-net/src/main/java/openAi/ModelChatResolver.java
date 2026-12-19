@@ -19,7 +19,8 @@ import lombok.Data;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import transport.ModelEndpoints;
-import java.io.BufferedReader;
+import sse.SseEventReader;
+import sse.SseFrame;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -171,25 +173,25 @@ public class ModelChatResolver {
             }
         }
 
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(streamHttpResponse.body(), StandardCharsets.UTF_8))) {
-            String line;
+        try (SseEventReader reader = new SseEventReader(
+                new InputStreamReader(streamHttpResponse.body(), StandardCharsets.UTF_8))) {
 
             boolean done = false, receivedChoice = false;
 
             checkInterruption(signal, streamingHandler);
-            while ((line = reader.readLine()) != null) {
+            while (true) {
                 ChatCompletionResponse.Choice choice;
 
                 checkInterruption(signal, streamingHandler);
 
-                if (line.startsWith(":") || line.startsWith("event:")) {
+                Optional<SseFrame> next = reader.next();
+                if (next.isEmpty()) break;
+
+                String payload = next.get().data().strip();
+                if (payload.isEmpty()) {
                     streamingModelResponseHandler.onStreamingActivity();
                     continue;
                 }
-                if (!line.startsWith("data:")) continue;
-
-                String payload = line.substring(5).strip();
-                if (payload.isEmpty()) continue;
                 if ("[DONE]".equals(payload)) {
                     done = true;
                     break;

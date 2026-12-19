@@ -287,6 +287,44 @@ class ProviderWireContractTest {
         }
     }
 
+    @Test
+    void anthropicStreamWithoutMessageStopStaysRetryable() throws Exception {
+        String body = "event: message_start\n"
+                + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg-1\",\"type\":\"message\","
+                + "\"role\":\"assistant\",\"model\":\"claude-sonnet-4-6\",\"content\":[]}}\n\n";
+        try (Endpoint endpoint = new Endpoint(body)) {
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).build();
+            Throwable failure = assertThrows(ExecutionException.class,
+                    () -> call(endpoint, config, true, List.of(UserMessageEntity.from("question")), true)).getCause();
+            assertInstanceOf(RetriableModelException.class, failure);
+            assertTrue(failure.getMessage().contains("message_stop"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void anthropicStreamEndingWithoutTrailingBlankLineIsStillDelivered() throws Exception {
+        String complete = Endpoint.anthropicStream();
+        String body = complete.substring(0, complete.length() - 2);
+        try (Endpoint endpoint = new Endpoint(body)) {
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("high").build();
+            ChatResponseEntity response = call(endpoint, config, true, List.of(UserMessageEntity.from("question")), true);
+            assertEquals("reason", response.getAiMessageEntity().getThinking());
+        }
+    }
+
+    @Test
+    void openAiStreamEndingAfterFinishReasonStillCompletes() throws Exception {
+        String body = "data: {\"id\":\"msg-1\",\"model\":\"gpt-test\","
+                + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"answer\"}}]}\n\n"
+                + "data: {\"id\":\"msg-1\",\"model\":\"gpt-test\","
+                + "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+        try (Endpoint endpoint = new Endpoint(body)) {
+            TextModelConfig config = config(endpoint, "gpt-test", CHAT).build();
+            ChatResponseEntity response = call(endpoint, config, true, List.of(UserMessageEntity.from("question")), false);
+            assertEquals("answer", response.getAiMessageEntity().getText());
+        }
+    }
+
     private static ToolDefinition<?> definition(String name) {
         return ToolDefinition.builder()
                 .id(name).name(name).description("Tool " + name)
@@ -337,6 +375,15 @@ class ProviderWireContractTest {
         }
 
         private Endpoint(boolean truncate) throws Exception {
+            this(truncate, null);
+        }
+
+        /** Serves the given SSE body for streaming requests instead of the canned provider streams. */
+        private Endpoint(String streamingBody) throws Exception {
+            this(false, streamingBody);
+        }
+
+        private Endpoint(boolean truncate, String streamingBody) throws Exception {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/v1/", exchange -> {
                 try (exchange) {
@@ -344,7 +391,8 @@ class ProviderWireContractTest {
                     requests.add(body);
                     boolean streaming = body.path("stream").asBoolean();
                     boolean anthropic = exchange.getRequestURI().getPath().endsWith("messages");
-                    String response = anthropic ? (streaming ? anthropicStream() : anthropicResponse())
+                    String response = streamingBody != null && streaming ? streamingBody
+                            : anthropic ? (streaming ? anthropicStream() : anthropicResponse())
                             : (streaming ? openAiStream() : openAiResponse());
                     byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type", streaming ? "text/event-stream" : "application/json");
