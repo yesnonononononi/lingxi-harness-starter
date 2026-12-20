@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -112,5 +113,26 @@ class WorkspaceFilesWalkTest {
         // An empty list would be indistinguishable from an empty directory.
         assertThrows(UnsupportedOperationException.class, () -> unsupported.list(root));
         assertThrows(UnsupportedOperationException.class, () -> unsupported.walk(root, null));
+    }
+
+    @Test
+    void readBytesBoundedRespectsExactLimitAndRejectsOversize() throws IOException {
+        Path exact = root.resolve("exact.bin");
+        byte[] payload = new byte[10_000];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) (i & 0x7f);
+        }
+        Files.write(exact, payload);
+
+        assertArrayEquals(payload, files.readBytes(exact, payload.length).orElseThrow());
+        assertTrue(files.readBytes(exact, payload.length - 1).isEmpty());
+        assertTrue(files.readBytes(exact, 0).isEmpty());
+
+        Path empty = root.resolve("empty.bin");
+        Files.write(empty, new byte[0]);
+        assertArrayEquals(new byte[0], files.readBytes(empty, 0).orElseThrow());
+
+        assertThrows(IllegalArgumentException.class, () -> files.readBytes(exact, -1));
+        assertThrows(IOException.class, () -> files.readBytes(root.resolve("missing.bin"), 1024));
     }
 }

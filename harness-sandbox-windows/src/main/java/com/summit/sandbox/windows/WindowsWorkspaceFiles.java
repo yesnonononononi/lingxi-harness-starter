@@ -1,5 +1,6 @@
 package com.summit.sandbox.windows;
 
+import com.summit.core.runtime.workspace.LocalWorkspaceFiles;
 import com.summit.core.runtime.workspace.WorkspaceFiles;
 
 import java.io.IOException;
@@ -9,6 +10,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -67,6 +69,12 @@ final class WindowsWorkspaceFiles implements WorkspaceFiles {
     public byte[] readBytes(Path path) throws IOException {
         Path resolved = resolveEnclosed(path);
         return Files.readAllBytes(resolved);
+    }
+
+    @Override
+    public Optional<byte[]> readBytes(Path path, int maxBytes) throws IOException {
+        Path resolved = resolveEnclosed(path);
+        return LocalWorkspaceFiles.readBounded(resolved, maxBytes);
     }
 
     @Override

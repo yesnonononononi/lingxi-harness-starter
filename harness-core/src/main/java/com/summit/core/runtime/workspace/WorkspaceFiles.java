@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 /** Paths are resolved by the owning workspace; implementations preserve its IO boundary. */
@@ -54,6 +55,21 @@ public interface WorkspaceFiles {
      * returned are exactly the stored bytes, with no decoding step in between.</p>
      */
     byte[] readBytes(Path path) throws IOException;
+
+    /**
+     * Reads the file as raw bytes only when its size does not exceed {@code maxBytes}.
+     *
+     * <p>Returns {@link Optional#empty()} when the file is larger than {@code maxBytes}, without
+     * loading the full payload into heap memory. Implementations should short-circuit on file size
+     * and bound the underlying stream read so concurrent growth or special files cannot trigger OOM.</p>
+     */
+    default Optional<byte[]> readBytes(Path path, int maxBytes) throws IOException {
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("maxBytes must be non-negative: " + maxBytes);
+        }
+        byte[] bytes = readBytes(path);
+        return bytes.length > maxBytes ? Optional.empty() : Optional.of(bytes);
+    }
 
     /**
      * Splits bridge-provided text, preserving blank lines and stripping CR, LF or CRLF terminators.

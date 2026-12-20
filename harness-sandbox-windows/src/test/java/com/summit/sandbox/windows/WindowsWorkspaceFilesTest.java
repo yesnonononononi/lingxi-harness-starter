@@ -78,4 +78,19 @@ class WindowsWorkspaceFilesTest {
         assertEquals(List.of(new WorkspaceFiles.Entry(workspace.resolve("sub").resolve("hello.txt"), false)),
                 files.list(Path.of("sub")));
     }
+
+    @Test
+    void readBytesBoundedEnforcesLimitAndWorkspaceEnclosure() throws Exception {
+        Path workspace = Files.createDirectory(tempRoot.resolve("ws"));
+        Path outside = tempRoot.resolve("outside.txt");
+        Files.writeString(outside, "nope", StandardCharsets.UTF_8);
+        WindowsWorkspaceFiles files = new WindowsWorkspaceFiles(workspace, SandboxMode.READ_WRITE);
+        Path target = Path.of("sub/data.bin");
+        files.writeString(target, "12345", StandardCharsets.UTF_8);
+
+        assertEquals("12345", new String(files.readBytes(target, 5).orElseThrow(), StandardCharsets.UTF_8));
+        assertTrue(files.readBytes(target, 4).isEmpty(), "oversize file must return empty");
+        assertThrows(IllegalArgumentException.class, () -> files.readBytes(target, -1));
+        assertThrows(IllegalArgumentException.class, () -> files.readBytes(outside, 16));
+    }
 }
