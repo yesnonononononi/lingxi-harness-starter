@@ -31,6 +31,15 @@ public class SearchToolProperties {
     private int maxMatches = 30;
 
     /**
+     * Maximum serialized character budget for one search response.
+     *
+     * <p>Batch lookups can return several parameter schemas in one round, so this budget is
+     * configurable rather than hardcoded — keeping it large enough to avoid cutting valid JSON
+     * responses mid-object while still bounding tool output size.</p>
+     */
+    private int maxOutput = 12_000;
+
+    /**
      * How long one search may run before the runtime reports a timeout to the model. Searches only
      * read already-discovered definitions, so this is a guard against a pathological registry, not a
      * budget a healthy call would ever approach.

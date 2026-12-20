@@ -327,6 +327,109 @@ class SearchToolExecutorTest {
                 "SERIAL + hasSideEffects=false 工具对模型应标记 readOnly=true");
     }
 
+    @Test
+    @DisplayName("keywords 批量检索合并去重并回显规范化词表，单 keyword 调用保持不输出 keywords 字段")
+    void batchKeywordsSearchMergesAndDeduplicatesHits() throws Exception {
+        McpToolScope scope = scopeOf(
+                mcpTool("mcp_lingxi-browser_browser_wait"),
+                mcpTool("mcp_lingxi-browser_browser_click"),
+                mcpTool("mcp_lingxi-browser_browser_close"));
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        JsonNode batchBody = objectMapper.readTree(executor.execute(execution(
+                "{\"keywords\":[\"browser_wait\",\"browser_click\",\" BROWSER_WAIT \",\"\"]}", scope))
+                .getToolOutput());
+
+        assertEquals("", batchBody.get("keyword").asText());
+        assertEquals(List.of("browser_wait", "browser_click"), stringList(batchBody.get("keywords")));
+        assertEquals(2, batchBody.get("total").asInt());
+        assertEquals(List.of("mcp_lingxi-browser_browser_click", "mcp_lingxi-browser_browser_wait"), names(batchBody));
+
+        JsonNode singleBody = objectMapper.readTree(executor.execute(execution(
+                "{\"keyword\":\"browser_wait\"}", scope)).getToolOutput());
+        assertEquals("browser_wait", singleBody.get("keyword").asText());
+        assertNull(singleBody.get("keywords"), "单 keyword 调用不应多出 keywords 字段");
+    }
+
+    @Test
+    @DisplayName("keyword 与 keywords 并存时合并去重，且受 MAX_KEYWORDS 上限约束")
+    void mergesKeywordAndKeywordsAndCapsAtMaxKeywords() throws Exception {
+        // Fixed-width suffixes: matching is substring-based, so "tool_kw_1" would also hit "tool_kw_10".
+        List<ToolDefinition<?>> tools = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            tools.add(staticTool("tool_kw_%02d".formatted(i)));
+        }
+        SearchToolExecutor executor = executorWith(tools);
+
+        String args = """
+                {
+                  "keyword": "tool_kw_00",
+                  "keywords": [
+                    "tool_kw_00", "tool_kw_01", "tool_kw_02", "tool_kw_03", "tool_kw_04",
+                    "tool_kw_05", "tool_kw_06", "tool_kw_07", "tool_kw_08", "tool_kw_09",
+                    "tool_kw_10", "tool_kw_11"
+                  ]
+                }
+                """;
+        JsonNode body = objectMapper.readTree(executor.execute(execution(args, McpToolScope.EMPTY)).getToolOutput());
+
+        assertEquals(SearchToolExecutor.MAX_KEYWORDS, body.get("keywords").size());
+        assertEquals(SearchToolExecutor.MAX_KEYWORDS, body.get("total").asInt());
+        assertFalse(names(body).contains("tool_kw_10"));
+        assertFalse(names(body).contains("tool_kw_11"));
+    }
+
+    @Test
+    @DisplayName("非法或空 keywords 数组回落到列出全部，不抛错且不输出 keywords 字段")
+    void toleratesMalformedOrEmptyKeywordsArray() throws Exception {
+        ToolDefinition<?> readFile = staticTool("read_file");
+
+        for (String args : List.of(
+                "{\"keywords\":[]}",
+                "{\"keywords\":[\"  \",null,{}]}",
+                "{\"keywords\":\"not-an-array\"}")) {
+            JsonNode body = objectMapper.readTree(
+                    executor(readFile).execute(execution(args, McpToolScope.EMPTY)).getToolOutput());
+            assertEquals(1, body.get("total").asInt(), "args=[" + args + "] 应回落为列出全部");
+            assertNull(body.get("keywords"), "未提取出有效批量关键词时不应输出 keywords 字段");
+        }
+    }
+
+    @Test
+    @DisplayName("相关性排序：精确/后缀名命中 > 名称包含 > 仅描述命中，同级按名称字典序")
+    void ranksExactAndSuffixNameMatchesAheadOfNameContainsAndDescriptionMatches() throws Exception {
+        ToolDefinition<?> descOnly = ToolDefinition.builder()
+                .id("mcp_browser_navigate").name("mcp_browser_navigate").maxOutput(1000).timeout(10L)
+                .description("Navigate and call browser_wait after page load")
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
+                .executor(e -> ToolExecuteResult.success("ok"))
+                .build();
+        ToolDefinition<?> nameContains = ToolDefinition.builder()
+                .id("mcp_browser_wait_for_text").name("mcp_browser_wait_for_text").maxOutput(1000).timeout(10L)
+                .description("Wait for specific text")
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
+                .executor(e -> ToolExecuteResult.success("ok"))
+                .build();
+        ToolDefinition<?> suffixMatch = ToolDefinition.builder()
+                .id("mcp_lingxi-browser_browser_wait").name("mcp_lingxi-browser_browser_wait")
+                .maxOutput(1000).timeout(10L)
+                .description("Wait for selector or network idle")
+                .concurrentPolicy(ConcurrentPolicy.CONCURRENT).hasSideEffects(false)
+                .executor(e -> ToolExecuteResult.success("ok"))
+                .build();
+        ToolDefinition<?> exactMatch = staticTool("browser_wait");
+
+        JsonNode body = objectMapper.readTree(
+                search("browser_wait", descOnly, nameContains, suffixMatch, exactMatch).getToolOutput());
+
+        assertEquals(List.of(
+                "browser_wait",
+                "mcp_lingxi-browser_browser_wait",
+                "mcp_browser_wait_for_text",
+                "mcp_browser_navigate"
+        ), names(body));
+    }
+
     // --- helpers ---------------------------------------------------------------------------
 
     private ToolExecuteResult search(String keyword, ToolDefinition<?>... tools) {
@@ -438,5 +541,11 @@ class SearchToolExecutorTest {
         List<String> names = new ArrayList<>();
         body.get("tools").forEach(item -> names.add(item.get("name").asText()));
         return names;
+    }
+
+    private static List<String> stringList(JsonNode array) {
+        List<String> values = new ArrayList<>();
+        array.forEach(item -> values.add(item.asText()));
+        return values;
     }
 }

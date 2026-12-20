@@ -1,5 +1,6 @@
 package com.summit.kernel.tools.search;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,11 +16,12 @@ import java.util.*;
 import java.util.function.Supplier;
 
 /**
- * Finds the tools callable in this run by keyword and returns them flat, schemas included.
+ * Finds the tools callable in this run by keyword(s) and returns them flat, schemas included.
  *
  * <p>Two sources: the process-wide {@link ToolRegistry} and this request's {@link McpToolScope}.
  * Remote tool names only exist after the server handshake, so they cannot be pre-declared in the
- * request's tool list — the model looks one up here instead.
+ * request's tool list — the model looks them up here instead (single {@code keyword} or batched
+ * {@code keywords}).
  *
  * <p>A lookup changes nothing: remote tools are never declared on their own but called through
  * {@link McpToolGateway}, so the model-facing tool list stays the same however much is looked up.
@@ -30,7 +32,14 @@ public class SearchToolExecutor implements ToolExecutor {
     /** Tool name; referenced by the assembled prompt, so a replacement must keep it. */
     public static final String NAME = KernelTools.SEARCH;
 
+    /** Maximum number of distinct keywords accepted in a single batch lookup. */
+    static final int MAX_KEYWORDS = 10;
+
     private static final int MIN_MATCHES = 1;
+    private static final int RANK_EXACT_OR_SUFFIX_NAME = 0;
+    private static final int RANK_NAME_CONTAINS = 1;
+    private static final int RANK_DESCRIPTION_CONTAINS = 2;
+    private static final int RANK_NO_MATCH = Integer.MAX_VALUE;
 
     private final ObjectMapper objectMapper;
     /** Resolved lazily: the registry holds this tool, so an eager reference would close a cycle. */
@@ -53,14 +62,16 @@ public class SearchToolExecutor implements ToolExecutor {
     }
 
     private ToolExecuteResult search(ToolExecution toolExecution) throws JsonProcessingException {
-        String keyword = keywordOf(toolExecution).toLowerCase(Locale.ROOT).strip();
+        SearchQuery query = queryOf(toolExecution);
 
         Set<String> remote = remoteNames(toolExecution);
         List<ToolDefinition<?>> matched = callableTools(toolExecution).values().stream()
-                .filter(tool -> matches(tool, keyword))
-                .sorted(Comparator.comparing(ToolDefinition::name))
+                .map(tool -> new RankedTool(tool, matchRank(tool, query.terms())))
+                .filter(entry -> entry.rank() != RANK_NO_MATCH)
+                .sorted(Comparator.comparingInt(RankedTool::rank)
+                        .thenComparing(entry -> entry.tool().name()))
+                .map(RankedTool::tool)
                 .toList();
-
 
         List<SearchedTool> tools = matched.stream()
                 .limit(maxMatches)
@@ -69,7 +80,8 @@ public class SearchToolExecutor implements ToolExecutor {
                 .toList();
 
         SearchToolResult result = new SearchToolResult(
-                keyword,
+                query.keyword(),
+                query.echoedKeywords(),
                 matched.size(),
                 tools.size(),
                 tools);
@@ -129,7 +141,7 @@ public class SearchToolExecutor implements ToolExecutor {
     /** A remote tool has no whitelist entry to check — the blacklist and the workspace tier decide. */
     private static boolean isRemoteToolCallable(ToolDefinition<?> tool, ToolSpec toolSpec,
                                                 WorkspaceAccessMode accessMode) {
-        if (toolSpec != null && tool.forbiddenBy(toolSpec)) {
+        if (tool.forbiddenBy(toolSpec)) {
             return false;
         }
         return tool.executableUnderWorkspace(accessMode);
@@ -152,46 +164,116 @@ public class SearchToolExecutor implements ToolExecutor {
         return names;
     }
 
-    private static boolean matches(ToolDefinition<?> tool, String keyword) {
-        if (keyword.isEmpty()) {
-            return true;
+    /**
+     * Scores a tool against the active search terms: lower rank sorts earlier.
+     *
+     * <p>An empty term list means "list everything", so every tool receives the same rank and falls
+     * back to alphabetical order. Otherwise, the best (lowest) rank across all terms wins: exact or
+     * {@code _}-delimited suffix name match &gt; name substring &gt; description substring.
+     */
+    private static int matchRank(ToolDefinition<?> tool, List<String> terms) {
+        if (terms.isEmpty()) {
+            return RANK_EXACT_OR_SUFFIX_NAME;
         }
-        if (tool.name().toLowerCase(Locale.ROOT).contains(keyword)) {
-            return true;
-        }
+        String nameLower = tool.name().toLowerCase(Locale.ROOT);
         String description = tool.description();
-        return description != null && description.toLowerCase(Locale.ROOT).contains(keyword);
+        String descLower = description == null ? "" : description.toLowerCase(Locale.ROOT);
+        int best = RANK_NO_MATCH;
+        for (String term : terms) {
+            int rank = singleTermRank(nameLower, descLower, term);
+            if (rank < best) {
+                best = rank;
+                if (best == RANK_EXACT_OR_SUFFIX_NAME) {
+                    break;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static int singleTermRank(String nameLower, String descLower, String term) {
+        if (nameLower.equals(term) || nameLower.endsWith("_" + term)) {
+            return RANK_EXACT_OR_SUFFIX_NAME;
+        }
+        if (nameLower.contains(term)) {
+            return RANK_NAME_CONTAINS;
+        }
+        if (descLower.contains(term)) {
+            return RANK_DESCRIPTION_CONTAINS;
+        }
+        return RANK_NO_MATCH;
     }
 
     /**
-     * Missing arguments, blank arguments, an empty object and a missing keyword all mean "list
-     * everything": a malformed argument must not turn a lookup into a failed round.
+     * Missing arguments, blank arguments, an empty object, and missing/empty keyword(s) all mean
+     * "list everything": a malformed argument must not turn a lookup into a failed round.
      */
-    private String keywordOf(ToolExecution toolExecution) {
+    private SearchQuery queryOf(ToolExecution toolExecution) {
         String args = toolExecution.getArgs();
         if (args == null || args.isBlank()) {
-            return "";
+            return SearchQuery.EMPTY;
         }
         JsonNode argument;
         try {
             argument = objectMapper.readTree(args);
         } catch (JsonProcessingException malformed) {
-            return "";
+            return SearchQuery.EMPTY;
         }
         if (argument == null || !argument.isObject()) {
+            return SearchQuery.EMPTY;
+        }
+
+        String keyword = normalizeKeyword(argument.get("keyword"));
+        LinkedHashSet<String> terms = new LinkedHashSet<>();
+        if (!keyword.isEmpty()) {
+            terms.add(keyword);
+        }
+
+        boolean fromKeywordsArray = false;
+        JsonNode keywordsNode = argument.get("keywords");
+        if (keywordsNode != null && keywordsNode.isArray()) {
+            for (JsonNode item : keywordsNode) {
+                if (terms.size() >= MAX_KEYWORDS) {
+                    break;
+                }
+                String normalized = normalizeKeyword(item);
+                if (!normalized.isEmpty()) {
+                    terms.add(normalized);
+                    fromKeywordsArray = true;
+                }
+            }
+        }
+
+        List<String> effectiveTerms = List.copyOf(terms);
+        List<String> echoedKeywords = fromKeywordsArray ? effectiveTerms : null;
+        return new SearchQuery(keyword, effectiveTerms, echoedKeywords);
+    }
+
+    private static String normalizeKeyword(JsonNode node) {
+        if (node == null || node.isNull() || node.isContainerNode()) {
             return "";
         }
-        JsonNode keyword = argument.get("keyword");
-        return keyword == null || keyword.isNull() ? "" : keyword.asText("");
+        return node.asText("").toLowerCase(Locale.ROOT).strip();
     }
 
     private static String normalize(String text) {
         return text == null ? "" : text.strip().replaceAll("\\s+", " ");
     }
 
-    /** Body of one search. {@code keyword} is echoed back so a follow-up narrows from a known state. */
+    private record SearchQuery(String keyword, List<String> terms, List<String> echoedKeywords) {
+        private static final SearchQuery EMPTY = new SearchQuery("", List.of(), null);
+    }
+
+    private record RankedTool(ToolDefinition<?> tool, int rank) {
+    }
+
+    /**
+     * Body of one search. {@code keyword} is always echoed for backward compatibility;
+     * {@code keywords} is included only when a batch {@code keywords} query was supplied.
+     */
     private record SearchToolResult(
             String keyword,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> keywords,
             int total,
             int returned,
             List<SearchedTool> tools

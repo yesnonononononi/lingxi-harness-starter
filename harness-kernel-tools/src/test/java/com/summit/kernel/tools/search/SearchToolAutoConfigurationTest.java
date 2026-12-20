@@ -68,19 +68,45 @@ class SearchToolAutoConfigurationTest {
     }
 
     @Test
-    @DisplayName("默认值：30 条 / 10 秒，与 SearchToolProperties 的字段默认一致")
-    void defaultsMatchThePropertyFieldDefaults() {
+    @DisplayName("max-output 决定工具输出字符预算，非正值收敛到 1")
+    void maxOutputReachesTheDefinition() {
+        SearchToolProperties properties = new SearchToolProperties();
+        properties.setMaxOutput(20_000);
+
+        ToolDefinition<SearchToolExecutor> definition = new SearchToolAutoConfiguration()
+                .searchToolDefinition(objectMapper, provider(registryOf(1)), properties);
+
+        assertEquals(20_000, definition.maxOutput());
+
+        properties.setMaxOutput(0);
+        ToolDefinition<SearchToolExecutor> clamped = new SearchToolAutoConfiguration()
+                .searchToolDefinition(objectMapper, provider(registryOf(1)), properties);
+
+        assertEquals(1, clamped.maxOutput());
+    }
+
+    @Test
+    @DisplayName("默认值：30 条 / 12000 字符 / 10 秒，且 schema 暴露 keyword 与 keywords")
+    void defaultsMatchThePropertyFieldDefaults() throws Exception {
         SearchToolProperties properties = new SearchToolProperties();
 
         ToolDefinition<SearchToolExecutor> definition = new SearchToolAutoConfiguration()
                 .searchToolDefinition(objectMapper, provider(registryOf(40)), properties);
 
         assertEquals(30, properties.getMaxMatches());
+        assertEquals(12_000, properties.getMaxOutput());
+        assertEquals(12_000, definition.maxOutput());
         assertEquals(10_000L, definition.timeout());
         assertEquals(ConcurrentPolicy.CONCURRENT, definition.concurrentPolicy());
         assertFalse(definition.hasSideEffects());
         assertTrue(definition.readOnly());
         assertEquals(SearchToolExecutor.NAME, definition.name());
+
+        JsonNode schema = objectMapper.readTree(definition.parametersJsonSchema());
+        JsonNode props = schema.get("properties");
+        assertEquals("string", props.get("keyword").get("type").asText());
+        assertEquals("array", props.get("keywords").get("type").asText());
+        assertEquals(SearchToolExecutor.MAX_KEYWORDS, props.get("keywords").get("maxItems").asInt());
     }
 
     // --- helpers ---------------------------------------------------------------------------

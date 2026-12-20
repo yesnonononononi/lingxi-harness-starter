@@ -55,19 +55,28 @@ public class SearchToolAutoConfiguration {
                 .description("""
                         Look up the tools callable in this run and return their names, descriptions and
                         parameter schemas. Remote (MCP) tools are listed in the system prompt by name and
-                        description only and are never declared as tools of their own: search for one here to
-                        get its schema, then call it through call_mcp_tool with that exact name. An empty
-                        keyword lists every callable tool; each hit says whether it is remote.
-                        """)
+                        description only and are never declared as tools of their own: search for one or more
+                        here to get their schemas, then call them through call_mcp_tool with those exact names.
+                        Pass `keyword` for a single lookup or `keywords` (up to %d terms) to batch-fetch
+                        multiple tools in one call; hits are deduplicated and ranked by name relevance.
+                        Omitting both lists every callable tool; each hit says whether it is remote.
+                        """.formatted(SearchToolExecutor.MAX_KEYWORDS))
                 .parametersJsonSchema("""
                         {
                           "type": "object",
                           "properties": {
-                            "keyword": {"type": "string", "description": "Fuzzy keyword matched against tool name and description. Optional; omit to list all callable tools."}
+                            "keyword": {"type": "string", "description": "Single fuzzy keyword matched against tool name and description. Optional; omit both keyword and keywords to list all callable tools."},
+                            "keywords": {
+                              "type": "array",
+                              "items": {"type": "string"},
+                              "maxItems": %d,
+                              "description": "Batch of up to %d fuzzy keywords to look up multiple tools in one call. Results are merged, deduplicated, and ranked by name relevance."
+                            }
                           }
                         }
-                        """)
-                .maxOutput(4_000)
+                        """.formatted(SearchToolExecutor.MAX_KEYWORDS, SearchToolExecutor.MAX_KEYWORDS))
+                // A non-positive budget would truncate every response or disable bounding.
+                .maxOutput(Math.max(properties.getMaxOutput(), 1))
                 // A non-positive budget would be read as "no timeout" by the tool runtime.
                 .timeout(Math.max(properties.getTimeout().toMillis(), 1L))
                 .build();
