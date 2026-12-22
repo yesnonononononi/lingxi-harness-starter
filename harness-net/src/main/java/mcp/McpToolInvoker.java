@@ -103,7 +103,7 @@ public final class McpToolInvoker implements McpToolExecutor {
                     .arguments(resolveArguments(toolExecution == null ? null : toolExecution.getArgs()))
                     .build();
         } catch (RuntimeException failure) {
-            log.warn("【ToolCall】 mcp {} arguments are invalid ({})",
+            log.warn("[ToolCall] mcp {} arguments are invalid ({})",
                     remoteToolName, failure.getClass().getSimpleName());
             return ToolExecuteResult.err(FAILURE_MESSAGE + failure.getMessage());
         }
@@ -115,7 +115,7 @@ public final class McpToolInvoker implements McpToolExecutor {
             // The connection was given up after its bounded reconnect attempts: report an error and
             // keep the tool published, so the model sees "server unavailable" instead of a vanished
             // function between two turns.
-            log.warn("【ToolCall】 mcp {} skipped ({})", remoteToolName, failure.getMessage());
+            log.warn("[ToolCall] mcp {} skipped ({})", remoteToolName, failure.getMessage());
             return ToolExecuteResult.err(unavailableMessage());
         }
 
@@ -123,7 +123,7 @@ public final class McpToolInvoker implements McpToolExecutor {
             McpSchema.CallToolResult result = client.callTool(request);
             return toResult(result);
         } catch (RuntimeException failure) {
-            log.warn("【ToolCall】 mcp {} failed ({})", remoteToolName, failure.getClass().getSimpleName());
+            log.warn("[ToolCall] mcp {} failed ({})", remoteToolName, failure.getClass().getSimpleName());
             return ToolExecuteResult.err(FAILURE_MESSAGE + failure.getMessage());
         }
     }
@@ -157,7 +157,7 @@ public final class McpToolInvoker implements McpToolExecutor {
         if (Boolean.TRUE.equals(result.isError())) {
             // The server's own message is the only diagnosis worth surfacing; wrapping it would only
             // add the class name of a transport exception.
-            log.warn("【ToolCall】 mcp server returned an error :{}", text);
+            log.warn("[ToolCall] mcp server returned an error :{}", text);
             return ToolExecuteResult.err(text);
         }
         // Structured content and images can arrive together: returning the structure early used to

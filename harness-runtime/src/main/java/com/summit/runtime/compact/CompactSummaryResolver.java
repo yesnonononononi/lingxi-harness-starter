@@ -64,7 +64,7 @@ public final class CompactSummaryResolver {
      */
     public static ContextSummary resolve(String rawOutput) {
         if (rawOutput == null || rawOutput.isBlank()) {
-            log.warn("【context-summary】compact model returned blank output, skip context rebuild");
+            log.warn("[context-summary]compact model returned blank output, skip context rebuild");
             return null;
         }
         String trimmed = stripBom(rawOutput.trim());
@@ -74,7 +74,7 @@ public final class CompactSummaryResolver {
         // read would happily pick up as the summary. Returning null keeps the history and lets the
         // caller prune instead of replacing the session with one sentence.
         if (looksLikeAgentAction(trimmed)) {
-            log.warn("【context-summary】compact model returned agent actions instead of a handoff, "
+            log.warn("[context-summary]compact model returned agent actions instead of a handoff, "
                     + "skip context rebuild: {}", preview(trimmed));
             return null;
         }
@@ -104,7 +104,7 @@ public final class CompactSummaryResolver {
         try {
             ContextSummary salvaged = salvage(trimmed);
             if (salvaged != null) {
-                log.info("【context-summary】compact model output is not a parseable JSON object, salvaged goal/summary fields "
+                log.info("[context-summary]compact model output is not a parseable JSON object, salvaged goal/summary fields "
                         + "from the raw text");
                 return salvaged;
             }
@@ -113,12 +113,12 @@ public final class CompactSummaryResolver {
             // stop it, and a throw here aborts the caller's compaction without closing its telemetry
             // pair. Salvage runs on model output, which is exactly the kind of input that used to
             // drive the field patterns into a stack overflow.
-            log.warn("【context-summary】failed to salvage the summary fields of the compact output, "
+            log.warn("[context-summary]failed to salvage the summary fields of the compact output, "
                     + "falling back to the raw text", unexpected);
         }
 
         // 3) The model produced no JSON object: use the raw text as the summary so compaction can still proceed
-        log.warn("【context-summary】compact model output is not a JSON object, falling back to raw text as summary: {}",
+        log.warn("[context-summary]compact model output is not a JSON object, falling back to raw text as summary: {}",
                 preview(trimmed));
         return ContextSummary.builder()
                 .goal("context compaction")

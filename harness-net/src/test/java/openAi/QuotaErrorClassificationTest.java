@@ -41,8 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>A rate limit is transient and worth a retry. An exhausted quota is terminal: the account cannot
  * pay for the request, so a retry costs money and cannot succeed. Both arrive as 429, which is why
- * the retired {@code ProviderErrorMapper} classified by code rather than status and why this
- * implementation has to do the same.</p>
+ * {@code ProviderErrors} classifies by the provider's error code rather than by the status.</p>
  */
 class QuotaErrorClassificationTest {
 

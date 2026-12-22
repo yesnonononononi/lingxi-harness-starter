@@ -2,8 +2,6 @@ package com.summit.runtime.compact;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.agent.CompactionState;
-import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.compact.*;
@@ -202,8 +200,4 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
             return args;
         }
     }
-
-
-
-
 }

@@ -24,7 +24,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
 
     @Override
     public void onCancel(Execution execution) {
-        log.warn("【agent-loop】process is cancelled: {} reason={}", execution.getId(),
+        log.warn("[agent-loop]process is cancelled: {} reason={}", execution.getId(),
                 execution.getCancellationReason());
         this.runtimeEventPublisher.onExecutionCancelled(
                 new ExecutionCancelledEvent(execution.getId(), TokenInfo.from(execution.getTokenUsage()),
@@ -34,7 +34,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
 
     @Override
     public void onSuspend(Execution execution) {
-        log.warn("【agent-loop】process is suspended: {}", execution.getId());
+        log.warn("[agent-loop]process is suspended: {}", execution.getId());
         this.runtimeEventPublisher.onExecutionSuspended(new ExecutionSuspendedEvent(execution.getId(), execution.eventMetaData()));
         recordTokenAudit(execution);
     }
@@ -49,7 +49,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
 
     @Override
     public void onError(Execution execution, Exception e) {
-        log.error("【agent-loop】process error: {}", execution.getId(), e);
+        log.error("[agent-loop]process error: {}", execution.getId(), e);
         this.runtimeEventPublisher.onExecutionError(
                 new ExecutionErrorEvent(e.getMessage(), null, execution.getId(),
                         TokenInfo.from(execution.getTokenUsage()), execution.toTiming(), execution.eventMetaData()));
@@ -58,7 +58,7 @@ public class DefaultRuntimeLifeStyleManager implements RuntimeLifeStyleManager {
 
     @Override
     public void onResume(Execution snapshot) {
-        log.info("【agent-loop】process is resumed: {}", snapshot.getId());
+        log.info("[agent-loop]process is resumed: {}", snapshot.getId());
         this.runtimeEventPublisher.onExecutionResumed(new ExecutionResumedEvent(snapshot.getId(), snapshot.eventMetaData()));
     }
 
