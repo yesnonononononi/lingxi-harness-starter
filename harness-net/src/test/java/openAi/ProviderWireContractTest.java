@@ -125,14 +125,33 @@ class ProviderWireContractTest {
     @ValueSource(booleans = {false, true})
     void manualThinkingUsesBudgetBelowTheOutputLimit(boolean streaming) throws Exception {
         try (Endpoint endpoint = new Endpoint()) {
-            call(endpoint, config(endpoint, "claude-sonnet-4-5", MESSAGES).reasoningEffort("high").build(), streaming,
+            call(endpoint, config(endpoint, "claude-sonnet-4-5", MESSAGES).reasoningEffort("low").build(), streaming,
                     List.of(UserMessageEntity.from("question")), true);
             JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
             assertNotNull(request);
             assertEquals("enabled", request.path("thinking").path("type").asText());
-            assertEquals(4095, request.path("thinking").path("budget_tokens").asInt());
+            assertEquals(1024, request.path("thinking").path("budget_tokens").asInt());
             assertEquals(4096, request.path("max_tokens").asInt());
             assertFalse(request.has("output_config"));
+        }
+    }
+
+    /**
+     * A level whose budget cannot stay below the output limit is refused instead of being silently
+     * shrunk: what reaches Anthropic must be the budget the level asked for, and
+     * {@code ReasoningEffortPlan.invalidReason} refuses the same pair before any conversation starts.
+     */
+    @Test
+    void manualThinkingRefusesABudgetItCannotKeepBelowTheOutputLimit() throws Exception {
+        try (Endpoint endpoint = new Endpoint()) {
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-5", MESSAGES).reasoningEffort("high").build();
+            ChatRequestEntity request = ChatRequestEntity.builder()
+                    .messages(List.of(UserMessageEntity.from("question"))).build();
+
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> endpoint.anthropic(config).chat(request));
+
+            assertTrue(failure.getMessage().contains("8192"), failure.getMessage());
         }
     }
 

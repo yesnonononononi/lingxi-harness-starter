@@ -26,24 +26,35 @@ public final class ReasoningEffortPlan {
     /** Every level the request layer accepts, weakest first. */
     public static final List<String> LEVELS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
 
-    private static final Set<String> KNOWN = Set.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
+    /**
+     * Output limit a selection has when it states none.
+     *
+     * <p>The validators and the adapter read the same number: before, an unstated limit skipped the
+     * budget check here while the adapter quietly built with 32768.</p>
+     */
+    public static final int DEFAULT_MAX_TOKENS = 32768;
+
+    private static final Set<String> KNOWN = Set.copyOf(LEVELS);
 
     private ReasoningEffortPlan() {
     }
 
     /**
-     * The version every Claude name carries, in either naming shape: {@code claude-3-5-sonnet-20241022}
-     * and {@code claude-sonnet-4-6} read as 3.5 and 4.6.
+     * The tier and version every Claude name carries, in either naming shape:
+     * {@code claude-3-5-sonnet-20241022} and {@code claude-sonnet-4-6} read as 3.5 and 4.6.
      *
-     * <p>The optional word group is why the tier never needs naming here: a new tier is just another
-     * word in the model name, not another branch in this class.</p>
+     * <p>The word group keeps the tier of the names that state it before the version
+     * ({@code claude-opus-4-5}); a tier word after the version ({@code claude-3-5-sonnet}) leaves the
+     * group empty, so a new tier is still a word in the name rather than a branch of its own.</p>
      */
-    private static final Pattern CLAUDE_VERSION = Pattern.compile("claude(?:-[a-z]+)*-(\\d+)(?:-(\\d+))?.*");
+    private static final Pattern CLAUDE_VERSION = Pattern.compile("claude((?:-[a-z]+)*)-(\\d+)(?:-(\\d+))?.*");
     /** First generation that accepts {@code thinking.type=adaptive}; everything below is a manual budget. */
     private static final int ADAPTIVE_MAJOR = 4;
     private static final int ADAPTIVE_MINOR = 6;
-    /** The one model that takes a native effort parameter on top of a manual budget. */
-    private static final String NATIVE_EFFORT_WITH_BUDGET = "claude-opus-4-5";
+    /** Tier and generation that take a native effort parameter on top of a manual budget. */
+    private static final String NATIVE_EFFORT_TIER = "-opus";
+    private static final int NATIVE_EFFORT_MAJOR = 4;
+    private static final int NATIVE_EFFORT_MINOR = 5;
 
     /**
      * Whether effort has to be expressed as an Anthropic thinking budget / native effort.
@@ -83,10 +94,19 @@ public final class ReasoningEffortPlan {
         return version != null && compare(version, ADAPTIVE_MAJOR, ADAPTIVE_MINOR) >= 0;
     }
 
-    /** Whether the model accepts the native effort parameter on top of a manual thinking budget. */
+    /**
+     * Whether the model accepts the native effort parameter on top of a manual thinking budget.
+     *
+     * <p>Read from the tier and the generation in the name, not from a list of model ids: a dated
+     * snapshot, a renamed tier or a new minor of the same generation reaches the right branch
+     * without anyone remembering to extend a list.</p>
+     */
     public static boolean supportsNativeEffort(String modelName) {
-        String model = normalize(modelName);
-        return model != null && (adaptiveThinking(model) || model.startsWith(NATIVE_EFFORT_WITH_BUDGET));
+        int[] version = claudeVersion(modelName);
+        if (version == null) return false;
+        if (compare(version, ADAPTIVE_MAJOR, ADAPTIVE_MINOR) >= 0) return true;
+        return NATIVE_EFFORT_TIER.equals(claudeTier(modelName))
+                && compare(version, NATIVE_EFFORT_MAJOR, NATIVE_EFFORT_MINOR) >= 0;
     }
 
     private static int compare(int[] version, int major, int minor) {
@@ -100,12 +120,23 @@ public final class ReasoningEffortPlan {
      *         name is not a Claude model version at all
      */
     private static int[] claudeVersion(String modelName) {
+        Matcher matched = matchClaudeName(modelName);
+        if (matched == null) return null;
+        String minor = matched.group(3);
+        return new int[]{Integer.parseInt(matched.group(2)), minor == null ? 0 : Integer.parseInt(minor)};
+    }
+
+    /** The tier word a Claude name states before its version, for example {@code -opus}. */
+    private static String claudeTier(String modelName) {
+        Matcher matched = matchClaudeName(modelName);
+        return matched == null ? null : matched.group(1);
+    }
+
+    private static Matcher matchClaudeName(String modelName) {
         String model = normalize(modelName);
         if (model == null) return null;
         Matcher matched = CLAUDE_VERSION.matcher(model);
-        if (!matched.matches()) return null;
-        String minor = matched.group(2);
-        return new int[]{Integer.parseInt(matched.group(1)), minor == null ? 0 : Integer.parseInt(minor)};
+        return matched.matches() ? matched : null;
     }
 
     /** The value that actually reaches the endpoint; {@code xhigh}/{@code minimal} collapse on Anthropic. */
@@ -137,9 +168,25 @@ public final class ReasoningEffortPlan {
         return List.copyOf(levels);
     }
 
-    /** Thinking budget a manual Anthropic model needs for one level. */
+    /** Whether the shared vocabulary contains this level, after normalization. */
+    public static boolean isKnownLevel(String effort) {
+        String level = normalize(effort);
+        return level != null && KNOWN.contains(level);
+    }
+
+    /**
+     * Thinking budget a manual Anthropic model needs for one level.
+     *
+     * @param effort the level; an unstated one reads as {@code low}
+     * @return the budget in tokens
+     * @throws IllegalArgumentException for {@code none}, which switches thinking off and therefore
+     *                                  spends no budget at all
+     */
     public static int thinkingBudget(String effort) {
-        return switch (normalize(effort) == null ? "low" : normalize(effort)) {
+        String level = normalize(effort);
+        return switch (level == null ? "low" : level) {
+            case "none" -> throw new IllegalArgumentException(
+                    "Reasoning effort 'none' switches thinking off and needs no budget");
             case "medium" -> 4096;
             case "high", "xhigh" -> 8192;
             case "max" -> 16384;
@@ -161,11 +208,12 @@ public final class ReasoningEffortPlan {
         if (!isAnthropic(protocol)) return null;
         // "none" switches thinking off, so it spends no budget.
         if ("none".equals(level)) return null;
-        if (!manualThinking(modelName) || maxTokens == null) return null;
+        if (!manualThinking(modelName)) return null;
+        int outputLimit = maxTokens == null ? DEFAULT_MAX_TOKENS : maxTokens;
         int budget = thinkingBudget(level);
-        return budget >= maxTokens
+        return budget >= outputLimit
                 ? "Thinking budget " + budget + " of level " + level + " must stay below the output limit "
-                        + maxTokens
+                        + outputLimit
                 : null;
     }
 

@@ -3,6 +3,7 @@ package anthropic;
 import com.summit.core.conf.AnthropicOptions;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.ReasoningEffortPlan;
+import com.summit.core.model.ModelProtocol;
 import java.util.Locale;
 import java.util.Set;
 
@@ -11,10 +12,11 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
                               boolean cacheAutomatically, String outputEffort) {
     static AnthropicModelSettings resolve(TextModelConfig config) {
         AnthropicOptions options = config.getAnthropicOptions();
-        int maxTokens = config.getMaxTokens() == null ? 32768 : config.getMaxTokens();
+        int maxTokens = config.getMaxTokens() == null
+                ? ReasoningEffortPlan.DEFAULT_MAX_TOKENS : config.getMaxTokens();
         if (maxTokens <= 0) throw new IllegalArgumentException("Anthropic maxTokens must be positive");
         String effort = normalize(config.getReasoningEffort());
-        if (effort != null && !Set.of("none", "minimal", "low", "medium", "high", "xhigh", "max").contains(effort)) {
+        if (effort != null && !ReasoningEffortPlan.isKnownLevel(effort)) {
             throw new IllegalArgumentException("Unsupported Anthropic reasoning effort: " + effort);
         }
         // Tier semantics (xhigh folding into high, the manual-generation test, the budget table) live
@@ -33,16 +35,18 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
         if ("enabled".equals(type)) {
             if (budget == null) {
                 budget = ReasoningEffortPlan.thinkingBudget(effort);
-                budget = Math.min(budget, maxTokens - 1);
             }
             if (budget < 1024 || budget >= maxTokens) {
-                throw new IllegalArgumentException("Anthropic thinking budget must be >= 1024 and below maxTokens");
+                throw new IllegalArgumentException("Anthropic thinking budget " + budget
+                        + " must be at least 1024 and below maxTokens " + maxTokens);
             }
         } else if (budget != null) {
             throw new IllegalArgumentException("Anthropic thinkingBudgetTokens requires enabled thinking");
         }
+        // This adapter speaks Anthropic whatever the selection declared: folding follows the protocol
+        // of the request being built, not a field an omitted declaration leaves null.
         String outputEffort = ReasoningEffortPlan.supportsNativeEffort(model) && effort != null && !"none".equals(effort)
-                ? ReasoningEffortPlan.canonical(config.getProtocol(), effort) : null;
+                ? ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, effort) : null;
         return new AnthropicModelSettings(type, budget, maxTokens, options != null && options.promptCache(),
                 cacheTtl(options), options != null && options.promptCacheConversation(), outputEffort);
     }

@@ -9,6 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -67,7 +68,11 @@ class ReasoningEffortPlanTest {
         assertFalse(ReasoningEffortPlan.manualThinking("claude-sonnet-4-6"), "4.6 uses adaptive thinking");
         assertFalse(ReasoningEffortPlan.manualThinking("gpt-5"));
         assertTrue(ReasoningEffortPlan.supportsNativeEffort("claude-opus-4-5"));
+        assertTrue(ReasoningEffortPlan.supportsNativeEffort("claude-opus-4-5-20251101"),
+                "a dated snapshot of the same tier and generation");
         assertFalse(ReasoningEffortPlan.supportsNativeEffort("claude-sonnet-4-5"));
+        assertFalse(ReasoningEffortPlan.supportsNativeEffort("claude-opus-4-1-20250805"),
+                "an older Opus of the same tier takes no effort parameter");
     }
 
     @Test
@@ -109,5 +114,22 @@ class ReasoningEffortPlanTest {
         // An unknown level names the offending value.
         assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "ultra", 32768).contains("ultra"));
         assertEquals(List.of("none"), ReasoningEffortPlan.usable(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", 1024));
+    }
+
+    @Test
+    @DisplayName("An unstated output limit reads as the default on both sides of the budget rule")
+    void unstatedOutputLimitUsesTheSharedDefault() {
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "max", null),
+                "an unstated limit is the default limit, not a skipped rule");
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "max", 1024) != null,
+                "a limit too small to hold the smallest budget is still refused");
+    }
+
+    @Test
+    @DisplayName("Level none spends no budget: asking for one is a configuration error")
+    void noneHasNoThinkingBudget() {
+        assertThrows(IllegalArgumentException.class, () -> ReasoningEffortPlan.thinkingBudget("none"));
+        assertEquals(1024, ReasoningEffortPlan.thinkingBudget("low"));
+        assertEquals(1024, ReasoningEffortPlan.thinkingBudget(null), "an unstated level reads as low");
     }
 }
