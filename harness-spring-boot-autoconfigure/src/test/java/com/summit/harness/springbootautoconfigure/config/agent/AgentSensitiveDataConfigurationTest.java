@@ -17,10 +17,10 @@ import com.summit.core.model.ModelProtocol;
 import com.summit.core.model.command.ModelCommand;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.ExecutionRepository;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.runtime.agent.ChatAgent;
-import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
+import com.summit.runtime.loop.DefaultRuntimeLifecycleManager;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
 import com.summit.runtime.workspace.DefaultWorkspaceResolver;
 import com.summit.runtime.workspace.LocalWorkspaceProvider;
@@ -44,8 +44,8 @@ class AgentSensitiveDataConfigurationTest {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.registerBean(ExecutionRepository.class, () -> new InMemoryActiveExecutionRegistry());
             context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
-            context.registerBean(RuntimeLifeStyleManager.class,
-                    () -> new DefaultRuntimeLifeStyleManager(context.getBean(RuntimeEventPublisher.class)));
+            context.registerBean(RuntimeLifecycleManager.class,
+                    () -> new DefaultRuntimeLifecycleManager(context.getBean(RuntimeEventPublisher.class)));
             context.registerBean(RuntimeFactory.class, () -> (invoker, workspace, scope) -> execution -> execution);
             context.registerBean(ModelGateway.class, () -> new ModelGateway() {
                 @Override

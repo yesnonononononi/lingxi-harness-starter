@@ -62,14 +62,14 @@ class ResponseIdentityPropagationTest {
         try (Fixture fixture = new Fixture(ToolExecuteResult.success("ok"), List.of())) {
             RuntimeEventPublisher publisher = fixture.context.getRuntimeEventPublisher();
             InMemoryActiveExecutionRegistry repository = new InMemoryActiveExecutionRegistry();
-            DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(publisher);
+            DefaultRuntimeLifecycleManager lifecycle = new DefaultRuntimeLifecycleManager(publisher);
             DefaultTokenizer tokenizer = new DefaultTokenizer();
             DefaultRuntimeFactory factory = DefaultRuntimeFactory.builder()
                     .responseIdGenerator(previous -> previous == null ? "2000" : "2001")
                     .agentConfig(AgentConfig.builder().maxIterations(4).build())
                     .conversationManager(fixture.context.getConversationManager())
                     .toolExecutionManager(fixture.tools).runtimeEventPublisher(publisher)
-                    .runtimeLifeStyleManager(lifecycle).executionRepository(repository)
+                    .runtimeLifecycleManager(lifecycle).executionRepository(repository)
                     .executionControl(new DefaultExecutionController(() -> null, repository, publisher, lifecycle))
                     .loopInterceptorProcessor(fixture.context.getLoopInterceptorProcessor())
                     .boundaryChecker(fixture.context.getRuntimeBoundaryChecker()).tokenizer(tokenizer)

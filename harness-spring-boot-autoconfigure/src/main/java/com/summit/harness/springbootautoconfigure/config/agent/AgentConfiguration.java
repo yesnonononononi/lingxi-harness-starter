@@ -9,7 +9,7 @@ import com.summit.core.model.ModelGateway;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.ExecutionControl;
 import com.summit.core.runtime.loop.ExecutionRepository;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.core.workspace.WorkspaceResolver;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
@@ -56,10 +56,10 @@ public class AgentConfiguration {
     public ExecutionControl executionControl(ObjectProvider<ChatAgent> agent,
                                              ExecutionRepository executionRepository,
                                              RuntimeEventPublisher runtimeEvents,
-                                             RuntimeLifeStyleManager runtimeLifeStyleManager,
+                                             RuntimeLifecycleManager runtimeLifecycleManager,
                                              ObjectProvider<RuntimeTransactionalSupport> transactionalSupport) {
         return new DefaultExecutionController(agent::getObject, executionRepository, runtimeEvents,
-                runtimeLifeStyleManager, transactionalSupport.getIfAvailable(RuntimeTransactionalSupport::direct));
+                runtimeLifecycleManager, transactionalSupport.getIfAvailable(RuntimeTransactionalSupport::direct));
     }
 
     /**

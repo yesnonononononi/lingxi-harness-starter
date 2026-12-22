@@ -20,7 +20,7 @@ import com.summit.core.model.ModelGateway;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.*;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutor;
@@ -124,7 +124,7 @@ class ExecutionRuntimeConfigTest {
                     .executionId("audit-run").toolSpec(com.summit.core.agent.ToolSpec.builder().toolList(List.of("lookup")).build()).build(), "a-1");
             execution.startChecked();
             execution.completeChecked();
-            context.getBean(RuntimeLifeStyleManager.class).onComplete(execution);
+            context.getBean(RuntimeLifecycleManager.class).onComplete(execution);
 
             var event = assertInstanceOf(AgentTokenAuditRecordedEvent.class, events.getFirst());
             assertEquals(1, events.size());
@@ -155,8 +155,8 @@ class ExecutionRuntimeConfigTest {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.registerBean(ExecutionRepository.class, () -> new InMemoryActiveExecutionRegistry());
             context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
-            context.registerBean(RuntimeLifeStyleManager.class,
-                    () -> configuration.runtimeLifeStyleListener(context.getBean(RuntimeEventPublisher.class),
+            context.registerBean(RuntimeLifecycleManager.class,
+                    () -> configuration.runtimeLifecycleListener(context.getBean(RuntimeEventPublisher.class),
                             context.getBeanProvider(ExecutionTokenAuditRecorder.class)));
             context.registerBean(RuntimeFactory.class, () -> DefaultRuntimeFactory.builder()
                     .executionControl(context.getBean(ExecutionControl.class)).build());

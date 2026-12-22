@@ -10,7 +10,7 @@ import com.summit.core.conversation.event.TokenInfo;
 import com.summit.core.runtime.loop.ApprovalOutcome;
 import com.summit.core.runtime.loop.ExecutionControl;
 import com.summit.core.runtime.loop.ExecutionRepository;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
 import lombok.extern.slf4j.Slf4j;
 
@@ -22,25 +22,25 @@ public class DefaultExecutionController implements ExecutionControl {
     private final Supplier<? extends Agent> agent;
     private final ExecutionRepository executionRepository;
     private final RuntimeEventPublisher runtimeEvents;
-    private final RuntimeLifeStyleManager runtimeLifeStyleManager;
+    private final RuntimeLifecycleManager runtimeLifecycleManager;
     private final RuntimeTransactionalSupport transactionalSupport;
 
     public DefaultExecutionController(Supplier<? extends Agent> agent,
                                       ExecutionRepository executionRepository,
                                       RuntimeEventPublisher runtimeEvents,
-                                      RuntimeLifeStyleManager runtimeLifeStyleManager) {
-        this(agent, executionRepository, runtimeEvents, runtimeLifeStyleManager, RuntimeTransactionalSupport.direct());
+                                      RuntimeLifecycleManager runtimeLifecycleManager) {
+        this(agent, executionRepository, runtimeEvents, runtimeLifecycleManager, RuntimeTransactionalSupport.direct());
     }
 
     public DefaultExecutionController(Supplier<? extends Agent> agent,
                                       ExecutionRepository executionRepository,
                                       RuntimeEventPublisher runtimeEvents,
-                                      RuntimeLifeStyleManager runtimeLifeStyleManager,
+                                      RuntimeLifecycleManager runtimeLifecycleManager,
                                       RuntimeTransactionalSupport transactionalSupport) {
         this.agent = agent;
         this.executionRepository = executionRepository;
         this.runtimeEvents = runtimeEvents;
-        this.runtimeLifeStyleManager = runtimeLifeStyleManager;
+        this.runtimeLifecycleManager = runtimeLifecycleManager;
         this.transactionalSupport = transactionalSupport == null ? RuntimeTransactionalSupport.direct() : transactionalSupport;
     }
 
@@ -96,7 +96,7 @@ public class DefaultExecutionController implements ExecutionControl {
                     // inside a commit callback: one throwing observer must not abort the others or the commit
                     bestEffort(() -> runtimeEvents.onExecutionCancelled(new ExecutionCancelledEvent(executionId,
                             tokenInfo, execution.toTiming(), execution.eventMetaData()))).run();
-                    bestEffort(() -> runtimeLifeStyleManager.recordTokenAudit(execution)).run();
+                    bestEffort(() -> runtimeLifecycleManager.recordTokenAudit(execution)).run();
                 });
             }
             return null;
@@ -116,7 +116,7 @@ public class DefaultExecutionController implements ExecutionControl {
             executionRepository.save(execution);
             return null;
         });
-        Runnable notification = bestEffort(() -> runtimeLifeStyleManager.onError(execution, cause));
+        Runnable notification = bestEffort(() -> runtimeLifecycleManager.onError(execution, cause));
         return () -> executionRepository.afterCommit(notification);
     }
 

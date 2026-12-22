@@ -2,12 +2,12 @@ package com.summit.runtime.compact;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import anthropic.AnthropicChatModel;
-import openAi.DefaultChatModel;
-import openAi.MessageSerializer;
-import openAi.ModelChatResolver;
-import openAi.RequestBodyFactory;
-import openAi.ResponseSerializer;
+import com.summit.harness.net.anthropic.AnthropicChatModel;
+import com.summit.harness.net.openai.DefaultChatModel;
+import com.summit.harness.net.openai.MessageSerializer;
+import com.summit.harness.net.openai.ModelChatResolver;
+import com.summit.harness.net.openai.RequestBodyFactory;
+import com.summit.harness.net.openai.ResponseSerializer;
 import java.net.http.HttpClient;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;

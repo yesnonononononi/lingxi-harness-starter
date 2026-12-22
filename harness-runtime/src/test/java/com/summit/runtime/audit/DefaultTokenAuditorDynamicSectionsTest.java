@@ -13,7 +13,7 @@ import com.summit.core.skill.SkillResume;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.runtime.conversation.ContextDynamicAssembler;
 import com.summit.runtime.conversation.DefaultTokenizer;
-import openAi.OpenAiTokenizer;
+import com.summit.harness.net.openai.OpenAiTokenizer;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

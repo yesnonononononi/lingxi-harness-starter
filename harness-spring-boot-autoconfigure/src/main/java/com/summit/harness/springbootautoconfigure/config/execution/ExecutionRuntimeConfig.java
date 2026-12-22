@@ -10,7 +10,7 @@ import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.*;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.tool.ToolExecutionManager;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
@@ -23,7 +23,7 @@ import com.summit.runtime.conversation.DefaultRuntimeFactory;
 import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
 import com.summit.runtime.loop.BoundaryChecker;
 import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
-import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
+import com.summit.runtime.loop.DefaultRuntimeLifecycleManager;
 import com.summit.runtime.loop.LoopInterceptorFactory;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
 import org.springframework.beans.factory.ObjectProvider;
@@ -59,7 +59,7 @@ public class ExecutionRuntimeConfig {
                                                 ExecutionRepository executionRepository,
                                                 ExecutionControl executionControl,
                                                 DefaultContextPruner contextPruner,
-                                                DefaultModelCompacter modelCompacter, RuntimeLifeStyleManager runtimeLifeStyleManager,
+                                                DefaultModelCompacter modelCompacter, RuntimeLifecycleManager runtimeLifecycleManager,
                                                 LoopInterceptorProcessor loopInterceptorProcessor,
                                                 RuntimeBoundaryChecker boundaryChecker,
                                                 List<ExecutionFailureObserver> failureObservers,
@@ -82,7 +82,7 @@ public class ExecutionRuntimeConfig {
                 .executionControl(executionControl)
                 .agentConfig(agentConfig)
                 .contextPruner(contextPruner)
-                .runtimeLifeStyleManager(runtimeLifeStyleManager)
+                .runtimeLifecycleManager(runtimeLifecycleManager)
                 .failureObservers(failureObservers)
                 .modelCompacter(modelCompacter)
                 .boundaryChecker(boundaryChecker)
@@ -164,9 +164,9 @@ public class ExecutionRuntimeConfig {
 
     @Bean
     @ConditionalOnMissingBean
-    public RuntimeLifeStyleManager runtimeLifeStyleListener(RuntimeEventPublisher runtimeEventPublisher,
+    public RuntimeLifecycleManager runtimeLifecycleListener(RuntimeEventPublisher runtimeEventPublisher,
                                                             ObjectProvider<ExecutionTokenAuditRecorder> tokenAuditRecorder) {
-        return new DefaultRuntimeLifeStyleManager(runtimeEventPublisher, tokenAuditRecorder.getIfAvailable());
+        return new DefaultRuntimeLifecycleManager(runtimeEventPublisher, tokenAuditRecorder.getIfAvailable());
     }
 
     @Bean

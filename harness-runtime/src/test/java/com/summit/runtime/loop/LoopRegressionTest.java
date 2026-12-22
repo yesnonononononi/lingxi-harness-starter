@@ -20,7 +20,7 @@ import com.summit.core.model.ModelInvoker;
 import com.summit.runtime.model.invoker.DefaultChatModelInvoker;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.*;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.tool.*;
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.context.RuntimeContext;
@@ -178,7 +178,7 @@ class LoopRegressionTest {
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
                                              LoopInterceptor interceptor, int maxSteps, RuntimeListener listener,
-                                             RuntimeLifeStyleManager lifecycle) {
+                                             RuntimeLifecycleManager lifecycle) {
         LoopInterceptor framework = new DefaultLoopInterceptor();
         return runtime(model, results,
                 new DefaultLoopInterceptorProcessor(List.of(framework, interceptor)), maxSteps, listener, lifecycle);
@@ -191,13 +191,13 @@ class LoopRegressionTest {
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
                                              LoopInterceptorProcessor interceptorProcessor, int maxSteps,
-                                             RuntimeListener listener, RuntimeLifeStyleManager lifecycle) {
+                                             RuntimeListener listener, RuntimeLifecycleManager lifecycle) {
         return runtime(model, results, interceptorProcessor, listener, lifecycle, boundaryChecker(maxSteps));
     }
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
                                              LoopInterceptorProcessor interceptorProcessor,
-                                             RuntimeListener listener, RuntimeLifeStyleManager lifecycle,
+                                             RuntimeListener listener, RuntimeLifecycleManager lifecycle,
                                              RuntimeBoundaryChecker checker) {
         ToolExecutionManager tools = new ToolExecutionManager() {
             public List<ToolExecuteResult> execute(ToolExecuteCommand command) { return results; }
@@ -208,25 +208,25 @@ class LoopRegressionTest {
 
     private RuntimeProcessorTemplate runtimeWithTools(ModelInvoker invoker, ToolExecutionManager tools,
                                              LoopInterceptorProcessor interceptorProcessor,
-                                             RuntimeListener listener, RuntimeLifeStyleManager lifecycle,
+                                             RuntimeListener listener, RuntimeLifecycleManager lifecycle,
                                              RuntimeBoundaryChecker checker) {
         return runtimeWithTools(invoker, tools, interceptorProcessor, listener, lifecycle, checker, null);
     }
 
     private RuntimeProcessorTemplate runtimeWithTools(ModelInvoker invoker, ToolExecutionManager tools,
                                              LoopInterceptorProcessor interceptorProcessor,
-                                             RuntimeListener listener, RuntimeLifeStyleManager lifecycle,
+                                             RuntimeListener listener, RuntimeLifecycleManager lifecycle,
                                              RuntimeBoundaryChecker checker,
                                              AgentConfig.ToolFailurePolicy toolFailurePolicy) {
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(listener));
         AgentEventPublisher agentEvents = agentEvents(listener);
         ContextEventPublisher contextEvents = contextEvents(listener);
-        RuntimeLifeStyleManager notifications = lifecycle == null ? new DefaultRuntimeLifeStyleManager(events) : lifecycle;
+        RuntimeLifecycleManager notifications = lifecycle == null ? new DefaultRuntimeLifecycleManager(events) : lifecycle;
         return new RuntimeProcessorTemplate(RuntimeContext.builder().conversationManager(conversations)
                 .executionRepository(repository)
                 .executionControl(new DefaultExecutionController(() -> null, repository, events, notifications))
                 .loopInterceptorProcessor(interceptorProcessor)
-                .runtimeLifeStyleManager(notifications)
+                .runtimeLifecycleManager(notifications)
                 .runtimeBoundaryChecker(checker)
                 .toolFailurePolicy(toolFailurePolicy)
                 .usage(new ContextUsageReporter(tokenizer, contextEvents, 1))
@@ -534,7 +534,7 @@ class LoopRegressionTest {
 
     @Test
     void replacingLifecycleNotificationsCannotSkipRequiredStateTransitions() {
-        RuntimeLifeStyleManager silentObserver = new RuntimeLifeStyleManager() {
+        RuntimeLifecycleManager silentObserver = new RuntimeLifecycleManager() {
             public void onStart(Execution execution) { }
             public void onCancel(Execution execution) { }
             public void onSuspend(Execution execution) { }
@@ -838,11 +838,11 @@ class LoopRegressionTest {
             public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
         };
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of());
-        RuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events);
+        RuntimeLifecycleManager lifecycle = new DefaultRuntimeLifecycleManager(events);
         DefaultRuntimeFactory factory = DefaultRuntimeFactory.builder()
                 .agentConfig(AgentConfig.builder().build()).conversationManager(conversations)
                 .compactSummaryApplier(applier).toolExecutionManager(tools).tokenizer(tokenizer)
-                .runtimeEventPublisher(events).runtimeLifeStyleManager(lifecycle)
+                .runtimeEventPublisher(events).runtimeLifecycleManager(lifecycle)
                 .executionRepository(repository)
                 .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
                 .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
@@ -1644,7 +1644,7 @@ class LoopRegressionTest {
         DeferredCommitRepository deferred = new DeferredCommitRepository(repository);
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(listener));
         ContextEventPublisher contextEvents = contextEvents(listener);
-        RuntimeLifeStyleManager notifications = new DefaultRuntimeLifeStyleManager(events);
+        RuntimeLifecycleManager notifications = new DefaultRuntimeLifecycleManager(events);
         ToolExecutionManager tools = new ToolExecutionManager() {
             public List<ToolExecuteResult> execute(ToolExecuteCommand command) { return List.of(); }
             public ToolRegistry toolRegistry() { return new ToolRegistry(List.of()); }
@@ -1655,7 +1655,7 @@ class LoopRegressionTest {
                 .executionControl(new DefaultExecutionController(() -> null, deferred, events, notifications))
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(
                         List.of(new DefaultLoopInterceptor(), interceptor)))
-                .runtimeLifeStyleManager(notifications)
+                .runtimeLifecycleManager(notifications)
                 .runtimeBoundaryChecker(boundaryChecker(1))
                 .usage(new ContextUsageReporter(tokenizer, contextEvents, 1))
                 .runtimeEventPublisher(events).toolExecutionManager(tools)

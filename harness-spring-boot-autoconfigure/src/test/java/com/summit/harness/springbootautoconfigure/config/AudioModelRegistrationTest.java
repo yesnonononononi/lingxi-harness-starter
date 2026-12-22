@@ -8,7 +8,7 @@ import com.summit.core.model.ModelProvider;
 import com.summit.core.model.command.SpeechCommand;
 import com.summit.core.model.audio.AudioGenerationOptions;
 import com.sun.net.httpserver.HttpServer;
-import openAi.audio.DefaultAudioModel;
+import com.summit.harness.net.openai.audio.DefaultAudioModel;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 

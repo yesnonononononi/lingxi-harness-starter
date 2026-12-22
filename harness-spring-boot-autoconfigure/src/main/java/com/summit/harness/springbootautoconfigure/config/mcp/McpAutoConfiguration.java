@@ -4,13 +4,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.mcp.ScopeMcpProvider;
 import com.summit.harness.springbootautoconfigure.config.tool.CommonToolAutoConfiguration;
 import io.modelcontextprotocol.client.McpSyncClient;
-import mcp.AgentScopeMcpProvider;
-import mcp.McpAuthorizationProvider;
-import mcp.McpClientSettings;
-import mcp.McpClientTransportBuilder;
-import mcp.McpSessionFactory;
-import mcp.transport.McpHttpTransportBuilder;
-import mcp.transport.McpStdioTransportBuilder;
+import com.summit.harness.net.mcp.AgentScopeMcpProvider;
+import com.summit.harness.net.mcp.McpAuthorizationProvider;
+import com.summit.harness.net.mcp.McpClientSettings;
+import com.summit.harness.net.mcp.McpClientTransportBuilder;
+import com.summit.harness.net.mcp.McpSessionFactory;
+import com.summit.harness.net.mcp.transport.McpHttpTransportBuilder;
+import com.summit.harness.net.mcp.transport.McpStdioTransportBuilder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -66,7 +66,7 @@ public class McpAutoConfiguration {
     /**
      * The default transports, as one replaceable list: an application that needs a proxy or another
      * HTTP client publishes its own builders and none of these is used. An application that needs a
-     * runtime credential publishes a {@link mcp.McpAuthorizationProvider} instead and keeps these
+     * runtime credential publishes a {@link com.summit.harness.net.mcp.McpAuthorizationProvider} instead and keeps these
      * builders.
      */
     @Bean

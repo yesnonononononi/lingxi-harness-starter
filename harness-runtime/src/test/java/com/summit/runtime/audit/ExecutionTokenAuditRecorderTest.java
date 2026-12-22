@@ -29,7 +29,7 @@ import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.runtime.conversation.ContextDynamicAssembler;
 import com.summit.runtime.conversation.DefaultTokenizer;
-import openAi.OpenAiTokenizer;
+import com.summit.harness.net.openai.OpenAiTokenizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;

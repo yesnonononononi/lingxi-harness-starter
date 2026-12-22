@@ -17,7 +17,7 @@ import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProp
 import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.loop.BoundaryChecker;
-import openAi.OpenAiTokenizer;
+import com.summit.harness.net.openai.OpenAiTokenizer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 

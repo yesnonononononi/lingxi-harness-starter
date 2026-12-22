@@ -14,7 +14,7 @@ import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.ExecutionRuntime;
 import com.summit.core.runtime.RuntimeFactory;
 import com.summit.core.runtime.loop.*;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.ToolExecutionManager;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
@@ -41,7 +41,7 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
     private final Tokenizer tokenizer;
     private final com.summit.core.runtime.loop.ContextUsageReporter usage;
     private final AgentConfig agentConfig;
-    private final RuntimeLifeStyleManager runtimeLifeStyleManager;
+    private final RuntimeLifecycleManager runtimeLifecycleManager;
     private final List<ExecutionFailureObserver> failureObservers;
     private final ExecutionRepository executionRepository;
     private final ExecutionControl executionControl;
@@ -81,7 +81,7 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
                         .toolExecutionManager(toolExecutionManager)
                         .conversationManager(conversationManager)
                         .compactSummaryApplier(compactSummaryApplier)
-                        .runtimeLifeStyleManager(runtimeLifeStyleManager)
+                        .runtimeLifecycleManager(runtimeLifecycleManager)
                         .failureObservers(failureObservers)
                         .usage(usage)
                         .runtimeTransactionalSupport(transactionalSupport)

@@ -1,7 +1,7 @@
 package com.summit.harness.springbootautoconfigure.config;
 
 import com.summit.core.compact.TokenEstimator;
-import openAi.OpenAiTokenizer;
+import com.summit.harness.net.openai.OpenAiTokenizer;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;

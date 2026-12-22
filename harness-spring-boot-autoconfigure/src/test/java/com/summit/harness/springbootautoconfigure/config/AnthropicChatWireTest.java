@@ -1,6 +1,6 @@
 package com.summit.harness.springbootautoconfigure.config;
 
-import anthropic.AnthropicChatModel;
+import com.summit.harness.net.anthropic.AnthropicChatModel;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.Image;

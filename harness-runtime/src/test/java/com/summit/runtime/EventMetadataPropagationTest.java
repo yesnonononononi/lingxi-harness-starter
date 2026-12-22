@@ -23,7 +23,7 @@ import com.summit.core.tool.*;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
-import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
+import com.summit.runtime.loop.DefaultRuntimeLifecycleManager;
 import com.summit.runtime.model.ModelRequestFactory;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
 import org.junit.jupiter.api.Test;
@@ -66,7 +66,7 @@ class EventMetadataPropagationTest {
     @Test
     void lifecycleAndContextEventsCarrySelectedMetadata() {
         Execution execution = execution("run", METADATA);
-        DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(publisher);
+        DefaultRuntimeLifecycleManager lifecycle = new DefaultRuntimeLifecycleManager(publisher);
         lifecycle.onStart(execution);
         lifecycle.onSuspend(execution);
         lifecycle.onResume(execution);

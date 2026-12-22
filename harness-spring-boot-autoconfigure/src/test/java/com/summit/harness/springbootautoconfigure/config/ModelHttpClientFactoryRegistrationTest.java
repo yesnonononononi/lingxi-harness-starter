@@ -1,13 +1,13 @@
 package com.summit.harness.springbootautoconfigure.config;
 
-import anthropic.AnthropicChatModel;
+import com.summit.harness.net.anthropic.AnthropicChatModel;
 import com.summit.core.conf.AudioModelConfig;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.VisionModelConfig;
 import com.summit.core.model.ModelProvider;
-import openAi.DefaultChatModel;
-import openAi.audio.DefaultAudioModel;
-import openAi.image.DefaultImageModel;
+import com.summit.harness.net.openai.DefaultChatModel;
+import com.summit.harness.net.openai.audio.DefaultAudioModel;
+import com.summit.harness.net.openai.image.DefaultImageModel;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 

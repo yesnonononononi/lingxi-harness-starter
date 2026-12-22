@@ -39,7 +39,7 @@ import com.summit.runtime.loop.BoundaryChecker;
 import com.summit.runtime.loop.DefaultExecutionController;
 import com.summit.runtime.loop.DefaultLoopInterceptor;
 import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
-import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
+import com.summit.runtime.loop.DefaultRuntimeLifecycleManager;
 import com.summit.runtime.loop.RuntimeProcessorTemplate;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
 import com.summit.runtime.model.invoker.DefaultChatModelInvoker;
@@ -490,7 +490,7 @@ class ModelInvocationUsageIntegrationTest {
                 }
             };
             RuntimeEventPublisher events = new RuntimeEventPublisher(List.of(listener));
-            DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events);
+            DefaultRuntimeLifecycleManager lifecycle = new DefaultRuntimeLifecycleManager(events);
             DefaultTokenizer tokenizer = new DefaultTokenizer();
             DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
             ToolExecutionManager tools = new ToolExecutionManager() {
@@ -501,7 +501,7 @@ class ModelInvocationUsageIntegrationTest {
                     .executionRepository(repository)
                     .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
                     .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
-                    .runtimeLifeStyleManager(lifecycle)
+                    .runtimeLifecycleManager(lifecycle)
                     .runtimeBoundaryChecker(new BoundaryChecker(AgentConfig.builder().maxIterations(4).build(),
                             tokenizer, conversations, null, null, null, null))
                     .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))

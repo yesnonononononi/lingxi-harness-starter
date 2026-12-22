@@ -31,7 +31,7 @@ class DefaultExecutionControllerTest {
     void failureNotificationExceptionsRemainContainedAfterCommit() {
         DeferredRepository repository = new DeferredRepository();
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of());
-        DefaultRuntimeLifeStyleManager notifications = new DefaultRuntimeLifeStyleManager(events) {
+        DefaultRuntimeLifecycleManager notifications = new DefaultRuntimeLifecycleManager(events) {
             public void onError(Execution execution, Exception cause) {
                 throw new IllegalStateException("observer failed");
             }
@@ -58,7 +58,7 @@ class DefaultExecutionControllerTest {
                 delivered.add("cancel:" + event.executionId());
             }
         }));
-        DefaultRuntimeLifeStyleManager notifications = new DefaultRuntimeLifeStyleManager(events) {
+        DefaultRuntimeLifecycleManager notifications = new DefaultRuntimeLifecycleManager(events) {
             @Override
             public void recordTokenAudit(Execution execution) {
                 throw new IllegalStateException("audit recorder failed");
@@ -90,7 +90,7 @@ class DefaultExecutionControllerTest {
             }
         }));
         DefaultExecutionController controller = new DefaultExecutionController(
-                () -> agentThatExecutes(new AtomicInteger()), repository, events, new DefaultRuntimeLifeStyleManager(events));
+                () -> agentThatExecutes(new AtomicInteger()), repository, events, new DefaultRuntimeLifecycleManager(events));
         Execution execution = Execution.builder().id("initialization-failure")
                 .agentRequest(AgentRequest.builder().build()).executionState(ExecutionState.CREATED).build();
         repository.save(execution);
@@ -123,7 +123,7 @@ class DefaultExecutionControllerTest {
         DefaultExecutionController controller = new DefaultExecutionController(() -> {
             resolutions.incrementAndGet();
             return agentThatExecutes(executions);
-        }, new InMemoryActiveExecutionRegistry(), events, new DefaultRuntimeLifeStyleManager(events));
+        }, new InMemoryActiveExecutionRegistry(), events, new DefaultRuntimeLifecycleManager(events));
         Execution execution = Execution.builder().id("resume")
                 .agentRequest(AgentRequest.builder().build())
                 .executionState(ExecutionState.SUSPENDED).build();
@@ -141,7 +141,7 @@ class DefaultExecutionControllerTest {
         ExecutionControlSignal signal = registry.register("execution-1");
         DefaultExecutionController controller = new DefaultExecutionController(
                 () -> agentThatExecutes(new AtomicInteger()), registry, new RuntimeEventPublisher(List.of()),
-                new DefaultRuntimeLifeStyleManager(new RuntimeEventPublisher(List.of())));
+                new DefaultRuntimeLifecycleManager(new RuntimeEventPublisher(List.of())));
 
         controller.suspend("execution-1");
         assertTrue(signal.isSuspendRequired());
@@ -168,7 +168,7 @@ class DefaultExecutionControllerTest {
         repository.save(execution);
         DefaultExecutionController controller = new DefaultExecutionController(
                 () -> agentThatExecutes(executeCalls), repository, new RuntimeEventPublisher(List.of()),
-                new DefaultRuntimeLifeStyleManager(new RuntimeEventPublisher(List.of())));
+                new DefaultRuntimeLifecycleManager(new RuntimeEventPublisher(List.of())));
 
         assertEquals(0, executeCalls.get());
     }
@@ -180,7 +180,7 @@ class DefaultExecutionControllerTest {
                 .executionState(ExecutionState.SUSPENDED).build();
         DefaultExecutionController controller = new DefaultExecutionController(
                 () -> agentThatExecutes(new AtomicInteger()), repository, new RuntimeEventPublisher(List.of()),
-                new DefaultRuntimeLifeStyleManager(new RuntimeEventPublisher(List.of())));
+                new DefaultRuntimeLifecycleManager(new RuntimeEventPublisher(List.of())));
 
         controller.beginApproval(execution);
         assertEquals(ExecutionState.RUNNING, repository.findById("approval-1").orElseThrow().getExecutionState());
@@ -220,7 +220,7 @@ class DefaultExecutionControllerTest {
         }));
         DefaultExecutionController controller = new DefaultExecutionController(
                 () -> agentThatExecutes(new AtomicInteger()), repository, events,
-                new DefaultRuntimeLifeStyleManager(events, new ExecutionTokenAuditRecorder(messages -> null, events)));
+                new DefaultRuntimeLifecycleManager(events, new ExecutionTokenAuditRecorder(messages -> null, events)));
 
         Execution cancelled = Execution.builder().agentRequest(AgentRequest.builder().build()).id("cancelled")
                 .executionState(ExecutionState.SUSPENDED).build();
@@ -263,7 +263,7 @@ class DefaultExecutionControllerTest {
             }
         }));
         DefaultExecutionController controller = new DefaultExecutionController(
-                () -> agentThatExecutes(new AtomicInteger()), repository, events, new DefaultRuntimeLifeStyleManager(events));
+                () -> agentThatExecutes(new AtomicInteger()), repository, events, new DefaultRuntimeLifecycleManager(events));
 
         // 还没采到用量：事件必须带 null，不能伪装成 0。
         Execution noUsage = Execution.builder().agentRequest(AgentRequest.builder().build())

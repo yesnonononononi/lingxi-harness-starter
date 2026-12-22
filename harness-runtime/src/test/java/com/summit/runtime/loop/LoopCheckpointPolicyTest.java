@@ -183,7 +183,7 @@ class LoopCheckpointPolicyTest {
         }));
         DefaultTokenizer tokenizer = new DefaultTokenizer();
         AgentConfig config = AgentConfig.builder().maxIterations(5).build();
-        DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events,
+        DefaultRuntimeLifecycleManager lifecycle = new DefaultRuntimeLifecycleManager(events,
                 new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer,
                         new ToolRegistry(List.of())), events));
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
@@ -196,7 +196,7 @@ class LoopCheckpointPolicyTest {
         return new RuntimeProcessorTemplate(RuntimeContext.builder().conversationManager(conversations)
                 .executionRepository(repository)
                 .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
-                .runtimeLifeStyleManager(lifecycle).runtimeEventPublisher(events)
+                .runtimeLifecycleManager(lifecycle).runtimeEventPublisher(events)
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(
                         List.of(new DefaultLoopInterceptor(), application)))
                 .runtimeBoundaryChecker(new BoundaryChecker(config, tokenizer, conversations, null, null, null, null))

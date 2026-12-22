@@ -25,7 +25,7 @@ import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.runtime.loop.DefaultExecutionController;
-import com.summit.runtime.loop.DefaultRuntimeLifeStyleManager;
+import com.summit.runtime.loop.DefaultRuntimeLifecycleManager;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
@@ -273,7 +273,7 @@ class ChatAgentMcpScopeLifecycleTest {
         private TestAgent(RuntimeFactory factory, ScopeMcpProvider register,
                           InMemoryActiveExecutionRegistry repository, RuntimeEventPublisher events) {
             super(factory, gateway(), null, register, repository,
-                    new DefaultExecutionController(() -> null, repository, events, new DefaultRuntimeLifeStyleManager(events)),
+                    new DefaultExecutionController(() -> null, repository, events, new DefaultRuntimeLifecycleManager(events)),
                     (id, version) -> mcpConfig(), null);
         }
 

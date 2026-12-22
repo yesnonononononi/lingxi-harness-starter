@@ -331,7 +331,7 @@ class RoundContextDeltaTest {
         InMemoryActiveExecutionRegistry repository = new InMemoryActiveExecutionRegistry();
         RuntimeEventPublisher events = new RuntimeEventPublisher(List.of());
         AgentConfig config = AgentConfig.builder().maxIterations(5).build();
-        DefaultRuntimeLifeStyleManager lifecycle = new DefaultRuntimeLifeStyleManager(events,
+        DefaultRuntimeLifecycleManager lifecycle = new DefaultRuntimeLifecycleManager(events,
                 new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer,
                         new ToolRegistry(List.of())), events));
         List<LoopInterceptor> all = new ArrayList<>();
@@ -342,7 +342,7 @@ class RoundContextDeltaTest {
                 .compactSummaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE))
                 .executionRepository(repository)
                 .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
-                .runtimeLifeStyleManager(lifecycle)
+                .runtimeLifecycleManager(lifecycle)
                 .runtimeEventPublisher(events)
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(all))
                 .runtimeBoundaryChecker(new BoundaryChecker(config, tokenizer, conversations, null, null, null, null))

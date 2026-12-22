@@ -14,7 +14,7 @@ import com.summit.core.mcp.McpToolScope;
 import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.loop.*;
-import com.summit.core.runtime.loop.lifestyle.RuntimeLifeStyleManager;
+import com.summit.core.runtime.loop.Lifecycle.RuntimeLifecycleManager;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.ToolExecutionManager;
 import com.summit.core.transaction.RuntimeTransactionalSupport;
@@ -39,7 +39,7 @@ public class RuntimeContext {
     /** Shared empty surface: a run without renderers publishes into nothing, never into a null. */
     private static final AgentEventPublisher EMPTY_AGENT_EVENTS = new AgentEventPublisher(List.of());
 
-    private final RuntimeLifeStyleManager runtimeLifeStyleManager;
+    private final RuntimeLifecycleManager runtimeLifecycleManager;
     private final List<ExecutionFailureObserver> failureObservers;
     private final RuntimeBoundaryChecker runtimeBoundaryChecker;
     private final CompactSummaryApplier compactSummaryApplier;

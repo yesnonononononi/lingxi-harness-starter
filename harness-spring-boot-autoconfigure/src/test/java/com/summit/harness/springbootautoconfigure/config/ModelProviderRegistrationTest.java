@@ -38,7 +38,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
-import openAi.image.DefaultImageModel;
+import com.summit.harness.net.openai.image.DefaultImageModel;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;

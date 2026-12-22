@@ -1,6 +1,6 @@
 package com.summit.harness.springbootautoconfigure.config;
 
-import anthropic.AnthropicChatModelProvider;
+import com.summit.harness.net.anthropic.AnthropicChatModelProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conf.AudioModelConfig;
 import com.summit.core.conf.TextModelConfig;
@@ -14,19 +14,19 @@ import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.image.ImageModel;
 import com.summit.runtime.model.DefaultModelGateway;
 import com.summit.runtime.model.bindings.StandardInvokerBindings;
-import openAi.MessageSerializer;
-import openAi.ModelChatResolver;
-import openAi.OpenAiChatModelProvider;
-import openAi.RequestBodyFactory;
-import openAi.ResponseSerializer;
-import openAi.audio.OpenAiAudioModelProvider;
-import openAi.image.OpenAiImageModelProvider;
+import com.summit.harness.net.openai.MessageSerializer;
+import com.summit.harness.net.openai.ModelChatResolver;
+import com.summit.harness.net.openai.OpenAiChatModelProvider;
+import com.summit.harness.net.openai.RequestBodyFactory;
+import com.summit.harness.net.openai.ResponseSerializer;
+import com.summit.harness.net.openai.audio.OpenAiAudioModelProvider;
+import com.summit.harness.net.openai.image.OpenAiImageModelProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
-import transport.ProtocolEndpointProcessor;
+import com.summit.harness.net.transport.ProtocolEndpointProcessor;
 
 import java.net.http.HttpClient;
 import java.time.Duration;

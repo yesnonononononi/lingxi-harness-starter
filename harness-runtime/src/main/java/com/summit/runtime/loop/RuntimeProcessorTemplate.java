@@ -44,7 +44,7 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
             if (resumed) {
                 execution.resumeChecked();
                 save(execution);
-                notifyLifecycle(() -> this.context.getRuntimeLifeStyleManager().onResume(execution));
+                notifyLifecycle(() -> this.context.getRuntimeLifecycleManager().onResume(execution));
             } else {
 
                 // Step one: initialize the metadata of the execution (messages, tokenUsage,
@@ -64,7 +64,7 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
                 save(execution);
 
                 // Step four: publish the STARTED event
-                notifyLifecycle(() -> this.context.getRuntimeLifeStyleManager().onStart(execution));
+                notifyLifecycle(() -> this.context.getRuntimeLifecycleManager().onStart(execution));
             }
 
             // Step six: run the agent loop
@@ -74,15 +74,15 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
             switch (result.status()) {
                 case SUSPENDED -> {
                     execution.suspendChecked();
-                    pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onSuspend(execution);
+                    pendingEvent = () -> this.context.getRuntimeLifecycleManager().onSuspend(execution);
                 }
                 case COMPLETED -> {
                     execution.completeChecked();
-                    pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onComplete(execution);
+                    pendingEvent = () -> this.context.getRuntimeLifecycleManager().onComplete(execution);
                 }
                 case CANCELLED -> {
                     execution.cancelChecked(result.message());
-                    pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onCancel(execution);
+                    pendingEvent = () -> this.context.getRuntimeLifecycleManager().onCancel(execution);
                 }
                 default -> throw new IllegalStateException("loop returned a non-terminal result: " + result.status());
             }
@@ -96,7 +96,7 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
                 // NOT completed / Canceled / Failed
                 if (!execution.getExecutionState().isTerminal()) {
                     execution.failChecked(e.getMessage());
-                    pendingEvent = () -> this.context.getRuntimeLifeStyleManager().onError(execution, e);
+                    pendingEvent = () -> this.context.getRuntimeLifecycleManager().onError(execution, e);
                     notifyFailureObservers(execution, e);
                 }
             } catch (Exception callbackFailure) {
@@ -106,7 +106,7 @@ public class RuntimeProcessorTemplate implements ExecutionRuntime {
         } finally {
             final Runnable pe = pendingEvent;
             // The message list is deliberately left mutable: this is the live domain object, and it
-            // outlives the loop — RuntimeLifeStyleManager, LoopInterceptor and usage reporting all
+            // outlives the loop — RuntimeLifecycleManager, LoopInterceptor and usage reporting all
             // observe it after the run, and a caller may still append to it before resuming
             // (ConversationManager#appendUserMessage / #appendSystemMessage). Wrapping it in
             // List.copyOf() made those append calls throw UnsupportedOperationException on any
