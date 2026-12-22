@@ -1,14 +1,13 @@
 package com.summit.harness.springbootautoconfigure.loop;
 
 import com.summit.core.runtime.loop.AgenticLoopListener;
-import com.summit.runtime.loop.LoopInterceptorFactory;
-
 import com.summit.core.runtime.loop.InterceptorResult;
-
-
+import com.summit.core.runtime.loop.InterceptorType;
 import com.summit.core.runtime.loop.LoopContext;
+import com.summit.core.tool.ToolExecuteResult;
+import com.summit.core.tool.ToolExecution;
+import com.summit.runtime.loop.LoopInterceptorFactory;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NonNull;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -20,6 +19,10 @@ import org.springframework.util.ReflectionUtils;
 import java.lang.reflect.Method;
 import java.util.*;
 
+/**
+ * Registers every {@link AgenticLoopListener} method found on a Spring bean as a
+ * {@code LoopInterceptor} of the phase the annotation names.
+ */
 @Component
 @RequiredArgsConstructor
 public class LoopInterceptorHandler implements ApplicationRunner {
@@ -53,18 +56,67 @@ public class LoopInterceptorHandler implements ApplicationRunner {
             Object bean = applicationContext.getBean(beanDefinitionName);
 
             for (Method method : hits) {
-                AgenticLoopListener agenticLoopListener = method.getAnnotation(AgenticLoopListener.class);
+                AgenticLoopListener listener = method.getAnnotation(AgenticLoopListener.class);
 
                 Method invocable = AopUtils.selectInvocableMethod(method, bean.getClass());
 
-                validate(invocable, agenticLoopListener);
-
-                loopInterceptorFactory.register(agenticLoopListener, loopContext -> (InterceptorResult) ReflectionUtils.invokeMethod(invocable, bean, loopContext));
-
+                register(listener, invocable, bean);
             }
         }
     }
 
+    /**
+     * Binds one annotated method to the hook of its phase, after checking the signature that phase
+     * is called with.
+     */
+    private void register(AgenticLoopListener listener, Method invocable, Object bean) {
+        String identity = identity(listener);
+        switch (listener.value()) {
+            case BEFORE_TOOL_EXECUTION -> {
+                requireParameters(invocable, identity, ToolExecution.class);
+                requireReturn(invocable, identity, ToolExecuteResult.class);
+                loopInterceptorFactory.registerBeforeToolExecution(listener,
+                        call -> (ToolExecuteResult) ReflectionUtils.invokeMethod(invocable, bean, call));
+            }
+            case AFTER_TOOL_EXECUTION -> {
+                requireParameters(invocable, identity, ToolExecution.class, ToolExecuteResult.class);
+                requireReturn(invocable, identity, void.class);
+                loopInterceptorFactory.registerAfterToolExecution(listener,
+                        (call, result) -> ReflectionUtils.invokeMethod(invocable, bean, call, result));
+            }
+            default -> {
+                requireParameters(invocable, identity, LoopContext.class);
+                requireReturn(invocable, identity, InterceptorResult.class);
+                loopInterceptorFactory.register(listener,
+                        context -> (InterceptorResult) ReflectionUtils.invokeMethod(invocable, bean, context));
+            }
+        }
+    }
+
+    private static String identity(AgenticLoopListener listener) {
+        return (listener.name() == null || listener.name().isEmpty())
+                ? listener.order() + "" : listener.name();
+    }
+
+    private static void requireParameters(Method invocable, String identity, Class<?>... types) {
+        Class<?>[] parameterTypes = invocable.getParameterTypes();
+        if (parameterTypes.length != types.length) {
+            throw new IllegalStateException("Target method must take " + types.length + " param(s) " + identity);
+        }
+        for (int index = 0; index < types.length; index++) {
+            if (!parameterTypes[index].isAssignableFrom(types[index])) {
+                throw new IllegalStateException("Target method param " + index + " must be "
+                        + types[index].getSimpleName() + " " + identity);
+            }
+        }
+    }
+
+    private static void requireReturn(Method invocable, String identity, Class<?> expected) {
+        if (!expected.isAssignableFrom(invocable.getReturnType())) {
+            throw new IllegalStateException("Target method return must be " + expected.getSimpleName()
+                    + ": " + identity);
+        }
+    }
 
     private List<Method> resolveHits(List<Method> hits){
         Map<String, Method> unique = new LinkedHashMap<>();
@@ -75,22 +127,4 @@ public class LoopInterceptorHandler implements ApplicationRunner {
         }
         return new ArrayList<>(unique.values());
     }
-
-    private static @NonNull String validate(Method invocable, AgenticLoopListener agenticLoopListener) {
-        Class<?>[] parameterTypes = invocable.getParameterTypes();
-
-        String identityDes = (agenticLoopListener.name() == null || agenticLoopListener.name().isEmpty()) ? agenticLoopListener.order() + "" : agenticLoopListener.name();
-
-        if (parameterTypes.length != 1) throw new RuntimeException("Target method must be single param" + identityDes);
-
-        if (!parameterTypes[0].isAssignableFrom(LoopContext.class))
-            throw new RuntimeException("Target method param must be LoopContext " + identityDes);
-
-        if (!InterceptorResult.class.isAssignableFrom(invocable.getReturnType())) {
-            throw new IllegalStateException("... return must be InterceptorResult: " + identityDes);
-        }
-        return identityDes;
-    }
-
-
 }

@@ -10,12 +10,15 @@ import com.summit.core.runtime.loop.LoopContext;
 import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.runtime.loop.LoopMessages;
 import com.summit.core.tool.ToolExecuteResult;
+import com.summit.core.tool.ToolExecution;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -28,77 +31,60 @@ public class LoopInterceptorFactory {
                 interceptors.put(orDefault(beanName, interceptor.order()), interceptor));
     }
 
+    /**
+     * Registers a method annotated for one of the loop phases, which wrap a
+     * {@link Function#apply(Object)} as one {@link LoopInterceptor}.
+     */
     public LoopInterceptor register(AgenticLoopListener agenticLoopListener, Function<LoopContext, InterceptorResult> method) {
         Objects.requireNonNull(method,"The target method cannot be null");
-
+        InterceptorType selected = agenticLoopListener.value();
+        if (selected == InterceptorType.BEFORE_TOOL_EXECUTION || selected == InterceptorType.AFTER_TOOL_EXECUTION) {
+            throw new IllegalArgumentException("A per-call tool phase is registered through its own entry point: " + selected);
+        }
 
         LoopInterceptor loopInterceptor = new LoopInterceptor() {
             @Override
             public InterceptorResult onBeforeModelInvoke(LoopContext context) {
-                if (InterceptorType.BEFORE_INVOKE.equals(agenticLoopListener.value())) {
-                    return method.apply(context);
-                }
-                return LoopInterceptor.super.onBeforeModelInvoke(context);
+                return when(InterceptorType.BEFORE_INVOKE, selected, () -> method.apply(context));
             }
 
             @Override
             public InterceptorResult onAfterModelInvoke(LoopContext context, ChatResponseEntity response) {
-                if (InterceptorType.AFTER_INVOKE.equals(agenticLoopListener.value())) {
-                    return method.apply(context);
-                }
-                return LoopInterceptor.super.onAfterModelInvoke(context, response);
+                return when(InterceptorType.AFTER_INVOKE, selected, () -> method.apply(context));
             }
 
             @Override
             public InterceptorResult onAfterToolCall(LoopContext context, List<ToolExecuteResult> results) {
-                if (InterceptorType.AFTER_TOOL_CALL.equals(agenticLoopListener.value())) {
-                    return method.apply(context);
-                }
-                return LoopInterceptor.super.onAfterToolCall(context, results);
+                return when(InterceptorType.AFTER_TOOL_CALL, selected, () -> method.apply(context));
             }
 
             @Override
             public InterceptorResult onBeforeToolCall(LoopContext context) {
-                if (InterceptorType.BEFORE_TOOL_CALL.equals(agenticLoopListener.value())) {
-                    return method.apply(context);
-                }
-                return LoopInterceptor.super.onBeforeToolCall(context);
+                return when(InterceptorType.BEFORE_TOOL_CALL, selected, () -> method.apply(context));
             }
 
             @Override
             public InterceptorResult onBeforeComplete(LoopContext context) {
-                if (InterceptorType.BEFORE_COMPLETE.equals(agenticLoopListener.value())) {
-                    return method.apply(context);
-                }
-                return LoopInterceptor.super.onBeforeComplete(context);
+                return when(InterceptorType.BEFORE_COMPLETE, selected, () -> method.apply(context));
             }
 
             @Override
             public InterceptorResult onLoopEnd(LoopContext context) {
-                if (InterceptorType.LOOP_END.equals(agenticLoopListener.value())) {
-                    return method.apply(context);
-                }
-                return LoopInterceptor.super.onLoopEnd(context);
+                return when(InterceptorType.LOOP_END, selected, () -> method.apply(context));
             }
 
             @Override
             public InterceptorResult onLoopStart(LoopContext context) {
-                if (InterceptorType.LOOP_START.equals(agenticLoopListener.value())) {
-                    return method.apply(context);
-                }
-                return LoopInterceptor.super.onLoopStart(context);
+                return when(InterceptorType.LOOP_START, selected, () -> method.apply(context));
             }
 
             @Override
             public InterceptorResult onRunEnd(Execution execution) {
-                if (InterceptorType.RUN_END.equals(agenticLoopListener.value())) {
-                    return method.apply(
-                             LoopContext.builder()
-                                     .loopMessages(LoopMessages.builder().execution(execution).build())
-                                     .build()
-                    );
-                }
-                return LoopInterceptor.super.onRunEnd(execution);
+                return when(InterceptorType.RUN_END, selected, () -> method.apply(
+                        LoopContext.builder()
+                                .loopMessages(LoopMessages.builder().execution(execution).build())
+                                .build()
+                ));
             }
 
             @Override
@@ -115,6 +101,55 @@ public class LoopInterceptorFactory {
         this.register(agenticLoopListener.name(),loopInterceptor);
         return loopInterceptor;
     }
+
+    /** Registers a method annotated {@link InterceptorType#BEFORE_TOOL_EXECUTION}. */
+    public LoopInterceptor registerBeforeToolExecution(AgenticLoopListener agenticLoopListener,
+                                                     Function<ToolExecution, ToolExecuteResult> method) {
+        Objects.requireNonNull(method, "The target method cannot be null");
+        LoopInterceptor loopInterceptor = new LoopInterceptor() {
+            @Override
+            public ToolExecuteResult onBeforeToolExecution(ToolExecution call) {
+                return method.apply(call);
+            }
+
+            @Override
+            public int order() {
+                return agenticLoopListener.order();
+            }
+
+            @Override
+            public boolean catchErr() {
+                return agenticLoopListener.catchErr();
+            }
+        };
+        this.register(agenticLoopListener.name(), loopInterceptor);
+        return loopInterceptor;
+    }
+
+    /** Registers a method annotated {@link InterceptorType#AFTER_TOOL_EXECUTION}. */
+    public LoopInterceptor registerAfterToolExecution(AgenticLoopListener agenticLoopListener,
+                                                    BiConsumer<ToolExecution, ToolExecuteResult> method) {
+        Objects.requireNonNull(method, "The target method cannot be null");
+        LoopInterceptor loopInterceptor = new LoopInterceptor() {
+            @Override
+            public void onAfterToolExecution(ToolExecution call, ToolExecuteResult result) {
+                method.accept(call, result);
+            }
+
+            @Override
+            public int order() {
+                return agenticLoopListener.order();
+            }
+
+            @Override
+            public boolean catchErr() {
+                return agenticLoopListener.catchErr();
+            }
+        };
+        this.register(agenticLoopListener.name(), loopInterceptor);
+        return loopInterceptor;
+    }
+
     public void register(String name, LoopInterceptor loopInterceptor) {
         String key = orDefault(name, loopInterceptor.order());
         if (interceptors.putIfAbsent(key, loopInterceptor) != null) {
@@ -173,6 +208,12 @@ public class LoopInterceptorFactory {
     private String orDefault(String name, int order){
         if(name != null && !name.isEmpty())return name;
         return "LoopInterceptor-"+UUID.randomUUID()+"-"+order;
+    }
+
+    /** The annotated method answers only for its own phase; every other hook stays a no-op. */
+    private static InterceptorResult when(InterceptorType phase, InterceptorType selected,
+                                          Supplier<InterceptorResult> call) {
+        return selected == phase ? call.get() : InterceptorResult.NONE;
     }
 
 }

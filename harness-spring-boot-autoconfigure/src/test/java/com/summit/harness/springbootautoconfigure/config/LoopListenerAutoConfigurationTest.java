@@ -34,7 +34,7 @@ class LoopListenerAutoConfigurationTest {
             assertEquals(1, context.getBeansOfType(LoopInterceptorFactory.class).size());
             assertEquals(1, context.getBeansOfType(LoopInterceptorHandler.class).size());
             assertSame(context.getBean(LoopInterceptorHandler.class), context.getBean(ApplicationRunner.class));
-            assertSame(context.getBean(LoopInterceptor.class),
+            assertSame(context.getBean("loopInterceptor", LoopInterceptor.class),
                     context.getBean(LoopInterceptorFactory.class).get().get("loopInterceptor"));
         }
     }

@@ -10,6 +10,7 @@ import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
 import com.summit.runtime.tool.ToolExecutionBatchPlanner.ExecutionSegment;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -406,8 +407,7 @@ class DefaultToolExecutionManagerConcurrencyTest {
     private DefaultToolExecutionManager manager(ToolExecutionContext context) {
         return new DefaultToolExecutionManager(
                 context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of());
+                new DefaultLoopInterceptorProcessor(List.of()));
     }
 
     private ToolExecuteCommand command(List<String> toolNames, List<String> allowedTools) {

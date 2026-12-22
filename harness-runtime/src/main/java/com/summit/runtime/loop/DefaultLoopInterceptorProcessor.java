@@ -7,6 +7,7 @@ import com.summit.core.runtime.loop.LoopContext;
 import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.tool.ToolExecuteResult;
+import com.summit.core.tool.ToolExecution;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.LinkedHashMap;
@@ -16,13 +17,13 @@ import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * Drives the interceptor chain of one loop phase.
+ * Drives the interceptor chain of one phase.
  *
- * <p>Every phase is the same walk: interceptors in ascending {@link LoopInterceptor#order()}, the
- * first result that stops delegation ends the phase and is returned, and a callback that throws is
- * either logged and skipped or propagated — as the interceptor itself declares through
- * {@link LoopInterceptor#catchErr()}. The eight hooks differ only in the callback they hand the
- * chain and in the phase name a failure is logged with.</p>
+ * <p>Every phase is the same walk: interceptors in ascending {@link LoopInterceptor#order()}, and a
+ * callback that throws is either logged and skipped or propagated — as the interceptor itself
+ * declares through {@link LoopInterceptor#catchErr()}. The loop phases hand the chain a callback
+ * and stop at the first result that ends delegation; the tool phases walk the same order, refusing
+ * the call at the first non-null result and rewriting it in the reverse order.</p>
  */
 @Slf4j
 public class DefaultLoopInterceptorProcessor implements LoopInterceptorProcessor {
@@ -83,6 +84,45 @@ public class DefaultLoopInterceptorProcessor implements LoopInterceptorProcessor
     }
 
     /**
+     * The first refusal ends the phase: neither the executor nor the interceptors behind the one
+     * that refused are reached.
+     */
+    @Override
+    public ToolExecuteResult onBeforeToolExecution(ToolExecution call) {
+        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
+            try {
+                ToolExecuteResult refusal = interceptor.onBeforeToolExecution(call);
+                if (refusal != null) {
+                    return refusal;
+                }
+            } catch (Exception e) {
+                if (!interceptor.catchErr()) {
+                    throw e;
+                }
+                logError("before the tool execution", interceptor, e);
+            }
+        }
+        return null;
+    }
+
+    /** The reverse of the chain: the outermost interceptor settles the output every other one left. */
+    @Override
+    public void onAfterToolExecution(ToolExecution call, ToolExecuteResult result) {
+        List<LoopInterceptor> interceptors = loopInterceptorFactory.getInterceptors();
+        for (int index = interceptors.size() - 1; index >= 0; index--) {
+            LoopInterceptor interceptor = interceptors.get(index);
+            try {
+                interceptor.onAfterToolExecution(call, result);
+            } catch (Exception e) {
+                if (!interceptor.catchErr()) {
+                    throw e;
+                }
+                logError("after the tool execution", interceptor, e);
+            }
+        }
+    }
+
+    /**
      * Walks the chain for one phase.
      *
      * @param stage what the phase is called in the failure log, for example {@code before the tool call}
@@ -101,10 +141,14 @@ public class DefaultLoopInterceptorProcessor implements LoopInterceptorProcessor
                 if (!interceptor.catchErr()) {
                     throw e;
                 }
-                log.error("Error occurred while processing loop interceptor {} interceptor={}, order={}",
-                        stage, interceptor.getClass().getName(), interceptor.order(), e);
+                logError(stage, interceptor, e);
             }
         }
         return NONE;
+    }
+
+    private static void logError(String stage, LoopInterceptor interceptor, Exception failure) {
+        log.error("Error occurred while processing loop interceptor {} interceptor={}, order={}",
+                stage, interceptor.getClass().getName(), interceptor.order(), failure);
     }
 }

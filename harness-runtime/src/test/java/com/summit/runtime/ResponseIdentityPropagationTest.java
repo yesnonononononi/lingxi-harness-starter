@@ -18,6 +18,7 @@ import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
+import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.runtime.loop.LoopResult;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
@@ -32,6 +33,7 @@ import com.summit.runtime.model.invoker.DefaultChatModelInvoker;
 import com.summit.runtime.model.ModelRequestFactory;
 import com.summit.runtime.model.StreamingModelResponseBehaveDecider;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
+import com.summit.runtime.tool.ToolPhaseStubs;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -143,7 +145,7 @@ class ResponseIdentityPropagationTest {
     @Test
     void promisedToolKeepsItsOriginIdentityWhenTheLoopStartsAnotherInvocation() throws Exception {
         try (Fixture fixture = new Fixture(ToolExecuteResult.success("unused"),
-                List.of(call -> ToolExecuteResult.promise("waiting")))) {
+                List.of(ToolPhaseStubs.before(0, call -> ToolExecuteResult.promise("waiting"))))) {
             assertEquals(LoopResult.Status.SUSPENDED, fixture.run().status());
             String original = fixture.events.messages.getFirst().getResponseId();
             ToolExecution promised = fixture.policyExecutions.getFirst();
@@ -251,11 +253,11 @@ class ResponseIdentityPropagationTest {
         private final RuntimeContext context;
         private final Execution execution;
 
-        private Fixture(ToolExecuteResult result, List<ToolExecutionPolicy> policies) {
-            this(result, policies, null);
+        private Fixture(ToolExecuteResult result, List<LoopInterceptor> interceptors) {
+            this(result, interceptors, null);
         }
 
-        private Fixture(ToolExecuteResult result, List<ToolExecutionPolicy> policies, ResponseIdGenerator generator) {
+        private Fixture(ToolExecuteResult result, List<LoopInterceptor> interceptors, ResponseIdGenerator generator) {
             List<Message> messages = List.of(UserMessageEntity.from("task"));
             AgentRequest request = AgentRequest.builder()
                     .contextSpec(ContextSpec.builder()
@@ -286,12 +288,15 @@ class ResponseIdentityPropagationTest {
                         if ("fail".equals(call.getArgs())) throw new IllegalStateException("tool failed");
                         return result;
                     }).build();
-            List<ToolExecutionPolicy> chain = new ArrayList<>();
-            chain.add(call -> { policyExecutions.add(call); return null; });
-            chain.addAll(policies);
+            List<LoopInterceptor> chain = new ArrayList<>();
+            chain.add(ToolPhaseStubs.before(0, call -> {
+                policyExecutions.add(call);
+                return null;
+            }));
+            chain.addAll(interceptors);
             tools = new DefaultToolExecutionManager(ToolExecutionContext.builder()
                     .toolRegistry(new ToolRegistry(List.of(definition))).runtimeEventPublisher(publisher).build(),
-                    invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()), chain);
+                    new DefaultLoopInterceptorProcessor(chain));
             AtomicInteger calls = new AtomicInteger();
             AtomicReference<String> completedResponseId = new AtomicReference<>();
             DefaultChatModelInvoker invoker = new DefaultChatModelInvoker(

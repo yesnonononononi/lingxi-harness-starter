@@ -26,6 +26,7 @@ import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.loop.DefaultRuntimeLifecycleManager;
 import com.summit.runtime.model.ModelRequestFactory;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -124,8 +125,7 @@ class EventMetadataPropagationTest {
                 .concurrentToolLimit(2).build();
         Map<String, Object> otherMetadata = Map.of("turnId", "other-turn");
         try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of())) {
+                new DefaultLoopInterceptorProcessor(List.of()))) {
             CompletableFuture<List<ToolExecuteResult>> first = CompletableFuture.supplyAsync(
                     () -> manager.execute(command("first", METADATA)));
             CompletableFuture<List<ToolExecuteResult>> second = CompletableFuture.supplyAsync(

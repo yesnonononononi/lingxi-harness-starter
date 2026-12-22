@@ -13,16 +13,16 @@ import java.security.NoSuchAlgorithmException;
  *
  * <p>It lets an interceptor that reads the full output from the call result learn what the budget is
  * about to do with it — and persist or report that full output — without the budget moving: the
- * outermost tool interceptor hands the ticket out in {@code pre()}, the first consumer freezes the
- * clipped result together with the identity of the text it was computed for, and the outermost
- * interceptor's {@code after()} settles what leaves the tool layer. Consuming is an observation:
- * the settled text is written by that interceptor, so a consumer never writes the preview back
- * itself.
+ * outermost interceptor hands the ticket out in {@code onBeforeToolExecution}, the first consumer
+ * freezes the clipped result together with the identity of the text it was computed for, and that
+ * same interceptor's {@code onAfterToolExecution} settles what leaves the tool layer. Consuming is
+ * an observation: the settled text is written by that interceptor, so a consumer never writes the
+ * preview back itself.
  *
- * <p>A consumer must declare an {@code order()} above {@code ToolInterceptor.OUTERMOST}, because its
- * {@code after()} has to run before the default interceptor settles the output and {@code OUTERMOST}
- * is taken by that interceptor; hooks of equal order follow injection order, which guarantees
- * nothing here.
+ * <p>A consumer must declare an {@code order()} above {@code LoopInterceptor.OUTERMOST}, because its
+ * {@code onAfterToolExecution} has to run before the default interceptor settles the output and
+ * {@code OUTERMOST} is taken by that interceptor; hooks of equal order follow injection order,
+ * which guarantees nothing here.
  *
  * <p>Freezing keeps the untouched path to a single {@link Tokenizer#truncate} call. A consumer that
  * rewrites the output afterwards (masking a secret, trimming the text) is recognised by the digest,
@@ -30,8 +30,9 @@ import java.security.NoSuchAlgorithmException;
  * fits the budget is returned unchanged by {@link Tokenizer#truncate}, which makes shrinking
  * idempotent rather than a second truncation.
  *
- * <p>One ticket belongs to one {@code ToolExecution} and to one thread from {@code pre()} through
- * {@code after()}, so the frozen state is written once and never guarded.
+ * <p>One ticket belongs to one {@code ToolExecution} and to one thread from
+ * {@code onBeforeToolExecution} through {@code onAfterToolExecution}, so the frozen state is written
+ * once and never guarded.
  */
 public class ToolOutputTruncationTicket {
 

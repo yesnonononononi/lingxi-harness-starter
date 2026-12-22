@@ -3,7 +3,7 @@ package com.summit.harness.springbootautoconfigure.config.tool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.anno.Tool;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
-import com.summit.core.interceptor.InterceptorProcessor;
+import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
@@ -11,6 +11,7 @@ import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.toolHelper.ToolRegister;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -154,8 +155,8 @@ class AnnotatedExecutorRegistrationTest {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
-        InterceptorProcessor<ToolExecution> interceptor = invocation -> null;
-        context.registerBean("interceptorProcessor", InterceptorProcessor.class, () -> interceptor);
+        context.registerBean(LoopInterceptorProcessor.class,
+                () -> new DefaultLoopInterceptorProcessor(List.of()));
         context.registerBean(ExecutorDependency.class, () -> new ExecutorDependency("managed dependency"));
         context.register(CommonToolAutoConfiguration.class);
         if (scanComponent) {

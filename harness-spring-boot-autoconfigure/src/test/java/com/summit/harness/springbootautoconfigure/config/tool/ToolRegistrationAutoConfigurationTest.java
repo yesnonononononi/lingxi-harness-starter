@@ -3,13 +3,13 @@ package com.summit.harness.springbootautoconfigure.config.tool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.anno.Tool;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
-import com.summit.core.interceptor.InterceptorProcessor;
+import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
-import com.summit.core.tool.ToolExecutionPolicy;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.toolHelper.ToolRegister;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.ApplicationRunner;
@@ -61,8 +61,8 @@ class ToolRegistrationAutoConfigurationTest {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
-            InterceptorProcessor<ToolExecution> interceptor = invocation -> null;
-            context.registerBean("interceptorProcessor", InterceptorProcessor.class, () -> interceptor);
+            context.registerBean(LoopInterceptorProcessor.class,
+                    () -> new DefaultLoopInterceptorProcessor(List.of()));
             context.register(CommonToolAutoConfiguration.class, AutoConfiguredExecutor.class);
             context.refresh();
 
@@ -80,13 +80,13 @@ class ToolRegistrationAutoConfigurationTest {
     }
 
     @Test
-    void toolAutoConfigurationRegistersBothFrameworkExecutionPolicies() {
+    void toolAutoConfigurationRegistersBothFrameworkInterceptors() {
         try (AnnotationConfigApplicationContext context = context()) {
             context.refresh();
 
-            assertEquals(List.of("toolArgumentContractPolicy", "workspaceAccessToolPolicy"),
-                    context.getBeansOfType(ToolExecutionPolicy.class).keySet().stream().sorted().toList(),
-                    "A policy missing here is enforced nowhere: the manager only runs the policies it is given");
+            assertTrue(context.containsBean("toolArgumentContractInterceptor"));
+            assertTrue(context.containsBean("workspaceAccessInterceptor"),
+                    "An interceptor missing here is enforced nowhere: the manager only runs the chain it is given");
         }
     }
 
@@ -94,8 +94,8 @@ class ToolRegistrationAutoConfigurationTest {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.registerBean(RuntimeEventPublisher.class, () -> new RuntimeEventPublisher(List.of()));
-        InterceptorProcessor<ToolExecution> interceptor = invocation -> null;
-        context.registerBean("interceptorProcessor", InterceptorProcessor.class, () -> interceptor);
+        context.registerBean(LoopInterceptorProcessor.class,
+                () -> new DefaultLoopInterceptorProcessor(List.of()));
         context.register(CommonToolAutoConfiguration.class);
         return context;
     }

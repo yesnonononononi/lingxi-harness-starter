@@ -102,10 +102,10 @@ public record ToolDefinition<T extends ToolExecutor>(
      * only: framework kernel tools run anywhere, and a tool that declares {@code hasSideEffects == false}
      * has nothing to withhold. Every other tier admits everything.
      *
-     * <p>The single place this question is answered: the execution-time policy
-     * ({@code WorkspaceAccessToolPolicy}) and the lookup ({@code search_tool}) both ask here, so a
+     * <p>The single place this question is answered: the execution-time interceptor
+     * ({@code WorkspaceAccessInterceptor}) and the lookup ({@code search_tool}) both ask here, so a
      * tool the lookup shows is a tool the run will let it call. Two copies of this rule drifted
-     * apart once already — the lookup hid tools the policy would have allowed.</p>
+     * apart once already — the lookup hid tools the interceptor would have allowed.</p>
      */
     public boolean executableUnderWorkspace(WorkspaceAccessMode accessMode) {
         return accessMode != WorkspaceAccessMode.READ_ONLY || KernelTools.isKernel(name) || !hasSideEffects;

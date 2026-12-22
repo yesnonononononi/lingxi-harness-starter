@@ -2,13 +2,13 @@ package com.summit.harness.springbootautoconfigure.config.tool;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
-import com.summit.core.interceptor.InterceptorProcessor;
+import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.tool.*;
 import com.summit.harness.springbootautoconfigure.properties.tool.ToolProperties;
 import com.summit.harness.springbootautoconfigure.toolHelper.ToolRegister;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
-import com.summit.runtime.tool.ToolArgumentContractPolicy;
-import com.summit.runtime.tool.WorkspaceAccessToolPolicy;
+import com.summit.runtime.tool.ToolArgumentContractInterceptor;
+import com.summit.runtime.tool.WorkspaceAccessInterceptor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -44,32 +44,33 @@ public class CommonToolAutoConfiguration {
 
     /**
      * Rejects a call whose arguments break a contract its own schema declares (required, enum,
-     * collection bounds). A policy, not a tool interceptor: only a policy can turn the violation into
-     * a rejection result without entering the executor, its interceptor chain and its timeout.
+     * collection bounds), by returning the refusal from the per-call tool phase.
      */
     @Bean
     @ConditionalOnMissingBean
-    public ToolArgumentContractPolicy toolArgumentContractPolicy() {
-        return new ToolArgumentContractPolicy();
+    public ToolArgumentContractInterceptor toolArgumentContractInterceptor() {
+        return new ToolArgumentContractInterceptor();
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public WorkspaceAccessToolPolicy workspaceAccessToolPolicy() {
-        return new WorkspaceAccessToolPolicy();
+    public WorkspaceAccessInterceptor workspaceAccessInterceptor() {
+        return new WorkspaceAccessInterceptor();
     }
 
     @Bean
     @ConditionalOnMissingBean(ToolExecutionManager.class)
-    public ToolExecutionManager defaultToolExecutionManager(ToolRegistry toolRegistry, RuntimeEventPublisher runtimeEventPublisher, InterceptorProcessor<ToolExecution> interceptorProcessor, List<ToolExecutionPolicy> executionPolicies, ToolProperties toolProperties) {
+    public ToolExecutionManager defaultToolExecutionManager(ToolRegistry toolRegistry,
+                                                             RuntimeEventPublisher runtimeEventPublisher,
+                                                             LoopInterceptorProcessor loopInterceptorProcessor,
+                                                             ToolProperties toolProperties) {
         return new DefaultToolExecutionManager(
                 ToolExecutionContext.builder()
                         .toolRegistry(toolRegistry)
                         .concurrentToolLimit(toolProperties.concurrentToolLimit())
                         .runtimeEventPublisher(runtimeEventPublisher)
                         .build(),
-                interceptorProcessor,
-                executionPolicies
+                loopInterceptorProcessor
         );
     }
 }

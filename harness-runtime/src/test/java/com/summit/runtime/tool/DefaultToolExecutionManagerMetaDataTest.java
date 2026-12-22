@@ -8,6 +8,7 @@ import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
 import com.summit.core.agent.ToolSpec;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -164,8 +165,7 @@ class DefaultToolExecutionManagerMetaDataTest {
 
     private DefaultToolExecutionManager newManager(ToolExecutionContext context) {
         return new DefaultToolExecutionManager(context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of());
+                new DefaultLoopInterceptorProcessor(List.of()));
     }
 
     private Workspace workspace() {

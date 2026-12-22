@@ -7,8 +7,10 @@ import com.summit.core.conversation.event.ToolCallEndEvent;
 import com.summit.core.conversation.event.ToolCallStartEvent;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.runtime.RuntimeListener;
+import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.tool.*;
 import com.summit.core.agent.ToolSpec;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 
@@ -101,14 +103,14 @@ class ToolRequestIndexPropagationTest {
     }
 
     @Test
-    void unknownUnauthorizedAndPolicyRejectedCallsRetainPositionWithoutStartEvent() {
+    void unknownUnauthorizedAndInterceptorRejectedCallsRetainPositionWithoutStartEvent() {
         for (int i = 0; i < 3; i++) {
             RecordingListener listener = new RecordingListener();
             ToolCallRequest request = new ToolCallRequest("rejected-" + i, i == 0 ? "missing" : "test", i + 4, "{}");
             ToolDefinition<?> tool = tool(0L, execution -> { throw new AssertionError("rejected tool executed"); });
-            List<ToolExecutionPolicy> policies = i == 2
-                    ? List.of(execution -> ToolExecuteResult.err("policy denied")) : List.of();
-            try (DefaultToolExecutionManager manager = manager(tool, listener, policies)) {
+            List<LoopInterceptor> refusals = i == 2
+                    ? List.of(ToolPhaseStubs.before(0, call -> ToolExecuteResult.err("interceptor denied"))) : List.of();
+            try (DefaultToolExecutionManager manager = manager(tool, listener, refusals)) {
                 ToolExecuteResult result = manager.execute(command(List.of(request),
                         i == 1 ? List.of() : List.of("test"))).getFirst();
                 assertIdentity(request, result, listener, ToolCallStatus.REJECTED);
@@ -170,12 +172,11 @@ class ToolRequestIndexPropagationTest {
     }
 
     private static DefaultToolExecutionManager manager(ToolDefinition<?> tool, RecordingListener listener,
-                                                       List<ToolExecutionPolicy> policies) {
+                                                       List<LoopInterceptor> interceptors) {
         ToolExecutionContext context = ToolExecutionContext.builder()
                 .toolRegistry(new ToolRegistry(List.of(tool))).concurrentToolLimit(2)
                 .runtimeEventPublisher(new RuntimeEventPublisher(List.of(listener))).build();
-        return new DefaultToolExecutionManager(context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()), policies);
+        return new DefaultToolExecutionManager(context, new DefaultLoopInterceptorProcessor(interceptors));
     }
 
     private static ToolExecuteCommand command(List<ToolCallRequest> requests, List<String> allowedTools) {

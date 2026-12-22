@@ -6,10 +6,11 @@ import com.summit.core.compact.TokenEstimator;
 import com.summit.core.compact.Tokenizer;
 import com.summit.core.compact.TruncatedText;
 import com.summit.core.conversation.message.Message;
-import com.summit.core.interceptor.InvocationContext;
+import com.summit.core.runtime.loop.LoopInterceptor;
+import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.tool.*;
 import com.summit.runtime.conversation.DefaultTokenizer;
-import com.summit.runtime.interceptor.DefaultInterceptorProcessor;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -29,7 +30,7 @@ class DefaultToolInterceptorTest {
 
     @Test
     void staysOutermostSoTheBudgetIsAppliedAfterEveryOtherInterceptor() {
-        assertEquals(ToolInterceptor.OUTERMOST, interceptor.order());
+        assertEquals(LoopInterceptor.OUTERMOST, interceptor.order());
     }
 
     @Test
@@ -50,9 +51,7 @@ class DefaultToolInterceptorTest {
                 .create(HeadTailDummyExecutor.class.getAnnotation(Tool.class), new HeadTailDummyExecutor());
 
         ToolExecuteResult result = ToolExecuteResult.success("START\n" + "M".repeat(600) + "\nEND");
-        interceptor.after(InvocationContext.<ToolExecution>builder()
-                .context(ToolExecution.builder().toolDefinition(definition).build())
-                .build(), result);
+        interceptor.onAfterToolExecution(call(definition), result);
 
         assertTrue(result.isOutputTruncated());
         assertTrue(tokenizer.countText(result.getToolOutput()) <= 250);
@@ -63,26 +62,26 @@ class DefaultToolInterceptorTest {
 
     @Test
     void afterTruncatesDirectlyWhenNoInterceptorConsumedTheTicket() {
-        InvocationContext<ToolExecution> invocation = invocation(headDefinition());
-        interceptor.pre(invocation);
+        ToolExecution execution = call(headDefinition());
+        interceptor.onBeforeToolExecution(execution);
 
         ToolExecuteResult result = ToolExecuteResult.success("A".repeat(600));
-        interceptor.after(invocation, result);
+        interceptor.onAfterToolExecution(execution, result);
 
         assertEquals(1, tokenizer.truncateCalls());
         assertTrue(result.isOutputTruncated());
-        assertFalse(invocation.getContext().truncationTicket().orElseThrow().isConsumed());
+        assertFalse(execution.truncationTicket().orElseThrow().isConsumed());
     }
 
     @Test
     void afterReusesTheFrozenResultOfAConsumerThatLeftTheOutputAlone() {
-        InvocationContext<ToolExecution> invocation = invocation(headDefinition());
-        interceptor.pre(invocation);
+        ToolExecution execution = call(headDefinition());
+        interceptor.onBeforeToolExecution(execution);
 
         ToolExecuteResult result = ToolExecuteResult.success("A".repeat(600));
-        ToolOutputTruncationTicket ticket = invocation.getContext().truncationTicket().orElseThrow();
+        ToolOutputTruncationTicket ticket = execution.truncationTicket().orElseThrow();
         TruncatedText preview = ticket.consume(result.getToolOutput());
-        interceptor.after(invocation, result);
+        interceptor.onAfterToolExecution(execution, result);
 
         assertEquals(1, tokenizer.truncateCalls());
         assertEquals(preview.text(), result.getToolOutput());
@@ -91,13 +90,13 @@ class DefaultToolInterceptorTest {
 
     @Test
     void afterTruncatesAgainWhenAConsumerShrankTheOutputBelowTheBudget() {
-        InvocationContext<ToolExecution> invocation = invocation(headDefinition());
-        interceptor.pre(invocation);
+        ToolExecution execution = call(headDefinition());
+        interceptor.onBeforeToolExecution(execution);
 
         ToolExecuteResult result = ToolExecuteResult.success("A".repeat(600));
-        invocation.getContext().truncationTicket().orElseThrow().consume(result.getToolOutput());
+        execution.truncationTicket().orElseThrow().consume(result.getToolOutput());
         result.setToolOutput("short");
-        interceptor.after(invocation, result);
+        interceptor.onAfterToolExecution(execution, result);
 
         assertEquals(2, tokenizer.truncateCalls());
         assertEquals("short", result.getToolOutput());
@@ -106,13 +105,13 @@ class DefaultToolInterceptorTest {
 
     @Test
     void afterTruncatesAgainWhenAnEqualLengthRewriteChangedTheContent() {
-        InvocationContext<ToolExecution> invocation = invocation(headDefinition());
-        interceptor.pre(invocation);
+        ToolExecution execution = call(headDefinition());
+        interceptor.onBeforeToolExecution(execution);
 
         ToolExecuteResult result = ToolExecuteResult.success("x".repeat(600));
-        invocation.getContext().truncationTicket().orElseThrow().consume(result.getToolOutput());
+        execution.truncationTicket().orElseThrow().consume(result.getToolOutput());
         result.setToolOutput("y".repeat(600));
-        interceptor.after(invocation, result);
+        interceptor.onAfterToolExecution(execution, result);
 
         assertEquals(2, tokenizer.truncateCalls());
         assertTrue(result.getToolOutput().startsWith("y"));
@@ -123,17 +122,26 @@ class DefaultToolInterceptorTest {
 
     @Test
     void afterLeavesACompactionResultAloneAndTheTicketUnconsumed() {
-        InvocationContext<ToolExecution> invocation = invocation(headDefinition());
-        interceptor.pre(invocation);
+        ToolExecution execution = call(headDefinition());
+        interceptor.onBeforeToolExecution(execution);
 
         String summary = "{\"summary\":\"" + "S".repeat(600) + "\"}";
         ToolExecuteResult result = ToolExecuteResult.success(summary, ToolResultType.CONTEXT_COMPACT);
-        interceptor.after(invocation, result);
+        interceptor.onAfterToolExecution(execution, result);
 
         assertEquals(summary, result.getToolOutput());
         assertFalse(result.isOutputTruncated());
         assertEquals(0, tokenizer.truncateCalls());
-        assertFalse(invocation.getContext().truncationTicket().orElseThrow().isConsumed());
+        assertFalse(execution.truncationTicket().orElseThrow().isConsumed());
+    }
+
+    @Test
+    void anExecutorThatReturnedNothingLeavesTheInterceptorIdle() {
+        ToolExecution execution = call(headDefinition());
+        interceptor.onBeforeToolExecution(execution);
+
+        assertDoesNotThrow(() -> interceptor.onAfterToolExecution(execution, null));
+        assertEquals(0, tokenizer.truncateCalls());
     }
 
     @Test
@@ -146,11 +154,11 @@ class DefaultToolInterceptorTest {
             for (int i = 0; i < calls; i++) {
                 String letter = String.valueOf((char) ('a' + i));
                 outcomes.add(pool.submit(() -> {
-                    InvocationContext<ToolExecution> invocation = invocation(definition);
-                    interceptor.pre(invocation);
+                    ToolExecution execution = call(definition);
+                    interceptor.onBeforeToolExecution(execution);
                     ToolExecuteResult result = ToolExecuteResult.success(letter.repeat(600));
-                    invocation.getContext().truncationTicket().orElseThrow().consume(result.getToolOutput());
-                    interceptor.after(invocation, result);
+                    execution.truncationTicket().orElseThrow().consume(result.getToolOutput());
+                    interceptor.onAfterToolExecution(execution, result);
                     return result.getToolOutput();
                 }));
             }
@@ -172,59 +180,29 @@ class DefaultToolInterceptorTest {
     }
 
     @Test
-    void interceptorChainOrdersRewriteConsumerAndBudgetEnforcementEndToEnd() throws Throwable {
+    void interceptorChainOrdersRewriteConsumerAndBudgetEnforcementEndToEnd() {
         AtomicReference<String> observedFullOutput = new AtomicReference<>();
         AtomicReference<TruncatedText> observedPreview = new AtomicReference<>();
 
-        ToolInterceptor rewriter = new ToolInterceptor() {
-            @Override
-            public void pre(InvocationContext<ToolExecution> invocationContext) {
-            }
+        LoopInterceptor rewriter = ToolPhaseStubs.after(0, (call, result) ->
+                result.setToolOutput(result.getToolOutput().replace("secret", "masked")));
 
-            @Override
-            public void after(InvocationContext<ToolExecution> invocationContext, Object result) {
-                ToolExecuteResult toolResult = (ToolExecuteResult) result;
-                toolResult.setToolOutput(toolResult.getToolOutput().replace("secret", "masked"));
-            }
+        LoopInterceptor consumer = ToolPhaseStubs.after(LoopInterceptor.OUTERMOST + 1, (call, result) -> {
+            observedFullOutput.set(result.getToolOutput());
+            call.truncationTicket().ifPresent(ticket -> observedPreview.set(ticket.consume(result.getToolOutput())));
+        });
 
-            @Override
-            public Integer order() {
-                return 0;
-            }
-        };
-
-        ToolInterceptor consumer = new ToolInterceptor() {
-            @Override
-            public void pre(InvocationContext<ToolExecution> invocationContext) {
-            }
-
-            @Override
-            public void after(InvocationContext<ToolExecution> invocationContext, Object result) {
-                ToolExecuteResult toolResult = (ToolExecuteResult) result;
-                observedFullOutput.set(toolResult.getToolOutput());
-                invocationContext.getContext().truncationTicket()
-                        .ifPresent(ticket -> observedPreview.set(ticket.consume(toolResult.getToolOutput())));
-            }
-
-            @Override
-            public Integer order() {
-                return ToolInterceptor.OUTERMOST + 1;
-            }
-        };
-
-        // Pass out of order to verify DefaultInterceptorProcessor sorts ascending for pre and reverses for after.
-        DefaultInterceptorProcessor<ToolInterceptor, ToolExecution> processor =
-                new DefaultInterceptorProcessor<>(List.of(rewriter, interceptor, consumer));
+        // Pass out of order to verify the processor sorts ascending for the before hook and reverses for after.
+        LoopInterceptorProcessor processor =
+                new DefaultLoopInterceptorProcessor(List.of(rewriter, interceptor, consumer));
 
         String raw = "secret-" + "A".repeat(600);
         ToolExecutor executor = execution -> ToolExecuteResult.success(raw);
-        InvocationContext<ToolExecution> invocation = InvocationContext.<ToolExecution>builder()
-                .method(ToolExecutor.class.getMethod("execute", ToolExecution.class))
-                .target(executor)
-                .context(ToolExecution.builder().toolDefinition(headDefinition()).build())
-                .build();
+        ToolExecution execution = call(headDefinition());
 
-        ToolExecuteResult result = (ToolExecuteResult) processor.proceed(invocation);
+        assertNull(processor.onBeforeToolExecution(execution));
+        ToolExecuteResult result = executor.execute(execution);
+        processor.onAfterToolExecution(execution, result);
 
         assertEquals("masked-" + "A".repeat(600), observedFullOutput.get());
         assertNotNull(observedPreview.get());
@@ -236,52 +214,22 @@ class DefaultToolInterceptorTest {
     }
 
     @Test
-    void interceptorChainRecomputesAndClampsWhenRewriteRunsAfterConsumer() throws Throwable {
-        ToolInterceptor consumer = new ToolInterceptor() {
-            @Override
-            public void pre(InvocationContext<ToolExecution> invocationContext) {
-            }
+    void interceptorChainRecomputesAndClampsWhenRewriteRunsAfterConsumer() {
+        LoopInterceptor consumer = ToolPhaseStubs.after(LoopInterceptor.OUTERMOST + 2, (call, result) ->
+                call.truncationTicket().ifPresent(ticket -> ticket.consume(result.getToolOutput())));
 
-            @Override
-            public void after(InvocationContext<ToolExecution> invocationContext, Object result) {
-                ToolExecuteResult toolResult = (ToolExecuteResult) result;
-                invocationContext.getContext().truncationTicket()
-                        .ifPresent(ticket -> ticket.consume(toolResult.getToolOutput()));
-            }
+        LoopInterceptor shrinker = ToolPhaseStubs.after(LoopInterceptor.OUTERMOST + 1,
+                (call, result) -> result.setToolOutput("short"));
 
-            @Override
-            public Integer order() {
-                return ToolInterceptor.OUTERMOST + 2;
-            }
-        };
-
-        ToolInterceptor shrinker = new ToolInterceptor() {
-            @Override
-            public void pre(InvocationContext<ToolExecution> invocationContext) {
-            }
-
-            @Override
-            public void after(InvocationContext<ToolExecution> invocationContext, Object result) {
-                ((ToolExecuteResult) result).setToolOutput("short");
-            }
-
-            @Override
-            public Integer order() {
-                return ToolInterceptor.OUTERMOST + 1;
-            }
-        };
-
-        DefaultInterceptorProcessor<ToolInterceptor, ToolExecution> processor =
-                new DefaultInterceptorProcessor<>(List.of(shrinker, consumer, interceptor));
+        LoopInterceptorProcessor processor =
+                new DefaultLoopInterceptorProcessor(List.of(shrinker, consumer, interceptor));
 
         ToolExecutor executor = execution -> ToolExecuteResult.success("A".repeat(600));
-        InvocationContext<ToolExecution> invocation = InvocationContext.<ToolExecution>builder()
-                .method(ToolExecutor.class.getMethod("execute", ToolExecution.class))
-                .target(executor)
-                .context(ToolExecution.builder().toolDefinition(headDefinition()).build())
-                .build();
+        ToolExecution execution = call(headDefinition());
 
-        ToolExecuteResult result = (ToolExecuteResult) processor.proceed(invocation);
+        assertNull(processor.onBeforeToolExecution(execution));
+        ToolExecuteResult result = executor.execute(execution);
+        processor.onAfterToolExecution(execution, result);
 
         assertEquals(2, tokenizer.truncateCalls());
         assertEquals("short", result.getToolOutput());
@@ -290,20 +238,20 @@ class DefaultToolInterceptorTest {
 
     @Test
     void afterFallsBackToDirectTruncationWhenNoTicketWasAttached() {
-        InvocationContext<ToolExecution> invocation = invocation(headDefinition());
+        ToolExecution execution = call(headDefinition());
         ToolExecuteResult result = ToolExecuteResult.success("A".repeat(600));
 
-        interceptor.after(invocation, result);
+        interceptor.onAfterToolExecution(execution, result);
 
         assertEquals(1, tokenizer.truncateCalls());
         assertTrue(result.isOutputTruncated());
-        assertTrue(invocation.getContext().truncationTicket().isEmpty());
+        assertTrue(execution.truncationTicket().isEmpty());
     }
 
     @Test
     void afterPreservesExistingTruncatedFlagWhenRewrittenOutputFitsBudget() {
-        InvocationContext<ToolExecution> invocation = invocation(headDefinition());
-        interceptor.pre(invocation);
+        ToolExecution execution = call(headDefinition());
+        interceptor.onBeforeToolExecution(execution);
 
         ToolExecuteResult result = ToolExecuteResult.builder()
                 .code(1)
@@ -311,20 +259,18 @@ class DefaultToolInterceptorTest {
                 .toolOutput("A".repeat(600))
                 .outputTruncated(true)
                 .build();
-        invocation.getContext().truncationTicket().orElseThrow().consume(result.getToolOutput());
+        execution.truncationTicket().orElseThrow().consume(result.getToolOutput());
         result.setToolOutput("short");
 
-        interceptor.after(invocation, result);
+        interceptor.onAfterToolExecution(execution, result);
 
         assertEquals("short", result.getToolOutput());
         assertTrue(result.isOutputTruncated());
         assertEquals(2, tokenizer.truncateCalls());
     }
 
-    private static InvocationContext<ToolExecution> invocation(ToolDefinition<?> definition) {
-        return InvocationContext.<ToolExecution>builder()
-                .context(ToolExecution.builder().toolDefinition(definition).build())
-                .build();
+    private static ToolExecution call(ToolDefinition<?> definition) {
+        return ToolExecution.builder().toolDefinition(definition).build();
     }
 
     private static ToolDefinition<HeadDummyExecutor> headDefinition() {

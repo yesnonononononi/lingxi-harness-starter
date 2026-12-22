@@ -4,6 +4,7 @@ import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.event.ToolCallEndEvent;
+import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolCallStatus;
@@ -11,11 +12,10 @@ import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutionContext;
-import com.summit.core.tool.ToolExecution;
-import com.summit.core.tool.ToolExecutionPolicy;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.core.workspace.WorkspaceAccessMode;
 import com.summit.core.workspace.WorkspaceOptions;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import com.summit.runtime.workspace.LocalWorkspace;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class WorkspaceAccessToolPolicyTest {
+class WorkspaceAccessInterceptorTest {
 
     @Test
     void readOnlyBlocksNonReadOnlyToolsBeforeExecutionWhileAdmittingReadOnlyAndKernelTools() {
@@ -79,8 +79,7 @@ class WorkspaceAccessToolPolicyTest {
                 List.of(readTool, serialReadOnlyTool, concurrentWriteTool, writeTool, kernelTool));
         DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
                 ToolExecutionContext.builder().toolRegistry(registry).runtimeEventPublisher(publisher).build(),
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of(new WorkspaceAccessToolPolicy()));
+                new DefaultLoopInterceptorProcessor(List.of(new WorkspaceAccessInterceptor())));
 
         List<String> whitelist = List.of("read_file", "require_choice", "isolated_write", "edit_file");
         LocalWorkspace workspace = new LocalWorkspace("ws-1", ".");
@@ -137,7 +136,7 @@ class WorkspaceAccessToolPolicyTest {
     }
 
     @Test
-    void aModeRefusalHappensBeforeAnyPolicyThatWouldAskTheUser() {
+    void aModeRefusalHappensBeforeAnyInterceptorThatWouldAskTheUser() {
         AtomicBoolean approvalConsulted = new AtomicBoolean(false);
         AtomicBoolean writeInvoked = new AtomicBoolean(false);
         ToolDefinition<?> writeTool = ToolDefinition.builder()
@@ -150,29 +149,21 @@ class WorkspaceAccessToolPolicyTest {
                 })
                 .build();
 
-        // Stands in for an application policy that spends the user's attention on a decision card.
-        // Its order is the band a real approval policy uses, so this proves the refusal is settled
-        // before that band rather than after it.
-        ToolExecutionPolicy attentionSpendingPolicy = new ToolExecutionPolicy() {
-            @Override
-            public int order() {
-                return -800;
-            }
-
-            @Override
-            public ToolExecuteResult beforeExecution(ToolExecution execution) {
-                approvalConsulted.set(true);
-                return ToolExecuteResult.promise("awaiting approval");
-            }
-        };
+        // Stands in for an application interceptor that spends the user's attention on a decision
+        // card. Its order is the band a real approval interceptor uses, so this proves the refusal is
+        // settled before that band rather than after it.
+        LoopInterceptor attentionSpending = ToolPhaseStubs.before(-800, call -> {
+            approvalConsulted.set(true);
+            return ToolExecuteResult.promise("awaiting approval");
+        });
 
         DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
                 ToolExecutionContext.builder()
                         .toolRegistry(new ToolRegistry(List.of(writeTool)))
                         .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
                         .build(),
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of(new WorkspaceAccessToolPolicy(), attentionSpendingPolicy));
+                new DefaultLoopInterceptorProcessor(
+                        List.of(new WorkspaceAccessInterceptor(), attentionSpending)));
 
         List<ToolExecuteResult> results = manager.execute(ToolExecuteCommand.builder()
                 .executionId("exec-ro")

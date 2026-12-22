@@ -12,6 +12,8 @@ import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.runtime.loop.LoopMessages;
 import com.summit.core.runtime.loop.LoopResult;
+import com.summit.core.tool.ToolExecuteResult;
+import com.summit.core.tool.ToolExecution;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -26,7 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LoopInterceptorFactoryTest {
     @ParameterizedTest
-    @EnumSource(InterceptorType.class)
+    @EnumSource(value = InterceptorType.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"BEFORE_TOOL_EXECUTION", "AFTER_TOOL_EXECUTION"})
     void processorSeesLaterRegistrationAndRemovalOnEveryHook(InterceptorType selected) throws Exception {
         LoopInterceptorFactory factory = new LoopInterceptorFactory(Map.of());
         LoopInterceptorProcessor processor = new DefaultLoopInterceptorProcessor(factory);
@@ -48,6 +51,10 @@ class LoopInterceptorFactoryTest {
                 .consecutiveCompactTurns(() -> 2).build();
 
         for (InterceptorType hook : InterceptorType.values()) {
+            if (hook == InterceptorType.BEFORE_TOOL_EXECUTION || hook == InterceptorType.AFTER_TOOL_EXECUTION) {
+                assertNull(processor.onBeforeToolExecution(ToolExecution.builder().build()));
+                continue;
+            }
             assertSame(hook == selected ? decision : InterceptorResult.NONE,
                     invoke(processor, hook, context, execution), hook.name());
         }
@@ -64,6 +71,69 @@ class LoopInterceptorFactoryTest {
         assertSame(interceptor, factory.unRegister(selected.name(), null));
         assertSame(InterceptorResult.NONE, invoke(processor, selected, context, execution));
         assertEquals(1, calls.get(), "Unregistered listeners must not be called by an existing processor");
+    }
+
+    @Test
+    void processorSeesLaterRegistrationAndRemovalOnBeforeToolExecution() throws Exception {
+        LoopInterceptorFactory factory = new LoopInterceptorFactory(Map.of());
+        LoopInterceptorProcessor processor = new DefaultLoopInterceptorProcessor(factory);
+        ToolExecuteResult refusal = ToolExecuteResult.err("refused");
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<ToolExecution> received = new AtomicReference<>();
+        LoopInterceptor interceptor = factory.registerBeforeToolExecution(annotation(InterceptorType.BEFORE_TOOL_EXECUTION),
+                call -> {
+                    calls.incrementAndGet();
+                    received.set(call);
+                    return refusal;
+                });
+        ToolExecution call = ToolExecution.builder().build();
+
+        assertSame(refusal, processor.onBeforeToolExecution(call));
+        assertDoesNotThrow(() -> processor.onAfterToolExecution(call, null),
+                "the before phase only answers its own hook");
+        assertEquals(1, calls.get());
+        assertEquals(-300, interceptor.order());
+        assertFalse(interceptor.catchErr());
+        assertSame(interceptor, factory.get().get("BEFORE_TOOL_EXECUTION"));
+        assertSame(call, received.get());
+        assertSame(interceptor, factory.unRegister("BEFORE_TOOL_EXECUTION", null));
+        assertNull(processor.onBeforeToolExecution(call));
+        assertEquals(1, calls.get(), "Unregistered listeners must not be called by an existing processor");
+    }
+
+    @Test
+    void processorSeesLaterRegistrationAndRemovalOnAfterToolExecution() throws Exception {
+        LoopInterceptorFactory factory = new LoopInterceptorFactory(Map.of());
+        LoopInterceptorProcessor processor = new DefaultLoopInterceptorProcessor(factory);
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<ToolExecuteResult> received = new AtomicReference<>();
+        LoopInterceptor interceptor = factory.registerAfterToolExecution(annotation(InterceptorType.AFTER_TOOL_EXECUTION),
+                (call, result) -> {
+                    calls.incrementAndGet();
+                    received.set(result);
+                });
+        ToolExecution call = ToolExecution.builder().build();
+        ToolExecuteResult result = ToolExecuteResult.success("out");
+
+        assertNull(processor.onBeforeToolExecution(call), "the after phase only answers its own hook");
+        processor.onAfterToolExecution(call, result);
+        assertEquals(1, calls.get());
+        assertEquals(-300, interceptor.order());
+        assertSame(interceptor, factory.get().get("AFTER_TOOL_EXECUTION"));
+        assertSame(result, received.get());
+        assertSame(interceptor, factory.unRegister("AFTER_TOOL_EXECUTION", null));
+        processor.onAfterToolExecution(call, result);
+        assertEquals(1, calls.get(), "Unregistered listeners must not be called by an existing processor");
+    }
+
+    @Test
+    void theLoopPhaseEntryPointRejectsAPerCallToolPhase() throws Exception {
+        LoopInterceptorFactory factory = new LoopInterceptorFactory(Map.of());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> factory.register(annotation(InterceptorType.BEFORE_TOOL_EXECUTION),
+                        context -> InterceptorResult.NONE));
+        assertTrue(factory.get().isEmpty(), "a listener bound to the wrong entry point must not be registered");
     }
 
     @Test
@@ -193,7 +263,12 @@ class LoopInterceptorFactoryTest {
     }
 
     private AgenticLoopListener annotation(InterceptorType type) throws Exception {
-        return Hooks.class.getDeclaredMethod(type.name(), LoopContext.class).getAnnotation(AgenticLoopListener.class);
+        Class<?>[] parameters = switch (type) {
+            case BEFORE_TOOL_EXECUTION -> new Class<?>[]{ToolExecution.class};
+            case AFTER_TOOL_EXECUTION -> new Class<?>[]{ToolExecution.class, ToolExecuteResult.class};
+            default -> new Class<?>[]{LoopContext.class};
+        };
+        return Hooks.class.getDeclaredMethod(type.name(), parameters).getAnnotation(AgenticLoopListener.class);
     }
 
     private InterceptorResult invoke(LoopInterceptorProcessor interceptor, InterceptorType hook,
@@ -207,6 +282,8 @@ class LoopInterceptorFactoryTest {
             case BEFORE_TOOL_CALL -> interceptor.onBeforeToolCall(context);
             case BEFORE_COMPLETE -> interceptor.onBeforeComplete(context);
             case RUN_END -> interceptor.onRunEnd(execution);
+            case BEFORE_TOOL_EXECUTION, AFTER_TOOL_EXECUTION -> throw new IllegalArgumentException(
+                    "the per-call tool phases have their own entry points: " + hook);
         };
     }
 
@@ -227,6 +304,10 @@ class LoopInterceptorFactoryTest {
         InterceptorResult BEFORE_COMPLETE(LoopContext context) { return InterceptorResult.NONE; }
         @AgenticLoopListener(value = InterceptorType.RUN_END, name = "RUN_END", order = -300)
         InterceptorResult RUN_END(LoopContext context) { return InterceptorResult.NONE; }
+        @AgenticLoopListener(value = InterceptorType.BEFORE_TOOL_EXECUTION, name = "BEFORE_TOOL_EXECUTION", order = -300)
+        ToolExecuteResult BEFORE_TOOL_EXECUTION(ToolExecution call) { return null; }
+        @AgenticLoopListener(value = InterceptorType.AFTER_TOOL_EXECUTION, name = "AFTER_TOOL_EXECUTION", order = -300)
+        void AFTER_TOOL_EXECUTION(ToolExecution call, ToolExecuteResult result) { }
         @AgenticLoopListener(value = InterceptorType.LOOP_START, name = "contained", order = -300, catchErr = true)
         InterceptorResult contained(LoopContext context) { return InterceptorResult.NONE; }
     }

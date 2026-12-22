@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 工作区档位对工具准入的唯一判据：{@link ToolDefinition#executableUnderWorkspace(WorkspaceAccessMode)}。
  *
- * <p>执行期策略（{@code WorkspaceAccessToolPolicy}）与检索（{@code search_tool}）都问这一个问题，
+ * <p>执行期拦截器（{@code WorkspaceAccessInterceptor}）与检索（{@code search_tool}）都问这一个问题，
  * 所以这里锁的是「只读档只挡有副作用工具」这条边界本身：内核工具恒放行、声明 {@code hasSideEffects = false}
  * 的工具无事可挡（不论并发策略是 {@code SERIAL} 还是 {@code CONCURRENT}）、非只读档一律放行。</p>
  */

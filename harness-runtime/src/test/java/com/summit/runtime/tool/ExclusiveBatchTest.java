@@ -12,6 +12,7 @@ import com.summit.core.tool.ToolExecutionMode;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.runtime.workspace.LocalWorkspace;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -105,7 +106,6 @@ class ExclusiveBatchTest {
                         .toolRegistry(new ToolRegistry(List.of(readFile, exclusive)))
                         .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
                         .build(),
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of());
+                new DefaultLoopInterceptorProcessor(List.of()));
     }
 }

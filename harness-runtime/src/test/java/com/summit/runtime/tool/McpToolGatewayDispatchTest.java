@@ -12,6 +12,7 @@ import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -190,8 +191,7 @@ class McpToolGatewayDispatchTest {
                     .runtimeEventPublisher(new RuntimeEventPublisher(List.of(listener)))
                     .build();
             this.manager = new DefaultToolExecutionManager(context,
-                    invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                    List.of());
+                    new DefaultLoopInterceptorProcessor(List.of()));
         }
 
         private List<ToolExecuteResult> run(List<String> allowedTools, ToolCallRequest... requests) {

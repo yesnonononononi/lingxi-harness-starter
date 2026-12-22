@@ -131,6 +131,30 @@ constructed these types must be updated as listed.
   user's directory override single entries. Callers pass `new SkillConfig(List.of(root))`;
   `read_skill` accepts a path inside any configured root and still rejects everything outside them.
 
+- **One interceptor chain for everything: `RuntimeInterceptor`, `ToolInterceptor` and
+  `ToolExecutionPolicy` are gone.** The runtime used to have two unrelated chains — the reflective
+  `RuntimeInterceptor<T>` (`InvocationContext`, `InterceptorProcessor`, `DefaultInterceptorProcessor`)
+  that wrapped one tool invocation with `pre`/`after`/`onError`, the admission policies that ran
+  beside it, and the `LoopInterceptor` chain that drove the loop — with two orders, two exception
+  rules and two ways to register. Everything now goes through `LoopInterceptor`, driven by the one
+  `LoopInterceptorProcessor` bean: the per-call tool phases are the new hooks
+  `onBeforeToolExecution(ToolExecution)` (return a `ToolExecuteResult` to refuse the call, `null` to
+  admit it) and `onAfterToolExecution(ToolExecution, ToolExecuteResult)`, and
+  `DefaultToolInterceptor` (the `maxOutput` limiter), `ToolArgumentContractInterceptor` (was
+  `ToolArgumentContractPolicy`) and `WorkspaceAccessInterceptor` (was `WorkspaceAccessToolPolicy`)
+  are three `LoopInterceptor` beans. `DefaultToolExecutionManager` now takes a
+  `LoopInterceptorProcessor` instead of a processor plus a policy list, and invokes the executor
+  directly rather than through `Method.invoke` — a refusal therefore still skips the executor, the
+  `ToolCallStartEvent` and the call's timeout, and a hook failure follows `catchErr()` (logged and
+  skipped by default; the old `pre`/`after` hooks swallowed nothing and the old `onError` logged a
+  stack for every tool exception). `ToolInterceptor.OUTERMOST` became `LoopInterceptor.OUTERMOST`
+  and moved from `Integer.MIN_VALUE` to `Integer.MIN_VALUE + 1`, keeping it behind the framework's
+  control-signal guard which owns the minimum; the two refusal interceptors sit at `OUTERMOST + 1`
+  (argument contract) and `OUTERMOST + 2` (workspace tier) so nothing an application picks runs
+  ahead of them. `InterceptorType` gained `BEFORE_TOOL_EXECUTION` and `AFTER_TOOL_EXECUTION`, so
+  `@AgenticLoopListener` binds a bean method to those phases too — its signature takes
+  `ToolExecution` and returns `ToolExecuteResult`, or takes both and returns nothing.
+
 ### Compatibility with stored snapshots
 
 Field removal alone would have broken every execution persisted by a previous version: the JSON
@@ -186,19 +210,20 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
   the baseline after a rewrite. No interceptor in the framework consumes it yet.
 - Tool output truncation became observable to interceptors without loosening the budget. Each tool
   call now carries a one-shot `ToolOutputTruncationTicket` — reachable through
-  `ToolExecution.truncationTicket()` and attached by the default interceptor in `pre()` — that an
-  interceptor which has to see the full output consumes in its `after()` before the budget applies.
+  `ToolExecution.truncationTicket()` and attached by the default interceptor in
+  `onBeforeToolExecution` — that an interceptor which has to see the full output consumes in its
+  `onAfterToolExecution` before the budget applies.
   Consumption freezes the clipped result together with the identity of the text it was computed for
-  (length first, SHA-256 when the length matches), so the default interceptor's `after()` reuses that
-  result and the untouched path still pays for exactly one `Tokenizer.truncate` call. A text rewritten
+  (length first, SHA-256 when the length matches), so the default interceptor's
+  `onAfterToolExecution` reuses that result and the untouched path still pays for exactly one
+  `Tokenizer.truncate` call. A text rewritten
   after consumption — a masked secret, a trimmed output — is caught by the digest and truncated
   again, and one that now fits the budget is returned unchanged rather than clipped a second time.
-  The ticket stays on the call's own `ToolExecution`, so concurrent calls share nothing, it is dropped
-  together with the execution when an interceptor or executor throws, and a consumer must keep its own
-  failures inside `after()`: `DefaultInterceptorProcessor.doAfter` catches nothing, so a throw there
-  would skip every interceptor outside it and turn a completed tool call into a failed one. No
-  interceptor in the framework consumes a ticket yet — it exists for an application interceptor that
-  persists or reports the full output.
+  The ticket stays on the call's own `ToolExecution`, so concurrent calls share nothing, and it is
+  dropped together with the execution when an interceptor or executor throws. A consumer's own
+  failure is contained by `catchErr()`, so it cannot turn a completed tool call into a failed one.
+  No interceptor in the framework consumes a ticket yet — it exists for an application interceptor
+  that persists or reports the full output.
 - Argument contracts declared by a tool's parameter schema are paid out before execution instead
   of being advice the model may ignore. `ToolArgumentsContract` covers the call as a whole — an
   undeclared argument name is rejected where the root declared `additionalProperties: false`, and
@@ -207,9 +232,9 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
   JSON values, `minLength`/`maxLength` counted in code points, `minimum`/`maximum`, and a collection's
   `items.type`, `minItems`, `maxItems` and `uniqueItems`. An `integer` is decided by mathematical
   value, so `1.0` passes and `1.5` does not. A type mismatch is reported alone rather than dragging
-  in the enum and bound errors it implies. `ToolArgumentContractPolicy` rejects a call that breaks
-  any of this, without entering the executor, its interceptor chain or its timeout, and the error
-  result names every violation so the model can correct the call. Contracts are derived from
+  in the enum and bound errors it implies. `ToolArgumentContractInterceptor` refuses a call that
+  breaks any of this, without entering the executor, the call's timeout or the interceptors behind it,
+  and the error result names every violation so the model can correct the call. Contracts are derived from
   `parametersJsonSchema` when the definition is built, so structured `parameters`, a raw schema
   string and a remote MCP `inputSchema` are enforced alike — previously the required list was only
   collected from the annotation, leaving every raw-schema and MCP tool unvalidated.
@@ -218,9 +243,9 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
   `ToolParameterSchemaBuilder` emits one that is not on it. A new annotation property therefore
   cannot reach a model as an unkept promise: it either gains a rule or it does not compile into the
   schema.
-- `ToolInterceptor.OUTERMOST` names the order whose `after` hook must observe the result every other
-  interceptor has finished with, which is what the default truncating interceptor always meant by
-  `Integer.MIN_VALUE`.
+- `LoopInterceptor.OUTERMOST` names the order whose `onAfterToolExecution` must observe the result
+  every other interceptor has finished with, which is what the default truncating interceptor always
+  meant by `Integer.MIN_VALUE`.
 - A tool result can now carry images. `ToolExecuteResult.getImages()` / `withImages(List<ToolImage>)`
   hold `ToolImage(image, caption)` pairs; the field is excluded from `toString()`, from every JSON
   rendering and from `toolMetaData` on purpose, because a base64 payload there would flood the logs and
@@ -292,7 +317,7 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
   stop at 18 — where the rejected band used to warn at 2 and stop at 3. The counting rules are
   untouched: errors are still counted per tool name and only that same tool succeeding resets the
   streak, while refusals still accumulate per run, so retrying with a different target cannot escape
-  the budget. The old numbers predate `ToolArgumentContractPolicy`, which refuses every call whose
+  the budget. The old numbers predate `ToolArgumentContractInterceptor`, which refuses every call whose
   arguments break its own schema: a parallel batch of such calls could reach three refusals in a
   single round and cancel a workflow that was merely being corrected. `DEFAULT_TUNING` is now the one
   place the default lives, and each band stays configurable through
@@ -322,11 +347,11 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
   only bounded the total. Base64 length is counted rather than decoded bytes on purpose: decoding a
   payload just to reject it pays the cost twice.
 
-- Interceptor ordering is documented once, on `RuntimeInterceptor.order()`, as a single ascending
-  sort used by both hooks: a smaller order is closer to the outside of the call, so `pre` runs in
-  that order and `after` in reverse. The previous javadoc claimed `-1000` was the lowest legal
-  value while the default tool interceptor already returned `Integer.MIN_VALUE`, so the contract
-  and the code disagreed.
+- Interceptor ordering is documented once, on `LoopInterceptor.order()`, as a single ascending sort
+  used by every hook: a smaller order is closer to the outside of the call, so the before hooks run
+  in that order and `onAfterToolExecution` in reverse. The previous javadoc claimed `-1000` was the
+  lowest legal value while the default tool interceptor already returned `Integer.MIN_VALUE`, so the
+  contract and the code disagreed.
 - `ToolDefinition.requiredArgs` (`String[]`) became `List<ToolArgumentContract> argumentContracts`
   and then `ToolArgumentsContract argumentsContract`; `missingRequiredArgs(String)` became
   `argumentViolations(String)`. A record no longer exposes a mutable array, the root-level keywords

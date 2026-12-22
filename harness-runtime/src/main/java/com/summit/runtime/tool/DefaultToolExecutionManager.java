@@ -4,10 +4,9 @@ import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.ToolCallEndEvent;
 import com.summit.core.conversation.event.ToolCallStartEvent;
-import com.summit.core.interceptor.InterceptorProcessor;
-import com.summit.core.interceptor.InvocationContext;
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
+import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
 import lombok.Getter;
@@ -22,8 +21,11 @@ import java.util.concurrent.*;
 public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCloseable {
 
     private final ToolExecutionContext toolExecutionContext;
-    private final InterceptorProcessor<ToolExecution> interceptorProcessor;
-    private final List<ToolExecutionPolicy> executionPolicies;
+    /**
+     * The one interceptor chain of the runtime: the per-call tool phases are dispatched through the
+     * same registry as the loop phases, so an interceptor is registered once.
+     */
+    private final LoopInterceptorProcessor loopInterceptorProcessor;
     /**
      * Keep blocking tools away from the JVM-wide common pool. Virtual threads make command and
      * network I/O cheap without imposing a permanent platform-thread pool.
@@ -35,12 +37,9 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
 
 
     public DefaultToolExecutionManager(ToolExecutionContext toolExecutionContext,
-                                       InterceptorProcessor<ToolExecution> interceptorProcessor,
-                                       List<ToolExecutionPolicy> executionPolicies) {
+                                       LoopInterceptorProcessor loopInterceptorProcessor) {
         this.toolExecutionContext = toolExecutionContext;
-        this.interceptorProcessor = interceptorProcessor;
-        this.executionPolicies = executionPolicies == null ? List.of() : executionPolicies.stream()
-                .sorted(java.util.Comparator.comparingInt(ToolExecutionPolicy::order)).toList();
+        this.loopInterceptorProcessor = loopInterceptorProcessor;
     }
 
     @Override
@@ -181,7 +180,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
 
             ToolExecution toolExecution = createToolExecution(request, toolDef, toolExecuteCommand);
 
-            ToolExecuteResult result = applyPolicies(toolExecution);
+            ToolExecuteResult result = loopInterceptorProcessor.onBeforeToolExecution(toolExecution);
 
             if (result != null) { // tool has not been conducted
                 result = identified(result, request.id(), toolDef, request.requestIndex(), ToolCallStatus.REJECTED);
@@ -322,20 +321,13 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                                           ToolExecuteCommand command,
                                           ToolCallRequest request
     ) throws Throwable {
-        InvocationContext<ToolExecution> execute = InvocationContext.<ToolExecution>builder()
-                .method(ToolExecutor.class.getMethod(
-                        "execute", ToolExecution.class))
-                .target(toolDefinition.executor())
-                .context(toolExecution)
-                .build();
-
         long timeoutMillis = toolDefinition.timeout();
         if (timeoutMillis <= 0) {
-            return invokeTool(toolDefinition, toolExecution, command, execute, request);
+            return invokeTool(toolDefinition, toolExecution, command, request);
         }
         Future<ToolExecuteResult> future = toolExecutor.submit(() -> {
             try {
-                return invokeTool(toolDefinition, toolExecution, command, execute, request);
+                return invokeTool(toolDefinition, toolExecution, command, request);
             } catch (Throwable e) {
                 throw new CompletionException(e);
             }
@@ -361,9 +353,8 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
     private ToolExecuteResult invokeTool(ToolDefinition<?> toolDefinition,
                                          ToolExecution toolExecution,
                                          ToolExecuteCommand command,
-                                         InvocationContext<ToolExecution> invocation,
                                          ToolCallRequest request
-    ) throws Throwable {
+    ) {
 
         toolExecutionContext.runtimeEventPublisher().onToolCall(new ToolCallStartEvent(
                 toolExecution.getId(),
@@ -375,7 +366,9 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
                 request.requestIndex()
         ));
 
-        return (ToolExecuteResult) interceptorProcessor.proceed(invocation);
+        ToolExecuteResult result = toolDefinition.executor().execute(toolExecution);
+        loopInterceptorProcessor.onAfterToolExecution(toolExecution, result);
+        return result;
     }
 
     /**
@@ -438,14 +431,6 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         identified.setRequestIndex(requestIndex);
         identified.setStatus(identified.resolveStatus(defaultFailureStatus));
         return identified;
-    }
-
-    private ToolExecuteResult applyPolicies(ToolExecution execution) {
-        for (ToolExecutionPolicy policy : executionPolicies) {
-            ToolExecuteResult result = policy.beforeExecution(execution);
-            if (result != null) return result;
-        }
-        return null;
     }
 
 }

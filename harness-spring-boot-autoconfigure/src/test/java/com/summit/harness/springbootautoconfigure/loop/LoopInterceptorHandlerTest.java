@@ -6,6 +6,8 @@ import com.summit.core.runtime.loop.InterceptorType;
 import com.summit.core.runtime.loop.LoopContext;
 import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.runtime.loop.LoopMessages;
+import com.summit.core.tool.ToolExecuteResult;
+import com.summit.core.tool.ToolExecution;
 import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import com.summit.runtime.loop.LoopInterceptorFactory;
 import org.junit.jupiter.api.Test;
@@ -158,6 +160,26 @@ class LoopInterceptorHandlerTest {
         }
     }
 
+    @Test
+    void registersToolExecuteListenersWithTheirPerCallSignature() {
+        try (AnnotationConfigApplicationContext context = context(ToolExecuteListener.class)) {
+            LoopInterceptorFactory factory = scan(context);
+            ToolExecuteListener listener = context.getBean(ToolExecuteListener.class);
+            ToolExecution call = ToolExecution.builder().build();
+            ToolExecuteResult result = ToolExecuteResult.success("out");
+
+            ToolExecuteResult refusal = processor(factory).onBeforeToolExecution(call);
+
+            assertEquals("refused", refusal.getToolOutput());
+            assertSame(call, listener.before);
+            assertEquals(-400, factory.get().get("beforeExecute").order());
+            assertTrue(factory.get().containsKey("afterExecute"));
+
+            processor(factory).onAfterToolExecution(call, result);
+            assertSame(result, listener.after);
+        }
+    }
+
     @ParameterizedTest
     @MethodSource("invalidListeners")
     void rejectsInvalidSignaturesBeforeRegisteringThem(Class<?> listenerClass) {
@@ -170,7 +192,9 @@ class LoopInterceptorHandlerTest {
     }
 
     static Stream<Class<?>> invalidListeners() {
-        return Stream.of(NoParameters.class, TooManyParameters.class, WrongParameter.class, WrongReturn.class);
+        return Stream.of(NoParameters.class, TooManyParameters.class, WrongParameter.class, WrongReturn.class,
+                ToolExecuteWrongParameter.class, ToolExecuteWrongReturn.class,
+                AfterToolExecutionWrongArity.class);
     }
 
     @Test
@@ -328,6 +352,37 @@ class LoopInterceptorHandlerTest {
     public static class DuplicateListener {
         @AgenticLoopListener(value = InterceptorType.LOOP_END, name = "listener", order = -200)
         public InterceptorResult listen(LoopContext context) { return InterceptorResult.NONE; }
+    }
+
+    public static class ToolExecuteListener {
+        ToolExecution before;
+        ToolExecuteResult after;
+        @AgenticLoopListener(value = InterceptorType.BEFORE_TOOL_EXECUTION, name = "beforeExecute", order = -400)
+        public ToolExecuteResult beforeExecute(ToolExecution call) {
+            before = call;
+            return ToolExecuteResult.err("refused");
+        }
+        @AgenticLoopListener(value = InterceptorType.AFTER_TOOL_EXECUTION, name = "afterExecute", order = -300)
+        public void afterExecute(ToolExecution call, ToolExecuteResult result) {
+            after = result;
+        }
+    }
+
+    /** The per-call tool phases take a {@code ToolExecution}, never a {@code LoopContext}. */
+    public static class ToolExecuteWrongParameter {
+        @AgenticLoopListener(value = InterceptorType.BEFORE_TOOL_EXECUTION, name = "invalid", order = 0)
+        public ToolExecuteResult listen(LoopContext context) { return null; }
+    }
+
+    public static class ToolExecuteWrongReturn {
+        @AgenticLoopListener(value = InterceptorType.BEFORE_TOOL_EXECUTION, name = "invalid", order = 0)
+        public Object listen(ToolExecution call) { return null; }
+    }
+
+    /** The after hook rewrites the result in place, so it reports nothing back. */
+    public static class AfterToolExecutionWrongArity {
+        @AgenticLoopListener(value = InterceptorType.AFTER_TOOL_EXECUTION, name = "invalid", order = 0)
+        public void listen(ToolExecution call) { }
     }
 
     public static class Unrelated { }

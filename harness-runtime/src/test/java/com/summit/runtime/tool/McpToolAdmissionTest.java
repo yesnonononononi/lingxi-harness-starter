@@ -8,6 +8,7 @@ import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.tool.*;
 import com.summit.core.agent.ToolSpec;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -118,8 +119,7 @@ class McpToolAdmissionTest {
                         .toolRegistry(new ToolRegistry(List.of(definition)))
                         .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
                         .build(),
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of())) {
+                new DefaultLoopInterceptorProcessor(List.of()))) {
             ToolExecuteResult result = executeMCP(manager, List.of(MCP_TOOL), McpToolScope.EMPTY);
 
             assertEquals("me", result.getToolOutput());
@@ -193,8 +193,7 @@ class McpToolAdmissionTest {
                         .toolRegistry(new ToolRegistry(List.of(statics)))
                         .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
                         .build(),
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of());
+                new DefaultLoopInterceptorProcessor(List.of()));
     }
 
     /** The rejection message carries a trailing explanation; only its leading clause is asserted. */

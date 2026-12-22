@@ -3,9 +3,16 @@ package com.summit.core.runtime.loop;
 import com.summit.core.agent.Execution;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.tool.ToolExecuteResult;
+import com.summit.core.tool.ToolExecution;
 
 import java.util.List;
 
+/**
+ * Dispatcher of the interceptor chain: one method per {@link LoopInterceptor} phase.
+ *
+ * <p>Loop phases stop at the first result that stops delegation; the per-call tool phases refuse on
+ * the first non-null result and rewrite in reverse order.</p>
+ */
 public interface LoopInterceptorProcessor {
     InterceptorResult NONE = InterceptorResult.NONE;
 
@@ -26,6 +33,15 @@ public interface LoopInterceptorProcessor {
 
     default InterceptorResult onBeforeToolCall(LoopContext context) {
         return NONE;
+    }
+
+    /** @see LoopInterceptor#onBeforeToolExecution(ToolExecution) */
+    default ToolExecuteResult onBeforeToolExecution(ToolExecution call) {
+        return null;
+    }
+
+    /** @see LoopInterceptor#onAfterToolExecution(ToolExecution, ToolExecuteResult) */
+    default void onAfterToolExecution(ToolExecution call, ToolExecuteResult result) {
     }
 
     /** @see LoopInterceptor#onBeforeComplete(LoopContext) */

@@ -6,6 +6,7 @@ import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.tool.*;
 import com.summit.runtime.conversation.DefaultTokenizer;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import com.summit.runtime.tool.DefaultToolExecutionManager;
 import com.summit.runtime.tool.DefaultToolInterceptor;
 import com.summit.core.agent.ToolSpec;
@@ -84,13 +85,9 @@ class ReadSkillToolTest {
         ToolExecutionContext context = ToolExecutionContext.builder()
                 .toolRegistry(new ToolRegistry(List.of(definition)))
                 .runtimeEventPublisher(new RuntimeEventPublisher(List.of())).build();
-        DefaultToolInterceptor outputLimiter = new DefaultToolInterceptor(new DefaultTokenizer());
         try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(context,
-                invocation -> {
-                    Object result = invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext());
-                    outputLimiter.after(invocation, result);
-                    return result;
-                }, List.of())) {
+                new DefaultLoopInterceptorProcessor(
+                        List.of(new DefaultToolInterceptor(new DefaultTokenizer()))))) {
             ToolExecuteCommand command = command(root, List.of(ReadSkillTool.NAME));
             ToolExecuteResult result = manager.execute(command).getFirst();
             assertTrue(result.isSuccess(), result.getToolOutput());

@@ -15,6 +15,7 @@ import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.core.agent.ToolSpec;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -165,8 +166,7 @@ class ToolExecutionCancelTest {
 
         try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
                 context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of())) {
+                new DefaultLoopInterceptorProcessor(List.of()))) {
             List<ToolExecuteResult> results = manager.execute(ToolExecuteCommand.builder()
                     .requests(List.of(
                             new ToolCallRequest("call-0", "stopper", 0, "{}"),
@@ -228,8 +228,7 @@ class ToolExecutionCancelTest {
 
         try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
                 context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of())) {
+                new DefaultLoopInterceptorProcessor(List.of()))) {
             List<ToolExecuteResult> results = manager.execute(ToolExecuteCommand.builder()
                     .requests(List.of(
                             new ToolCallRequest("call-0", "reader", 0, "{}"),
@@ -276,8 +275,7 @@ class ToolExecutionCancelTest {
                 .runtimeEventPublisher(new RuntimeEventPublisher(List.of(listener)))
                 .build();
         return new DefaultToolExecutionManager(context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of());
+                new DefaultLoopInterceptorProcessor(List.of()));
     }
 
     private Workspace workspace() {

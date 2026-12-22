@@ -47,7 +47,7 @@ public class ToolExecution {
 
     /**
      * Truncation ticket of this single call ({@link ToolOutputTruncationTicket}). Written by the
-     * outermost tool interceptor before the executor runs; an interceptor that needs the clipping
+     * outermost loop interceptor before the executor runs; an interceptor that needs the clipping
      * about to be applied consumes it. Runtime state of one call rather than request data: the
      * generated builder still carries a setter for it, and {@link #attachTruncationTicket} is the
      * single entry point that is actually used.
@@ -58,15 +58,15 @@ public class ToolExecution {
     @ToString.Exclude
     private transient ToolOutputTruncationTicket truncationTicket;
 
-    /** The truncation ticket of this call, empty when no outermost tool interceptor attached one. */
+    /** The truncation ticket of this call, empty when no outermost interceptor attached one. */
     public Optional<ToolOutputTruncationTicket> truncationTicket() {
         return Optional.ofNullable(this.truncationTicket);
     }
 
     /**
-     * Attaches this call's truncation ticket, replacing any earlier one. Called by the outermost tool
-     * interceptor in {@code pre()}, which lives in the runtime module, so this cannot be
-     * package-private.
+     * Attaches this call's truncation ticket, replacing any earlier one. Called by the outermost
+     * interceptor in {@code onBeforeToolExecution}, which lives in the runtime module, so this cannot
+     * be package-private.
      */
     public void attachTruncationTicket(ToolOutputTruncationTicket truncationTicket) {
         this.truncationTicket = truncationTicket;

@@ -6,8 +6,10 @@ import com.summit.core.conversation.event.ToolCallEndEvent;
 import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.workspace.Workspace;
+import com.summit.core.runtime.loop.LoopInterceptor;
 import com.summit.core.tool.*;
 import com.summit.core.agent.ToolSpec;
+import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -37,10 +39,10 @@ class DefaultToolExecutionManagerPromiseTest {
                 .responseId("1234567890123456789")
                 .build();
         for (boolean bypass : List.of(true, false)) {
-            List<com.summit.core.tool.ToolExecutionPolicy> policies = bypass
-                    ? List.of(execution -> ToolExecuteResult.success("cached")) : List.of();
+            List<LoopInterceptor> interceptors = bypass
+                    ? List.of(ToolPhaseStubs.before(0, call -> ToolExecuteResult.success("cached"))) : List.of();
             try (var manager = new DefaultToolExecutionManager(context,
-                    invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()), policies)) {
+                    new DefaultLoopInterceptorProcessor(interceptors))) {
                 assertEquals(bypass ? "cached" : "written", manager.execute(command).getFirst().getToolOutput());
             }
         }
@@ -73,8 +75,8 @@ class DefaultToolExecutionManagerPromiseTest {
 
         try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(
                 context,
-                invocation -> invocation.getMethod().invoke(invocation.getTarget(), invocation.getContext()),
-                List.of(execution -> ToolExecuteResult.promise("waiting")))) {
+                new DefaultLoopInterceptorProcessor(List.of(
+                        ToolPhaseStubs.before(0, call -> ToolExecuteResult.promise("waiting")))))) {
             List<ToolExecuteResult> results = manager.execute(ToolExecuteCommand.builder()
                     .requests(List.of(new ToolCallRequest("call-1", "choice", 0, "{}")))
                     .executionId("execution-1")

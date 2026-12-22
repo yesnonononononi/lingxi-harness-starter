@@ -13,6 +13,8 @@ import com.summit.core.conversation.message.AiMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.runtime.loop.*;
 import com.summit.core.tool.ToolExecuteResult;
+import com.summit.core.tool.ToolExecution;
+import com.summit.runtime.tool.ToolPhaseStubs;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
@@ -32,13 +34,15 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>a callback that throws is logged and contained — it neither propagates to the loop nor
  *       prevents the remaining interceptors from running;</li>
  *   <li>each hook hands the original payload through untouched (context / response / results /
- *       execution), so an interceptor can never be handed a copy that the run does not use.</li>
+ *       execution / tool call), so an interceptor can never be handed a copy that the run does not use.</li>
+ *   <li>the per-call tool phases stop at the first refusal and rewrite in reverse order.</li>
  * </ul>
  */
 class DefaultLoopInterceptorProcessorTest {
 
     private static final List<String> ALL_HOOKS = List.of(
-            "loopStart", "beforeModel", "afterModel", "beforeTool", "afterTool", "beforeComplete", "loopEnd", "runEnd");
+            "loopStart", "beforeModel", "afterModel", "beforeTool", "afterTool", "beforeComplete", "loopEnd", "runEnd",
+            "beforeToolExecution", "afterToolExecution");
 
     @Test
     void interceptorsRunInAscendingOrderRegardlessOfRegistrationOrder() {
@@ -110,6 +114,16 @@ class DefaultLoopInterceptorProcessorTest {
             public InterceptorResult onRunEnd(Execution execution) {
                 throw new IllegalStateException("boom");
             }
+
+            @Override
+            public ToolExecuteResult onBeforeToolExecution(ToolExecution call) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public void onAfterToolExecution(ToolExecution call, ToolExecuteResult result) {
+                throw new IllegalStateException("boom");
+            }
         };
         DefaultLoopInterceptorProcessor processor =
                 processor(boom, counter(10, survived));
@@ -126,6 +140,8 @@ class DefaultLoopInterceptorProcessorTest {
         assertDoesNotThrow(() -> processor.onBeforeComplete(context));
         assertDoesNotThrow(() -> processor.onLoopEnd(context));
         assertDoesNotThrow(() -> processor.onRunEnd(execution));
+        assertDoesNotThrow(() -> processor.onBeforeToolExecution(ToolExecution.builder().build()));
+        assertDoesNotThrow(() -> processor.onAfterToolExecution(ToolExecution.builder().build(), null));
 
         assertEquals(ALL_HOOKS.size(), survived.get(),
                 "every hook must still reach the interceptor registered after the failing one");
@@ -137,6 +153,7 @@ class DefaultLoopInterceptorProcessorTest {
         AtomicReference<ChatResponseEntity> responseSeen = new AtomicReference<>();
         AtomicReference<List<ToolExecuteResult>> resultsSeen = new AtomicReference<>();
         AtomicReference<Execution> executionSeen = new AtomicReference<>();
+        AtomicReference<ToolExecution> callSeen = new AtomicReference<>();
         List<String> seen = new ArrayList<>();
         LoopInterceptor spy = new LoopInterceptor() {
             @Override
@@ -199,6 +216,19 @@ class DefaultLoopInterceptorProcessorTest {
                 executionSeen.set(execution);
                 return InterceptorResult.NONE;
             }
+
+            @Override
+            public ToolExecuteResult onBeforeToolExecution(ToolExecution call) {
+                seen.add("beforeToolExecution");
+                callSeen.set(call);
+                return null;
+            }
+
+            @Override
+            public void onAfterToolExecution(ToolExecution call, ToolExecuteResult result) {
+                seen.add("afterToolExecution");
+                callSeen.set(call);
+            }
         };
         DefaultLoopInterceptorProcessor processor = processor(spy);
 
@@ -215,12 +245,16 @@ class DefaultLoopInterceptorProcessorTest {
         processor.onBeforeComplete(context);
         processor.onLoopEnd(context);
         processor.onRunEnd(execution);
+        ToolExecution call = ToolExecution.builder().build();
+        processor.onBeforeToolExecution(call);
+        processor.onAfterToolExecution(call, ToolExecuteResult.success("rewritten"));
 
         assertEquals(ALL_HOOKS, seen);
         assertSame(context, contextSeen.get());
         assertSame(response, responseSeen.get());
         assertSame(results, resultsSeen.get());
         assertSame(execution, executionSeen.get());
+        assertSame(call, callSeen.get());
     }
 
     @Test
@@ -235,6 +269,8 @@ class DefaultLoopInterceptorProcessorTest {
         assertDoesNotThrow(() -> processor.onBeforeComplete(context()));
         assertDoesNotThrow(() -> processor.onLoopEnd(context()));
         assertDoesNotThrow(() -> processor.onRunEnd(execution()));
+        assertDoesNotThrow(() -> processor.onBeforeToolExecution(ToolExecution.builder().build()));
+        assertDoesNotThrow(() -> processor.onAfterToolExecution(ToolExecution.builder().build(), null));
     }
 
     @Test
@@ -351,6 +387,48 @@ class DefaultLoopInterceptorProcessorTest {
         assertDoesNotThrow(() -> LoopInterceptor.NOOP.onRunEnd(execution()));
     }
 
+    @Test
+    void theFirstRefusalEndsTheToolExecutePhaseAndRewritingRunsInReverse() {
+        List<String> seen = new ArrayList<>();
+        ToolExecuteResult refusal = ToolExecuteResult.err("refused");
+        LoopInterceptor early = ToolPhaseStubs.before(-1, call -> {
+            seen.add("early-before");
+            return refusal;
+        });
+        LoopInterceptor late = ToolPhaseStubs.before(10, call -> {
+            seen.add("late-before");
+            return ToolExecuteResult.err("late");
+        });
+        ToolExecution call = ToolExecution.builder().build();
+
+        assertSame(refusal, processor(late, early).onBeforeToolExecution(call));
+        assertEquals(List.of("early-before"), seen, "the refusal must stop the interceptors behind it");
+
+        List<String> rewritten = new ArrayList<>();
+        LoopInterceptor outer = ToolPhaseStubs.after(-1, (target, result) -> rewritten.add("outer"));
+        LoopInterceptor inner = ToolPhaseStubs.after(10, (target, result) -> rewritten.add("inner"));
+        processor(outer, inner).onAfterToolExecution(call, ToolExecuteResult.success("out"));
+
+        assertEquals(List.of("inner", "outer"), rewritten, "rewriting runs in the reverse of the order");
+    }
+
+    @Test
+    void aMandatoryToolExecuteHookFailurePropagates() {
+        IllegalStateException failure = new IllegalStateException("tool hook failed");
+        LoopInterceptor mandatory = new LoopInterceptor() {
+            public int order() { return 0; }
+            public boolean catchErr() { return false; }
+            public ToolExecuteResult onBeforeToolExecution(ToolExecution call) { throw failure; }
+            public void onAfterToolExecution(ToolExecution call, ToolExecuteResult result) { throw failure; }
+        };
+        ToolExecution call = ToolExecution.builder().build();
+
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> processor(mandatory).onBeforeToolExecution(call)));
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> processor(mandatory).onAfterToolExecution(call, null)));
+    }
+
     private static DefaultLoopInterceptorProcessor processor(LoopInterceptor... interceptors) {
         return new DefaultLoopInterceptorProcessor(List.of(interceptors));
     }
@@ -425,6 +503,17 @@ class DefaultLoopInterceptorProcessorTest {
             public InterceptorResult onRunEnd(Execution execution) {
                 calls.incrementAndGet();
                 return InterceptorResult.NONE;
+            }
+
+            @Override
+            public ToolExecuteResult onBeforeToolExecution(ToolExecution call) {
+                calls.incrementAndGet();
+                return null;
+            }
+
+            @Override
+            public void onAfterToolExecution(ToolExecution call, ToolExecuteResult result) {
+                calls.incrementAndGet();
             }
         };
     }
