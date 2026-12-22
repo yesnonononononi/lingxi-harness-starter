@@ -10,6 +10,7 @@ import com.summit.core.compact.ContextCompactRequest;
 import com.summit.core.compact.ContextUsageMetric;
 import com.summit.core.conversation.api.ChatResponseEntity;
 import com.summit.core.conversation.api.ToolCallRequest;
+import com.summit.core.conversation.event.ContextListener;
 import com.summit.core.conversation.event.ContextUpdateEvent;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.*;
@@ -91,6 +92,31 @@ class ContextUsageBaselineTest {
         }
         assertTrue(tokenizer.largestBatch <= 3, "ordinary rounds must not re-tokenize growing history");
         assertEquals(12345, execution.getTokenUsage().getTotalTokens());
+    }
+
+    @Test
+    void usageReportsGateOnRoundsSoTheFirstRoundReportsAtOnceAndRetriesNeverMoveIt() {
+        List<Integer> publishedRounds = new ArrayList<>();
+        AtomicInteger round = new AtomicInteger();
+        ContextUsageReporter usage = new ContextUsageReporter(new DefaultTokenizer(),
+                new ContextEventPublisher(List.of(new ContextListener() {
+                    @Override public int order() { return 0; }
+                    @Override public void onContextUpdated(ContextUpdateEvent event) {
+                        publishedRounds.add(round.get());
+                    }
+                })), 5);
+        Execution execution = execution(UserMessageEntity.from("context"));
+        for (int i = 1; i <= 10; i++) {
+            round.set(i);
+            execution.getMessages().add(UserMessageEntity.from("round " + i));
+            // Two attempts per round: an attempt-based gate reported on rounds 5 and 10 only, so the
+            // display stayed empty for the whole opening interval and drifted with every retry.
+            execution.incrementModelAttempts();
+            execution.incrementModelAttempts();
+            usage.afterRound(execution);
+        }
+        assertEquals(List.of(1, 5, 10), publishedRounds,
+                "the first round reports at once, then every fifth round, whatever the model retried");
     }
 
     @Test

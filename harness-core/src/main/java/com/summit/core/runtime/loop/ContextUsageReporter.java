@@ -38,7 +38,8 @@ public class ContextUsageReporter {
      * <p>Usage is telemetry for a progress display. A caller that passes zero or a negative number
      * means "no preference", not
      * "never report" — a silent reporter is indistinguishable from a broken one, so the floor keeps
-     * it publishing every round.</p>
+     * it publishing every round. The first round of an execution reports whatever the interval is,
+     * so a display never starts empty.</p>
      */
     private final int reportInterval;
 
@@ -68,8 +69,18 @@ public class ContextUsageReporter {
         this.reportInterval = Math.max(reportInterval, 1);
     }
 
+    /**
+     * Counts the round that just finished and publishes the usage when the gate opens.
+     *
+     * <p>Rounds, never model attempts: a round whose model call retried is still one round, and
+     * counting attempts let a retry both skip a scheduled notification and fire one off cadence.
+     * The first round always reports, so a run that ends before the interval still shows a usage
+     * figure rather than an empty display.</p>
+     */
     public void afterRound(Execution execution) {
-        if (execution.getModelAttempts() % reportInterval == 0) publish(execution);
+        execution.incrementCompletedRounds();
+        int round = execution.getCompletedRounds();
+        if (round == 1 || round % reportInterval == 0) publish(execution);
     }
 
     /**

@@ -41,10 +41,11 @@ public class AgentLoopProperties {
     /**
      * How many model rounds pass between two context-usage notifications.
      *
-     * <p>Usage is telemetry: it is published for the application's progress display, and publishing
-     * it on every round costs a token count of the whole conversation each time. One round of lag is
-     * invisible to a user watching a progress bar, so the interval trades a little freshness for a
-     * measurable amount of work. A value below one means every round.</p>
+     * <p>Usage is telemetry for the application's progress display. The interval buys fewer
+     * notifications, not fewer token counts: the loop's checkpoints count the context every round
+     * anyway, and the reporter only counts the messages appended since its last report. The first
+     * round of a run reports at once, then every interval rounds. A value below one means every
+     * round.</p>
      *
      * <p>Maps to lingxi.agent.loop.usage-report-interval</p>
      */

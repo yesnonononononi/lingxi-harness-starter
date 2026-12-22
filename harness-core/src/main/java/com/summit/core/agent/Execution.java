@@ -106,6 +106,14 @@ public class Execution {
     private int maxSteps;
     /** Model attempts consumed across all resumes of this execution. */
     private int modelAttempts;
+    /**
+     * Loop rounds finished by this execution, counted across resumes.
+     *
+     * <p>One round is one completed pass of the loop, whatever the model needed inside it: a retry
+     * adds to {@link #modelAttempts} and never here. The usage reporter's interval gate counts
+     * rounds, so a retry can neither skip a scheduled notification nor move the cadence.</p>
+     */
+    private int completedRounds;
     /** Last allocated response ID, including interrupted rounds, retained in execution snapshots. */
     private String lastResponseId;
 
@@ -299,6 +307,11 @@ public class Execution {
 
     public void incrementModelAttempts() {
         this.modelAttempts++;
+    }
+
+    /** Counts one finished loop round; retries inside that round never add to it. */
+    public void incrementCompletedRounds() {
+        this.completedRounds++;
     }
 
     public void resume(){
