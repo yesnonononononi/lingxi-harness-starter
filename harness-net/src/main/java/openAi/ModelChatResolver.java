@@ -1,7 +1,5 @@
 package openAi;
 
-
-
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
@@ -10,17 +8,18 @@ import com.summit.core.exception.NonRetriableModelException;
 import com.summit.core.exception.RetriableModelException;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import com.summit.core.model.streaming.StreamingHandler;
-import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.loop.suspension.ExecutionInterruptedException;
 import lombok.AccessLevel;
 import lombok.Data;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import sse.SseEventReader;
+import sse.SseFrame;
 import transport.ModelEndpoints;
 import transport.ProviderErrors;
 import transport.RequestTarget;
-import sse.SseEventReader;
-import sse.SseFrame;
+import transport.StreamingSession;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -33,9 +32,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 
-
+/**
+ * Sends one OpenAI-compatible chat request and turns the response into a framework entity.
+ *
+ * <p>A synchronous call reads the whole body; a streamed one opens a {@link StreamingSession} and
+ * returns as soon as the stream is open, so the caller can cancel it while it is still being read.</p>
+ */
 @RequiredArgsConstructor
 public class ModelChatResolver {
 
@@ -76,13 +79,20 @@ public class ModelChatResolver {
         }
     }
 
+    /**
+     * Sends the request. A streamed configuration delivers its response to the handler and returns
+     * {@code null}; a synchronous one returns the response directly.
+     *
+     * @param httpClient                       client the request is sent with
+     * @param modelConfig                      connection and generation settings of this call
+     * @param chatRequestEntity                conversation snapshot to send
+     * @param streamingModelResponseHandler    callbacks of a streamed call; unused when synchronous
+     * @return the response of a synchronous call, {@code null} for a streamed one
+     */
     public ChatResponseEntity resolve(HttpClient httpClient,
                                       TextModelConfig modelConfig,
                                       ChatRequestEntity chatRequestEntity,
-                                      ExecutionControlSignal signal,
-                                      StreamingChatResponseHandler streamingModelResponseHandler
-
-    ) {
+                                      StreamingChatResponseHandler streamingModelResponseHandler) {
 
         boolean stream = modelConfig.isStream();
 
@@ -101,7 +111,7 @@ public class ModelChatResolver {
         try {
 
             if (stream) {
-                this.streaming(httpClient, httpRequest, signal, streamingModelResponseHandler,modelConfig);
+                this.streaming(httpClient, httpRequest, streamingModelResponseHandler, modelConfig);
                 return null;
             }
 
@@ -127,12 +137,26 @@ public class ModelChatResolver {
         }
     }
 
-    public void streaming(HttpClient httpClient,
-                          HttpRequest httpRequest,
-                          ExecutionControlSignal signal,
-                          StreamingChatResponseHandler streamingModelResponseHandler,
-                          TextModelConfig modelConfig
-    ) throws IOException, InterruptedException {
+    /**
+     * Opens the stream and returns; the session reports the assembled response or the failure.
+     */
+    private void streaming(HttpClient httpClient,
+                           HttpRequest httpRequest,
+                           StreamingChatResponseHandler streamingModelResponseHandler,
+                           TextModelConfig modelConfig
+    ) {
+        String target = targetOf(modelConfig, httpRequest);
+        new StreamingSession(httpClient, streamingModelResponseHandler, JSON, PREFIX, target,
+                (body, handle) -> readStream(body, handle, modelConfig, streamingModelResponseHandler, target))
+                .start(httpRequest);
+    }
+
+    /** Reads the chat-completions event stream into one response. */
+    private ChatResponseEntity readStream(InputStream streamBody,
+                                          StreamingHandler handle,
+                                          TextModelConfig modelConfig,
+                                          StreamingChatResponseHandler streamingModelResponseHandler,
+                                          String target) throws IOException {
 
         TreeMap<Integer, StreamingBuffer> toolCallBuffer = new TreeMap<>();
 
@@ -142,38 +166,17 @@ public class ModelChatResolver {
 
         StringBuilder thinking = new StringBuilder();
 
-        checkInterruption(signal, null);
-
-        HttpResponse<InputStream> streamHttpResponse;
-
-        try {
-            streamHttpResponse = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new ExecutionInterruptedException(ExecutionInterruptedException.Kind.CANCEL, "Model stream interrupted");
-        }
-        StreamingHandler streamingHandler = buildStreamingHandler(streamHttpResponse);
-
         String finishReason = null;
 
-        if (streamHttpResponse.statusCode() != 200) {
-            try (InputStream body = streamHttpResponse.body()) {
-                String errorBody = new String(body.readAllBytes(), StandardCharsets.UTF_8);
-                throw ProviderErrors.failure(PREFIX, streamHttpResponse.statusCode(), errorBody, JSON,
-                        targetOf(modelConfig, httpRequest));
-            }
-        }
+        boolean done = false, receivedChoice = false;
 
         try (SseEventReader reader = new SseEventReader(
-                new InputStreamReader(streamHttpResponse.body(), StandardCharsets.UTF_8))) {
+                new InputStreamReader(streamBody, StandardCharsets.UTF_8))) {
 
-            boolean done = false, receivedChoice = false;
-
-            checkInterruption(signal, streamingHandler);
             while (true) {
                 ChatCompletionResponse.Choice choice;
 
-                checkInterruption(signal, streamingHandler);
+                checkInterruption(handle);
 
                 Optional<SseFrame> next = reader.next();
                 if (next.isEmpty()) break;
@@ -191,10 +194,8 @@ public class ModelChatResolver {
 
                 ChatCompletionResponse response = JSON.readValue(payload, ChatCompletionResponse.class);
                 if (response.getError() != null && !response.getError().isNull()) {
-                    throw ProviderErrors.streamFailure(PREFIX, response.getError(),
-                            targetOf(modelConfig, httpRequest));
+                    throw ProviderErrors.streamFailure(PREFIX, response.getError(), target);
                 }
-
 
                 ChatCompletionResponse.Usage usage = response.getUsage();
                 if (usage != null) {
@@ -208,11 +209,9 @@ public class ModelChatResolver {
                 choice = choices.getFirst();
                 receivedChoice = true;
 
-
                 if (choice.getFinishReason() != null) {
                     finishReason = choice.getFinishReason();
                 }
-
 
                 ChatCompletionResponse.Choice.Delta delta = choice.getDelta();
                 if (delta == null) continue;
@@ -220,16 +219,15 @@ public class ModelChatResolver {
                 String reasoningContent = delta.getReasoningContent();
                 List<ChatCompletionResponse.Choice.Delta.ToolCallDelta> toolCalls = delta.getToolCalls();
 
-
                 if (content != null && !content.isEmpty()) {
                     text.append(content);
-                    streamingModelResponseHandler.onPartialResponse(content, streamingHandler);
-                    checkInterruption(signal, streamingHandler);
+                    streamingModelResponseHandler.onPartialResponse(content, handle);
+                    checkInterruption(handle);
                 }
                 if (reasoningContent != null && !reasoningContent.isEmpty() && modelConfig.isReturnThinking()) {
                     thinking.append(reasoningContent);
-                    streamingModelResponseHandler.onPartialThinking(reasoningContent, streamingHandler);
-                    checkInterruption(signal, streamingHandler);
+                    streamingModelResponseHandler.onPartialThinking(reasoningContent, handle);
+                    checkInterruption(handle);
                 }
 
                 if (toolCalls != null && !toolCalls.isEmpty()) {
@@ -247,26 +245,18 @@ public class ModelChatResolver {
                         if (name != null) buffer.setName(name);
                         buffer.appendArguments(arguments);
 
-                        streamingModelResponseHandler.onPartialToolCall(index, toolCallId, name, arguments, streamingHandler);
-                        checkInterruption(signal, streamingHandler);
+                        streamingModelResponseHandler.onPartialToolCall(index, toolCallId, name, arguments, handle);
+                        checkInterruption(handle);
                     }
                 }
-
-
             }
-
-            checkInterruption(signal, streamingHandler);
-            if (!receivedChoice || (!done && (finishReason == null || finishReason.isBlank()))) {
-                throw new EOFException("Model stream ended before completion");
-            }
-
-        } catch (IOException e) {
-            checkInterruption(signal, streamingHandler);
-            throw new RetriableModelException(e.getMessage(), e);
         }
 
-        checkInterruption(signal, streamingHandler);
-        end(completionResponse, text, thinking, toolCallBuffer, finishReason, streamingModelResponseHandler);
+        checkInterruption(handle);
+        if (!receivedChoice || (!done && (finishReason == null || finishReason.isBlank()))) {
+            throw new EOFException("Model stream ended before completion");
+        }
+        return finish(completionResponse, text, thinking, toolCallBuffer, finishReason);
     }
 
     /** Names the model and endpoint a request went to, so a failed call stays locatable. */
@@ -274,24 +264,20 @@ public class ModelChatResolver {
         return RequestTarget.describe(modelConfig.getModelName(), request.uri());
     }
 
-    private static void checkInterruption(ExecutionControlSignal signal, StreamingHandler streamingHandler) {
-        if (signal != null) signal.checkInterruption();
-        if (Thread.currentThread().isInterrupted() || (streamingHandler != null && streamingHandler.isCancelled())) {
+    private static void checkInterruption(StreamingHandler handle) {
+        if (Thread.currentThread().isInterrupted() || handle.isCancelled()) {
             throw new ExecutionInterruptedException(ExecutionInterruptedException.Kind.CANCEL, "Model stream cancelled");
         }
     }
 
-    private void end(ChatCompletionResponse completionResponse,
-                     StringBuilder text,
-                     StringBuilder thinking,
-                     TreeMap<Integer, StreamingBuffer> toolCallBuffer,
-                     String finishReason,
-                     StreamingChatResponseHandler streamingModelResponseHandler
-    ){
-        this.aggregateResult(completionResponse,text,thinking,toolCallBuffer,finishReason);
-        streamingModelResponseHandler.onFinalResponse(responseSerializer.serialize(completionResponse));
+    private ChatResponseEntity finish(ChatCompletionResponse completionResponse,
+                                      StringBuilder text,
+                                      StringBuilder thinking,
+                                      TreeMap<Integer, StreamingBuffer> toolCallBuffer,
+                                      String finishReason) {
+        aggregateResult(completionResponse, text, thinking, toolCallBuffer, finishReason);
+        return responseSerializer.serialize(completionResponse);
     }
-
 
     private void aggregateResult(ChatCompletionResponse completionResponse,
                                  StringBuilder text,
@@ -325,28 +311,4 @@ public class ModelChatResolver {
 
         first.setFinishReason(finishReason);
     }
-
-
-    private static StreamingHandler buildStreamingHandler(HttpResponse<InputStream> streamHttpResponse) {
-        AtomicBoolean canceled = new AtomicBoolean(false);
-
-        return new StreamingHandler() {
-
-            @Override
-            public void cancel() {
-                if (!canceled.compareAndSet(false, true)) return;
-                try {
-                    streamHttpResponse.body().close();
-                } catch (IOException ignore) {
-                }
-            }
-
-            @Override
-            public boolean isCancelled() {
-                return canceled.get();
-            }
-        };
-    }
-
-
 }

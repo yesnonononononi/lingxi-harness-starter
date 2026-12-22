@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import transport.ModelEndpoints;
 import transport.ProviderErrors;
 import transport.RequestTarget;
+import transport.StreamingSession;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
@@ -56,8 +57,8 @@ public class AnthropicChatModel implements ChatModel {
             handler.onError(error);
             return;
         }
-        new AnthropicStreaming(httpClient, JSON, handler, modelConfig.isReturnThinking(), built.thinkingBinding(),
-                built.target())
+        new StreamingSession(httpClient, handler, JSON, "Anthropic request", built.target(),
+                new AnthropicStreaming(JSON, handler, modelConfig.isReturnThinking(), built.thinkingBinding())::read)
                 .start(built.http());
     }
 

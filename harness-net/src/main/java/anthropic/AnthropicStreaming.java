@@ -15,108 +15,45 @@ import sse.SseFrame;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.atomic.AtomicReference;
 
-/** Reads one Messages API stream and emits framework callbacks. */
-final class AnthropicStreaming implements StreamingHandler {
-    private enum State { ACTIVE, CANCELLED, FINISHED }
+/**
+ * Assembles one Messages API stream into a framework response.
+ *
+ * <p>The session owns the thread, the cancellation state and the mapping of a failed exchange onto
+ * the retry contract; this class owns the protocol. Anthropic sends content blocks that open, stream
+ * deltas and close, and the response is the message document those blocks add up to.</p>
+ */
+final class AnthropicStreaming {
 
-    private final HttpClient client;
     private final ObjectMapper mapper;
     private final StreamingChatResponseHandler handler;
     private final boolean returnThinking;
     private final String thinkingBinding;
-    private final String target;
-    private final AtomicReference<State> state = new AtomicReference<>(State.ACTIVE);
-    private final AtomicReference<InputStream> body = new AtomicReference<>();
-    private Thread worker;
 
-    AnthropicStreaming(HttpClient client, ObjectMapper mapper, StreamingChatResponseHandler handler,
-                       boolean returnThinking, String thinkingBinding, String target) {
-        this.client = client;
+    AnthropicStreaming(ObjectMapper mapper, StreamingChatResponseHandler handler, boolean returnThinking,
+                       String thinkingBinding) {
         this.mapper = mapper;
         this.handler = handler;
         this.returnThinking = returnThinking;
         this.thinkingBinding = thinkingBinding;
-        this.target = target;
     }
 
-    void start(HttpRequest request) {
-        worker = Thread.ofVirtual().unstarted(() -> run(request));
-        handler.onStreamStart(this);
-        if (!isCancelled()) worker.start();
-    }
-
-    @Override
-    public void cancel() {
-        if (!state.compareAndSet(State.ACTIVE, State.CANCELLED)) return;
-        worker.interrupt();
-        InputStream input = body.getAndSet(null);
-        if (input != null) {
-            try {
-                input.close();
-            } catch (IOException ignored) {
-                // The request is already cancelled.
-            }
-        }
-    }
-
-    @Override
-    public boolean isCancelled() {
-        return state.get() == State.CANCELLED;
-    }
-
-    private void run(HttpRequest request) {
-        if (isCancelled()) return;
-        ChatResponseEntity result;
-        try {
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream input = response.body()) {
-                body.set(input);
-                if (isCancelled()) return;
-                if (response.statusCode() != 200) {
-                    // Read the error document: a 429 carrying a billing code is terminal, and that
-                    // decision cannot be made from the status alone.
-                    String errorBody = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-                    AnthropicChatModel.checkStatus(response.statusCode(), errorBody, mapper, target);
-                }
-                result = read(input);
-            } finally {
-                body.set(null);
-            }
-        } catch (JsonProcessingException error) {
-            fail(new NonRetriableModelException("Invalid Anthropic stream JSON", error));
-            return;
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            fail(new NonRetriableModelException("Anthropic stream interrupted", error));
-            return;
-        } catch (IOException error) {
-            fail(new RetriableModelException("Anthropic stream transport failed", error));
-            return;
-        } catch (RuntimeException | Error error) {
-            fail(error);
-            return;
-        }
-        if (state.compareAndSet(State.ACTIVE, State.FINISHED)) handler.onFinalResponse(result);
-    }
-
-    private void fail(Throwable error) {
-        if (state.compareAndSet(State.ACTIVE, State.FINISHED)) handler.onError(error);
-    }
-
-    private ChatResponseEntity read(InputStream input) throws IOException {
-        MessageBuffer message = new MessageBuffer();
+    /**
+     * Reads the event stream up to {@code message_stop}.
+     *
+     * @param input  the response body, positioned at the first frame
+     * @param handle cancel handle of the session that opened this stream
+     * @return the assembled message
+     */
+    ChatResponseEntity read(InputStream input, StreamingHandler handle) throws IOException {
+        MessageBuffer message = new MessageBuffer(handle);
         try (SseEventReader reader = new SseEventReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
-            while (!isCancelled()) {
+            while (!handle.isCancelled()) {
                 Optional<SseFrame> next = reader.next();
                 if (next.isEmpty()) break;
                 SseFrame frame = next.get();
@@ -130,10 +67,15 @@ final class AnthropicStreaming implements StreamingHandler {
     }
 
     private final class MessageBuffer {
+        private final StreamingHandler handle;
         private final Map<Integer, Block> active = new HashMap<>();
         private final Map<Integer, ObjectNode> completed = new TreeMap<>();
         private ObjectNode response;
         private int nextToolIndex;
+
+        MessageBuffer(StreamingHandler handle) {
+            this.handle = handle;
+        }
 
         boolean accept(JsonNode event) throws JsonProcessingException {
             switch (event.path("type").asText()) {
@@ -162,7 +104,7 @@ final class AnthropicStreaming implements StreamingHandler {
             }
             if (tool) {
                 handler.onPartialToolCall(block.toolIndex, content.path("id").asText(),
-                        content.path("name").asText(), null, AnthropicStreaming.this);
+                        content.path("name").asText(), null, handle);
             } else {
                 emitText(content.path("text").asText(), false);
                 emitText(content.path("thinking").asText(), true);
@@ -192,7 +134,7 @@ final class AnthropicStreaming implements StreamingHandler {
                     String part = delta.path("partial_json").asText();
                     if (block.toolIndex < 0) throw invalid("tool input delta outside a tool block");
                     block.fragments.append(part);
-                    handler.onPartialToolCall(block.toolIndex, null, null, part, AnthropicStreaming.this);
+                    handler.onPartialToolCall(block.toolIndex, null, null, part, handle);
                 }
                 default -> { }
             }
@@ -230,12 +172,12 @@ final class AnthropicStreaming implements StreamingHandler {
             response.putArray("content").addAll(completed.values());
             return ResponseSerializer.serialize(response, mapper, returnThinking, thinkingBinding);
         }
-    }
 
-    private void emitText(String text, boolean thinking) {
-        if (text.isEmpty() || isCancelled()) return;
-        if (!thinking) handler.onPartialResponse(text, this);
-        else if (returnThinking) handler.onPartialThinking(text, this);
+        private void emitText(String text, boolean thinking) {
+            if (text.isEmpty() || handle.isCancelled()) return;
+            if (!thinking) handler.onPartialResponse(text, handle);
+            else if (returnThinking) handler.onPartialThinking(text, handle);
+        }
     }
 
     private static int index(JsonNode event) {
