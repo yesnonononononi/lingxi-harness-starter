@@ -33,14 +33,15 @@ import java.util.*;
  * a legal transition to make, and snapshots persisted while an execution was already terminal must
  * still decode. Ordinary runtime code should use the checked variants.</p>
  *
- * <p>{@code writeToolExecuted} and {@code mcpConfig} are retired: snapshots written before their
- * removal still carry the key, so they are ignored by name instead of failing snapshot restore.</p>
+ * <p>{@code writeToolExecuted}, {@code mcpConfig} and {@code thinking} are retired: snapshots written
+ * before their removal still carry the key, so they are ignored by name instead of failing snapshot
+ * restore.</p>
  */
 @Builder
 @Jacksonized
 @ToString
 @Data
-@JsonIgnoreProperties({"writeToolExecuted", "mcpConfig"})
+@JsonIgnoreProperties({"writeToolExecuted", "mcpConfig", "thinking"})
 public class Execution {
     /** The unique identifier for the execution. */
     private String id;
@@ -99,8 +100,6 @@ public class Execution {
     private String cancellationReason;
 
     private String errorMessage;
-    /** require thinking text or not */
-    private boolean thinking;
     /** require streaming or not */
     private boolean streaming;
 

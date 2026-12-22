@@ -316,7 +316,6 @@ class ModelInvocationAttemptTest {
                     .signal(original.signal())
                     .streamingChatResponseHandler(customHandler)
                     .streaming(original.streaming())
-                    .thinking(original.thinking())
                     .runtimeEventPublisher(original.runtimeEventPublisher())
                 .agentEventPublisher(original.agentEventPublisher())
                     .retryConfig(original.retryConfig())

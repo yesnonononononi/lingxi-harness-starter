@@ -22,7 +22,6 @@ public class ModelOptions {
     private Integer maxTokens;
     @Builder.Default
     private boolean stream = false;
-    private Map<String, String> thinking;
     @JsonProperty("stream_options")
     private Map<String, Boolean> streamOptions;
     @Builder.Default

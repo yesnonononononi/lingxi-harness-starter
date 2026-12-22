@@ -175,7 +175,7 @@ class ExecutionJsonTest {
                 .executionState(ExecutionState.SUSPENDED).createAt(timestamp).startAt(timestamp)
                 .completedAt(timestamp).messages(messages).aiMessage(ai)
                 .tokenUsage(new TokenUsageEntity(12, new TokenUsageEntity.InputTokens(8, 3),
-                        new TokenUsageEntity.OutputTokens(4, 2))).thinking(true).streaming(true)
+                        new TokenUsageEntity.OutputTokens(4, 2))).streaming(true)
                 .maxSteps(9).errorMessage("example")
                 .agentRequest(AgentRequest.builder()
                         .contextSpec(ContextSpec.builder()

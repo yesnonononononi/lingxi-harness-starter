@@ -101,6 +101,17 @@ class ProviderWireContractTest {
         }
     }
 
+    @Test
+    void openAiBodyStaysStandardWhateverTheProviderName() throws Exception {
+        try (Endpoint endpoint = new Endpoint()) {
+            call(endpoint, config(endpoint, "deepseek-reasoner", CHAT).build(), false,
+                    List.of(UserMessageEntity.from("question")), false);
+            JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
+            assertNotNull(request);
+            assertFalse(request.has("thinking"), "the OpenAI body carries no provider-specific field");
+        }
+    }
+
     /** Complete endpoints: a configuration names the URL it is requested at, and this fixture serves both wire shapes. */
     private static final String CHAT = "/v1/chat/completions";
     private static final String MESSAGES = "/v1/messages";

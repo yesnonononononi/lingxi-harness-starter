@@ -87,7 +87,6 @@ public class ModelRequestFactory {
                         .build())
                 .retryConfig(retryConfig)
                 .invocationUsage(invocationUsage)
-                .thinking(execution.isThinking())
                 .runtimeEventPublisher(context.getRuntimeEventPublisher())
                 .agentEventPublisher(context.getAgentEventPublisher())
                 .streaming(execution.isStreaming());

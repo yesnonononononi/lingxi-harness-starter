@@ -13,7 +13,6 @@ import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 
@@ -31,9 +30,6 @@ public class RequestBodyFactory {
                     .model(modelConfig.getModelName())
                     .maxTokens(modelConfig.getMaxTokens())
                     .messages(jsonNodes)
-                    .thinking(modelConfig.getModelName() != null
-                            && modelConfig.getModelName().toLowerCase(Locale.ROOT).contains("deepseek")
-                            ? Map.of("type", modelConfig.isReturnThinking() ? "enabled" : "disabled") : null)
                     .reasoningEffort(modelConfig.getReasoningEffort())
                     .streamOptions(modelConfig.isStream() ? Map.of("include_usage", true) : null)
                     .tools(toolsOf(chatRequestEntity.getTools()))

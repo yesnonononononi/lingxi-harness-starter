@@ -22,7 +22,6 @@ public record ModelChatCommand(
         ExecutionControlSignal signal,
         StreamingModelResponseHandler streamingChatResponseHandler,
         boolean streaming,
-        boolean thinking,
         RuntimeEventPublisher runtimeEventPublisher,
         AgentEventPublisher agentEventPublisher,
         ModelRetryConfig retryConfig,
