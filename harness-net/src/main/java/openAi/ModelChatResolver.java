@@ -2,8 +2,6 @@ package openAi;
 
 
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conversation.api.ChatRequestEntity;
@@ -19,6 +17,8 @@ import lombok.Data;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import transport.ModelEndpoints;
+import transport.ProviderErrors;
+import transport.RequestTarget;
 import sse.SseEventReader;
 import sse.SseFrame;
 import java.io.EOFException;
@@ -30,10 +30,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -41,16 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RequiredArgsConstructor
 public class ModelChatResolver {
 
-    /**
-     * Provider error codes that mean "the account cannot spend anymore".
-     *
-     * <p>They arrive on a 429 next to genuine rate limits, so the status alone cannot separate them.
-     * The retired {@code ProviderErrorMapper} carried the same list; losing it made a quota
-     * exhaustion look retriable and charged the account for a second attempt.</p>
-     */
-    private static final Set<String> QUOTA_ERROR_CODES = Set.of("insufficient_quota",
-            "billing_hard_limit_reached", "billing_error", "organization_usage_limit_exceeded",
-            "usage_limit_exceeded");
+    /** What a failure names; the model and endpoint follow it. */
+    private static final String PREFIX = "Model request";
 
     private final RequestBodyFactory requestBodyFactory;
     private final ObjectMapper JSON;
@@ -127,7 +117,7 @@ public class ModelChatResolver {
                 return responseEntity;
             }
 
-            throw statusError(statusCode, body);
+            throw ProviderErrors.failure(PREFIX, statusCode, body, JSON, targetOf(modelConfig, httpRequest));
 
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
@@ -169,7 +159,8 @@ public class ModelChatResolver {
         if (streamHttpResponse.statusCode() != 200) {
             try (InputStream body = streamHttpResponse.body()) {
                 String errorBody = new String(body.readAllBytes(), StandardCharsets.UTF_8);
-                throw statusError(streamHttpResponse.statusCode(), errorBody);
+                throw ProviderErrors.failure(PREFIX, streamHttpResponse.statusCode(), errorBody, JSON,
+                        targetOf(modelConfig, httpRequest));
             }
         }
 
@@ -200,7 +191,8 @@ public class ModelChatResolver {
 
                 ChatCompletionResponse response = JSON.readValue(payload, ChatCompletionResponse.class);
                 if (response.getError() != null && !response.getError().isNull()) {
-                    throw new RetriableModelException("OpenAI-compatible stream returned an error event", null);
+                    throw ProviderErrors.streamFailure(PREFIX, response.getError(),
+                            targetOf(modelConfig, httpRequest));
                 }
 
 
@@ -277,44 +269,9 @@ public class ModelChatResolver {
         end(completionResponse, text, thinking, toolCallBuffer, finishReason, streamingModelResponseHandler);
     }
 
-    /**
-     * Classifies a failed HTTP response.
-     *
-     * <p>A 429 is normally a rate limit, which a retry can ride out. It is also how OpenAI reports a
-     * spent quota ({@code insufficient_quota}, {@code billing_*}), and that is a terminal state: the
-     * account is out of budget, so retrying spends money on a request that cannot succeed. The
-     * provider's own error code therefore wins over the status class.</p>
-     */
-    private RuntimeException statusError(int status, String body) {
-        String message = "Model request failed with HTTP " + status + ": " + body;
-        if (status == 429 && quotaExhausted(body)) {
-            return new NonRetriableModelException(message, null);
-        }
-        if (status == 408 || status == 429 || status >= 500) {
-            return new RetriableModelException(message, null);
-        }
-        return new NonRetriableModelException(message, null);
-    }
-
-    /** @return whether the error body names an exhausted quota or a billing limit */
-    private boolean quotaExhausted(String body) {
-        if (body == null || body.isBlank()) return false;
-        JsonNode root;
-        try {
-            root = JSON.readTree(body);
-        } catch (JsonProcessingException malformed) {
-            // Not a provider error document: fall back to classifying by status alone.
-            return false;
-        }
-        if (root == null) return false;
-        JsonNode error = root.path("error");
-        return isQuotaCode(error.path("type").asText(null)) || isQuotaCode(error.path("code").asText(null));
-    }
-
-    private static boolean isQuotaCode(String candidate) {
-        if (candidate == null || candidate.isBlank()) return false;
-        String code = candidate.strip().toLowerCase(Locale.ROOT);
-        return QUOTA_ERROR_CODES.contains(code) || code.startsWith("billing_");
+    /** Names the model and endpoint a request went to, so a failed call stays locatable. */
+    private static String targetOf(TextModelConfig modelConfig, HttpRequest request) {
+        return RequestTarget.describe(modelConfig.getModelName(), request.uri());
     }
 
     private static void checkInterruption(ExecutionControlSignal signal, StreamingHandler streamingHandler) {

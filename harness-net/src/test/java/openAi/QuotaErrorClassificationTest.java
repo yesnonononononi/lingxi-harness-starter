@@ -164,9 +164,9 @@ class QuotaErrorClassificationTest {
         assertTrue(failure.getMessage().contains("upstream gateway unavailable"), failure.getMessage());
     }
 
-    /** A rejected request body is explained once; the log line keeps as much of it as it wants. */
+    /** A rejected request body is explained once, and bounded: endless provider text cannot reach a UI line whole. */
     @Test
-    void anthropicKeepsAnEndlessErrorDetailWhole() {
+    void anthropicBoundsAnEndlessErrorDetail() {
         status.set(400);
         String detail = "x".repeat(2000);
         body.set("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\""
@@ -174,9 +174,10 @@ class QuotaErrorClassificationTest {
 
         NonRetriableModelException failure = assertThrows(NonRetriableModelException.class, this::anthropicCall);
 
-        assertTrue(failure.getMessage().endsWith(detail), "the provider's text is reported whole, never trimmed here");
-        assertTrue(failure.getMessage().startsWith("Anthropic request failed with HTTP 400 [model=claude-sonnet-4-6, endpoint="),
-                failure.getMessage());
+        String message = failure.getMessage();
+        assertTrue(message.contains("invalid_request_error: xxx"), message);
+        assertTrue(message.endsWith("..."), message);
+        assertTrue(message.length() < 500, "the provider's text stays bounded: " + message.length());
     }
 
     @Test

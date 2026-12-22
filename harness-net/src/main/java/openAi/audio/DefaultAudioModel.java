@@ -16,9 +16,9 @@ import com.summit.core.model.audio.Transcription;
 import com.summit.core.model.audio.TranscriptionOptions;
 import lombok.RequiredArgsConstructor;
 import openAi.transport.MultipartBody;
-import openAi.transport.ModelHttpErrors;
 import openAi.transport.OpenAiRequests;
 import transport.ModelEndpoints;
+import transport.ProviderErrors;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
@@ -130,7 +130,7 @@ public class DefaultAudioModel implements AudioModel {
             HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
             int status = response.statusCode();
             if (status < 200 || status >= 300) {
-                throw ModelHttpErrors.failure(LABEL, operation, status, new String(response.body()), mapper);
+                throw ProviderErrors.failure(LABEL + " " + operation, status, new String(response.body()), mapper, null);
             }
             return response.body();
         } catch (IOException error) {
@@ -144,7 +144,7 @@ public class DefaultAudioModel implements AudioModel {
     private String send(String operation, HttpRequest request) {
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            ModelHttpErrors.throwIfFailed(LABEL, operation, response.statusCode(), response.body(), mapper);
+            ProviderErrors.throwIfFailed(LABEL + " " + operation, response.statusCode(), response.body(), mapper, null);
             return response.body();
         } catch (IOException error) {
             throw new RetriableModelException("Audio " + operation + " transport failed", error);

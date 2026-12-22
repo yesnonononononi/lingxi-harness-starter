@@ -66,27 +66,28 @@ class ImageErrorMessageTest {
 
         NonRetriableModelException failure = assertThrows(NonRetriableModelException.class, this::generate);
 
-        assertEquals(GENERATION_FAILED + "400: Your request was rejected by the safety system", failure.getMessage());
+        assertEquals(GENERATION_FAILED + "400: invalid_request_error: Your request was rejected by the safety system",
+                failure.getMessage());
     }
 
     @Test
-    void aBodyWithoutAnErrorMessageFallsBackToTheStatusOnlyMessage() {
+    void aBodyWithoutAnErrorMessageReportsTheProviderCode() {
         status.set(400);
         body.set("{\"error\":{\"type\":\"invalid_request_error\",\"code\":\"invalid_size\"}}");
 
         NonRetriableModelException failure = assertThrows(NonRetriableModelException.class, this::generate);
 
-        assertEquals(GENERATION_FAILED + "400", failure.getMessage());
+        assertEquals(GENERATION_FAILED + "400: invalid_size", failure.getMessage());
     }
 
     @Test
-    void anUnparseableBodyFallsBackToTheStatusOnlyMessage() {
+    void anUnparseableBodyIsEchoedBehindTheStatus() {
         status.set(502);
         body.set("<html><body>Bad gateway</body></html>");
 
         RetriableModelException failure = assertThrows(RetriableModelException.class, this::generate);
 
-        assertEquals(GENERATION_FAILED + "502", failure.getMessage());
+        assertEquals(GENERATION_FAILED + "502: <html><body>Bad gateway</body></html>", failure.getMessage());
     }
 
     @Test

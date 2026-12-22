@@ -16,10 +16,10 @@ import com.summit.core.model.image.ImageGenerationOptions;
 import com.summit.core.model.image.ImageModel;
 import lombok.RequiredArgsConstructor;
 import openAi.transport.MultipartBody;
-import openAi.transport.ModelHttpErrors;
 import openAi.transport.OpenAiRequests;
 import org.jspecify.annotations.NonNull;
 import transport.ModelEndpoints;
+import transport.ProviderErrors;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
@@ -177,7 +177,7 @@ public class DefaultImageModel implements ImageModel {
 
     private String doSend(String operation, HttpRequest request) throws IOException, InterruptedException {
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-        ModelHttpErrors.throwIfFailed(LABEL, operation, response.statusCode(), response.body(), mapper);
+        ProviderErrors.throwIfFailed(LABEL + " " + operation, response.statusCode(), response.body(), mapper, null);
         return response.body();
     }
 
