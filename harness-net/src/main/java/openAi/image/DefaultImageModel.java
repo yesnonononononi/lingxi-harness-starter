@@ -16,9 +16,9 @@ import com.summit.core.model.image.ImageGenerationOptions;
 import com.summit.core.model.image.ImageModel;
 import lombok.RequiredArgsConstructor;
 import openAi.transport.MultipartBody;
-import openAi.transport.OpenAiRequests;
 import org.jspecify.annotations.NonNull;
 import transport.ModelEndpoints;
+import transport.ModelHttpRequests;
 import transport.ProviderErrors;
 
 import java.io.IOException;
@@ -170,8 +170,9 @@ public class DefaultImageModel implements ImageModel {
 
     private HttpRequest buildRequest(String operation, String contentType, HttpRequest.BodyPublisher body,
                                      java.util.Map<String, String> requestHeaders) {
-        return OpenAiRequests.post(modelConfig, ModelEndpoints.resolve(modelConfig, LABEL),
-                contentType, DEFAULT_TIMEOUT, requestHeaders)
+        return ModelHttpRequests.post(modelConfig, ModelEndpoints.resolve(modelConfig, LABEL),
+                        java.util.Map.of(), requestHeaders, DEFAULT_TIMEOUT)
+                .setHeader("Content-Type", contentType)
                 .POST(body).build();
     }
 

@@ -16,8 +16,8 @@ import com.summit.core.model.audio.Transcription;
 import com.summit.core.model.audio.TranscriptionOptions;
 import lombok.RequiredArgsConstructor;
 import openAi.transport.MultipartBody;
-import openAi.transport.OpenAiRequests;
 import transport.ModelEndpoints;
+import transport.ModelHttpRequests;
 import transport.ProviderErrors;
 
 import java.io.IOException;
@@ -63,9 +63,10 @@ public class DefaultAudioModel implements AudioModel {
 
         HttpRequest request;
         try {
-            request = OpenAiRequests.post(modelConfig,
-                            ModelEndpoints.resolve(modelConfig, LABEL),
-                            "application/json", DEFAULT_TIMEOUT, requestHeaders)
+            request = ModelHttpRequests.post(modelConfig,
+                            ModelEndpoints.resolve(modelConfig, LABEL), java.util.Map.of(), requestHeaders,
+                            DEFAULT_TIMEOUT)
+                    .setHeader("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
         } catch (JsonProcessingException error) {
             throw new NonRetriableModelException("Cannot serialize audio speech request", error);
@@ -104,9 +105,9 @@ public class DefaultAudioModel implements AudioModel {
                 .text("prompt", effective.prompt())
                 .text("response_format", effective.responseFormat())
                 .build();
-        HttpRequest request = OpenAiRequests.post(modelConfig,
-                        ModelEndpoints.resolve(modelConfig, LABEL),
-                        body.contentType(), DEFAULT_TIMEOUT, requestHeaders)
+        HttpRequest request = ModelHttpRequests.post(modelConfig,
+                        ModelEndpoints.resolve(modelConfig, LABEL), java.util.Map.of(), requestHeaders, DEFAULT_TIMEOUT)
+                .setHeader("Content-Type", body.contentType())
                 .POST(body.publisher()).build();
 
         TranscriptionResponse response = readTranscription(send("transcriptions", request));

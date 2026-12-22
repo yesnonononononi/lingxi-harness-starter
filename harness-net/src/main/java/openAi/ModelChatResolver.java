@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import sse.SseEventReader;
 import sse.SseFrame;
 import transport.ModelEndpoints;
+import transport.ModelHttpRequests;
 import transport.ProviderErrors;
 import transport.RequestTarget;
 import transport.StreamingSession;
@@ -28,7 +29,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -44,6 +47,12 @@ public class ModelChatResolver {
 
     /** What a failure names; the model and endpoint follow it. */
     private static final String PREFIX = "Model request";
+
+    /** Timeout of a call whose configuration states none: a chat request never waits forever. */
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(3);
+
+    /** A streamed request asks for Server-Sent Events; a synchronous one has nothing to ask for. */
+    private static final Map<String, String> STREAM_HEADERS = Map.of("Accept", "text/event-stream");
 
     private final RequestBodyFactory requestBodyFactory;
     private final ObjectMapper JSON;
@@ -96,17 +105,13 @@ public class ModelChatResolver {
 
         boolean stream = modelConfig.isStream();
 
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(ModelEndpoints.resolve(modelConfig, "Chat"));
-        if (modelConfig.getApiKey() != null) builder.header("Authorization", "Bearer " + modelConfig.getApiKey());
-        transport.ModelHttpHeaders.apply(builder, modelConfig.headersOrEmpty(),
-                chatRequestEntity == null ? java.util.Map.of() : chatRequestEntity.headersOrEmpty());
-        builder.setHeader("Content-Type", "application/json");
-
-        if (modelConfig.getTimeout() != null) builder.timeout(modelConfig.getTimeout());
-
-        HttpRequest httpRequest = builder
-                .POST(HttpRequest.BodyPublishers.ofString(this.requestBodyFactory.build(chatRequestEntity, modelConfig), StandardCharsets.UTF_8))
+        HttpRequest httpRequest = ModelHttpRequests.post(modelConfig, ModelEndpoints.resolve(modelConfig, "Chat"),
+                        stream ? STREAM_HEADERS : Map.of(),
+                        chatRequestEntity == null ? Map.of() : chatRequestEntity.headersOrEmpty(),
+                        DEFAULT_TIMEOUT)
+                .setHeader("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        this.requestBodyFactory.build(chatRequestEntity, modelConfig), StandardCharsets.UTF_8))
                 .build();
         try {
 

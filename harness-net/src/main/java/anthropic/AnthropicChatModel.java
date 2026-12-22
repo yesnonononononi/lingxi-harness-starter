@@ -11,6 +11,7 @@ import com.summit.core.model.chat.ChatModel;
 import com.summit.core.model.streaming.StreamingChatResponseHandler;
 import lombok.RequiredArgsConstructor;
 import transport.ModelEndpoints;
+import transport.ModelHttpRequests;
 import transport.ProviderErrors;
 import transport.RequestTarget;
 import transport.StreamingSession;
@@ -19,9 +20,20 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Map;
 
 @RequiredArgsConstructor
 public class AnthropicChatModel implements ChatModel {
+
+    /** Timeout of a call whose configuration states none: a chat request never waits forever. */
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(3);
+
+    private static final Map<String, String> MESSAGE_HEADERS = Map.of("anthropic-version", "2023-06-01");
+
+    /** A streamed Messages call asks for Server-Sent Events next to its version header. */
+    private static final Map<String, String> STREAM_HEADERS = Map.of("anthropic-version", "2023-06-01",
+            "Accept", "text/event-stream");
 
     private final TextModelConfig modelConfig;
     private final HttpClient httpClient;
@@ -69,16 +81,12 @@ public class AnthropicChatModel implements ChatModel {
     private Built buildRequest(ChatRequestEntity request, boolean stream) throws JsonProcessingException {
         AnthropicModelRequest body = AnthropicModelRequest.from(request, modelConfig, JSON);
         body.setStream(stream);
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(ModelEndpoints.resolve(modelConfig, "Anthropic"))
-                .header("Authorization", "Bearer " + modelConfig.getApiKey())
-                .header("anthropic-version", "2023-06-01");
-        if (stream) builder.header("Accept", "text/event-stream");
-        transport.ModelHttpHeaders.apply(builder, modelConfig.headersOrEmpty(),
-                request == null ? java.util.Map.of() : request.headersOrEmpty());
-        builder.setHeader("Content-Type", "application/json");
-        if (modelConfig.getTimeout() != null) builder.timeout(modelConfig.getTimeout());
-        HttpRequest http = builder.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
+        HttpRequest http = ModelHttpRequests.post(modelConfig, ModelEndpoints.resolve(modelConfig, "Anthropic"),
+                        stream ? STREAM_HEADERS : MESSAGE_HEADERS,
+                        request == null ? Map.of() : request.headersOrEmpty(), DEFAULT_TIMEOUT)
+                .setHeader("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
+                .build();
         return new Built(http, AnthropicThinkingBinding.fingerprint(modelConfig.getModelName(), body.getTools()),
                 RequestTarget.describe(modelConfig.getModelName(), http.uri()));
     }
