@@ -39,7 +39,7 @@ class UserMessageEntityMultiImageTest {
     @Test
     void singleImageOverloadsRemainCompatible() {
         Image image = Image.from("cG5n", "image/png");
-        assertEquals(2, UserMessageEntity.from("one image", image).getContent().size());
+        assertEquals(2, UserMessageEntity.from("one image", List.of(image)).getContent().size());
         assertEquals(1, UserMessageEntity.from(image).getContent().size());
         assertEquals(1, UserMessageEntity.from("text only").getContent().size());
     }

@@ -119,9 +119,16 @@ public final class McpSessionFactory implements AutoCloseable {
                 serverToolNames.add(remoteTool.name());
             }
             serverToolNames.sort(Comparator.naturalOrder());
-            McpSyncSession session = new McpSyncSession(server.name(), resolveDescription(server, initialization),
-                    type, connection, tools, serverToolNames, resolveProtocolVersion(initialization),
-                    () -> connections.remove(connection));
+            McpSyncSession session = McpSyncSession.builder()
+                    .name(server.name())
+                    .description(resolveDescription(server, initialization))
+                    .type(type)
+                    .connection(connection)
+                    .tools(tools)
+                    .serverToolNames(serverToolNames)
+                    .negotiatedProtocolVersion(resolveProtocolVersion(initialization))
+                    .releaseAction(() -> connections.remove(connection))
+                    .build();
             connection.scheduleHealthCheck(settings.resolveHealthCheckInterval(server.conf()),
                     settings.resolveAutoHealthCheck(server.conf()));
             return session;

@@ -152,11 +152,6 @@ public class UserMessageEntity implements Message{
                 .build();
     }
 
-    public static UserMessageEntity from(@NonNull String text,@NonNull Image image){
-        return UserMessageEntity.builder()
-                .content(new ArrayList<>(List.of(TextContent.from(text), ImageContent.from(image))))
-                .build();
-    }
     public static UserMessageEntity from(@NonNull Image image){
         return UserMessageEntity.builder()
                 .content(new ArrayList<>(List.of(ImageContent.from(image))))

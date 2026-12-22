@@ -42,16 +42,6 @@ public class ExecutionCancelledEvent extends AbstractEvent implements RuntimeEve
         this(executionId, tokenInfo, null, metaData);
     }
 
-    /** Compatibility constructor for callers without token usage. */
-    public ExecutionCancelledEvent(String executionId, Map<String, Object> metaData) {
-        this(executionId, null, null, metaData);
-    }
-
-    /** Compatibility constructor for callers without selected event metadata. */
-    public ExecutionCancelledEvent(String executionId) {
-        this(executionId, null, null, Map.of());
-    }
-
     @Override
     public String type() {
         return RuntimeEventType.EXECUTION_CANCELLED.type();

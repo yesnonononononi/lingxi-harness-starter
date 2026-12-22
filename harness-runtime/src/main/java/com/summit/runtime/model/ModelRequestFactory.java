@@ -41,8 +41,8 @@ public class ModelRequestFactory {
                                   String responseId,
                                   ExecutionControlSignal control
     ) {
-        return createCommand(execution, responseId, control, snapshotRequest(execution, allowedTools),
-                execution.getAgentRequest().getRetryConfig(), null);
+        return createCommand(new CommandInputs(execution, responseId, control,
+                snapshotRequest(execution, allowedTools), execution.getAgentRequest().getRetryConfig(), null));
     }
 
     /**
@@ -53,8 +53,9 @@ public class ModelRequestFactory {
         Objects.requireNonNull(invocationUsage, "invocationUsage");
         ChatRequestEntity snapshot = snapshotRequest(execution, allowedTools);
         ModelRetryConfig retryConfig = execution.getAgentRequest().getRetryConfig();
-        return () -> createCommand(execution, execution.nextResponseId(context.getResponseIdGenerator()),
-                control, snapshot, retryConfig, invocationUsage);
+        return () -> createCommand(new CommandInputs(execution,
+                execution.nextResponseId(context.getResponseIdGenerator()), control, snapshot, retryConfig,
+                invocationUsage));
     }
 
     private ChatRequestEntity snapshotRequest(Execution execution, List<String> allowedTools) {
@@ -65,9 +66,19 @@ public class ModelRequestFactory {
                 .tools(availableTools(allowedTools)).build();
     }
 
-    private ModelChatCommand createCommand(Execution execution, String responseId, ExecutionControlSignal control,
-                                           ChatRequestEntity snapshot, ModelRetryConfig retryConfig,
-                                           ModelInvocationUsage invocationUsage) {
+    /** Everything one model round needs to build its command. */
+    private record CommandInputs(Execution execution, String responseId, ExecutionControlSignal control,
+                                 ChatRequestEntity snapshot, ModelRetryConfig retryConfig,
+                                 ModelInvocationUsage invocationUsage) {
+    }
+
+    private ModelChatCommand createCommand(CommandInputs inputs) {
+        Execution execution = inputs.execution();
+        String responseId = inputs.responseId();
+        ExecutionControlSignal control = inputs.control();
+        ChatRequestEntity snapshot = inputs.snapshot();
+        ModelRetryConfig retryConfig = inputs.retryConfig();
+        ModelInvocationUsage invocationUsage = inputs.invocationUsage();
         ModelChatCommand.ModelChatCommandBuilder builder = ModelChatCommand.builder()
                 .executionId(execution.getId())
                 .responseId(responseId)

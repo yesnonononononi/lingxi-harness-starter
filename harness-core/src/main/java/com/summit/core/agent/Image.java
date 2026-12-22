@@ -87,16 +87,6 @@ public class Image {
         return new Image(null, base64Data, mimeType, null, DetailLevel.AUTO);
     }
 
-    public static Image from(String base64Data, String mimeType, String revisedPrompt){
-        if(revisedPrompt == null || revisedPrompt.isEmpty()) throw new IllegalArgumentException("revisedPrompt cannot be null");
-        return new Image(null, base64Data, mimeType, revisedPrompt, DetailLevel.AUTO);
-    }
-
-    public static Image from(String base64Data, String mimeType, String revisedPrompt, DetailLevel detailLevel){
-        if(detailLevel == null) throw new IllegalArgumentException("detailLevel cannot be null");
-        return new Image(null, base64Data, mimeType, revisedPrompt, detailLevel);
-    }
-
     public @NonNull String mimeType() {
         return Objects.requireNonNullElse(this.mimeType, DEFAULT_MIME_TYPE);
     }

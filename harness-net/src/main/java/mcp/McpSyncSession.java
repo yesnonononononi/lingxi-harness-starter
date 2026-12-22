@@ -4,6 +4,7 @@ import com.summit.core.mcp.McpSession;
 import com.summit.core.mcp.McpSessionType;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
+import lombok.Builder;
 
 import java.util.List;
 import java.util.Objects;
@@ -43,6 +44,7 @@ public final class McpSyncSession implements McpSession {
      * @param negotiatedProtocolVersion protocol version the server agreed on
      * @param releaseAction             called once on close, e.g. to drop the factory registration
      */
+    @Builder
     public McpSyncSession(String name, String description, McpSessionType type,
                           McpResilientConnection connection,
                           List<ToolDefinition<? extends ToolExecutor>> tools,

@@ -28,21 +28,6 @@ public class ExecutionErrorEvent extends AbstractEvent implements RuntimeEvent {
         this.timing = timing;
     }
 
-    public ExecutionErrorEvent(String errMsg, String extraDes, String executionId, TokenInfo tokenInfo,
-                               Map<String, Object> metaData) {
-        this(errMsg, extraDes, executionId, tokenInfo, null, metaData);
-    }
-
-    /** Compatibility constructor for callers without token usage. */
-    public ExecutionErrorEvent(String errMsg, String extraDes, String executionId, Map<String, Object> metaData) {
-        this(errMsg, extraDes, executionId, null, null, metaData);
-    }
-
-    /** Compatibility constructor for callers without selected event metadata. */
-    public ExecutionErrorEvent(String errMsg, String extraDes, String executionId) {
-        this(errMsg, extraDes, executionId, null, null, Map.of());
-    }
-
     @Override
     public String type() {
         return RuntimeEventType.EXECUTION_FAILED.type();

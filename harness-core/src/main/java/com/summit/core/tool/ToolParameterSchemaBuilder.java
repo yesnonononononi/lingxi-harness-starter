@@ -77,7 +77,7 @@ final class ToolParameterSchemaBuilder {
             case ARRAY -> {
                 ArrayValue constraints = value.arrayValue();
                 schema.putObject("items").put("type", constraints.itemType().name().toLowerCase(Locale.ROOT));
-                putLimits(schema, "minItems", constraints.minItems(), "maxItems", constraints.maxItems(), path);
+                putLimits(schema, new Limits("minItems", constraints.minItems(), "maxItems", constraints.maxItems()), path);
                 putBoolean(schema, "uniqueItems", constraints.uniqueItems());
             }
         }
@@ -98,7 +98,7 @@ final class ToolParameterSchemaBuilder {
     }
 
     private void buildString(ObjectNode schema, StringValue value, String path) {
-        putLimits(schema, "minLength", value.minLength(), "maxLength", value.maxLength(), path);
+        putLimits(schema, new Limits("minLength", value.minLength(), "maxLength", value.maxLength()), path);
         check(value.constValue().length <= 1, path, "const accepts at most one value");
         check(value.enums().length == 0 || value.constValue().length == 0, path, "cannot combine enum with const");
         if (value.constValue().length == 1) {
@@ -169,15 +169,21 @@ final class ToolParameterSchemaBuilder {
         }
     }
 
-    private void putLimits(ObjectNode schema, String lower, int minimum, String upper, int maximum, String path) {
-        check(minimum >= -1 && maximum >= -1, path, "length and item limits must be -1 or nonnegative");
-        check(minimum == -1 || maximum == -1 || minimum <= maximum, path, "minimum must not exceed maximum");
-        if (minimum != -1) {
-            schema.put(lower, minimum);
+    private void putLimits(ObjectNode schema, Limits limits, String path) {
+        check(limits.minimum() >= -1 && limits.maximum() >= -1, path,
+                "length and item limits must be -1 or nonnegative");
+        check(limits.minimum() == -1 || limits.maximum() == -1 || limits.minimum() <= limits.maximum(), path,
+                "minimum must not exceed maximum");
+        if (limits.minimum() != -1) {
+            schema.put(limits.lowerKeyword(), limits.minimum());
         }
-        if (maximum != -1) {
-            schema.put(upper, maximum);
+        if (limits.maximum() != -1) {
+            schema.put(limits.upperKeyword(), limits.maximum());
         }
+    }
+
+    /** One pair of length or item bounds together with the keywords they are published under. */
+    private record Limits(String lowerKeyword, int minimum, String upperKeyword, int maximum) {
     }
 
     private void putBoolean(ObjectNode schema, String keyword, OptionalBoolean value) {

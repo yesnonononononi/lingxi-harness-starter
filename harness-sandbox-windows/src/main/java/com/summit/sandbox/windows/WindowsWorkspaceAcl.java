@@ -102,7 +102,8 @@ final class WindowsWorkspaceAcl {
                         for (int i = from; i < to; i++) {
                             Path target = children.get(i);
                             boolean isDir = Files.isDirectory(target);
-                            applySinglePathNonPropagating(target, sidPointer, desiredMask, accessMode, isDir, true);
+                            applySinglePathNonPropagating(
+                                    new PathGrant(target, sidPointer, desiredMask, accessMode, isDir, true));
                         }
                         return null;
                     });
@@ -125,7 +126,7 @@ final class WindowsWorkspaceAcl {
             }
         }
         // Apply root directory last so an interrupted walk never leaves root marked complete.
-        applySinglePathNonPropagating(root, sidPointer, desiredMask, accessMode, true, false);
+        applySinglePathNonPropagating(new PathGrant(root, sidPointer, desiredMask, accessMode, true, false));
     }
 
     private static List<Path> collectTargetPaths(Path root) {
@@ -226,14 +227,13 @@ final class WindowsWorkspaceAcl {
         }
     }
 
-    private static void applySinglePathNonPropagating(
-            Path target,
-            Pointer sidPointer,
-            int desiredMask,
-            int accessMode,
-            boolean isDirectory,
-            boolean skipOnChildInaccessible
-    ) {
+    private static void applySinglePathNonPropagating(PathGrant grant) {
+        Path target = grant.target();
+        Pointer sidPointer = grant.sidPointer();
+        int desiredMask = grant.desiredMask();
+        int accessMode = grant.accessMode();
+        boolean isDirectory = grant.isDirectory();
+        boolean skipOnChildInaccessible = grant.skipOnChildInaccessible();
         String path = target.toString();
         PointerByReference daclRef = new PointerByReference();
         PointerByReference sdRef = new PointerByReference();
@@ -317,6 +317,11 @@ final class WindowsWorkspaceAcl {
                 Win32SandboxApi.Kernel32Ext.INSTANCE.LocalFree(existingSd);
             }
         }
+    }
+
+    /** One ACL grant: which object, for which trustee, and how its children are treated. */
+    private record PathGrant(Path target, Pointer sidPointer, int desiredMask, int accessMode,
+                             boolean isDirectory, boolean skipOnChildInaccessible) {
     }
 
     private static boolean isIgnorableChildAclError(int win32Error) {
