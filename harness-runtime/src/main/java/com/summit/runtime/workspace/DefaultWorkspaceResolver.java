@@ -1,6 +1,7 @@
 package com.summit.runtime.workspace;
 
 import com.summit.core.runtime.workspace.Workspace;
+import com.summit.core.utils.TextUtil;
 import com.summit.core.workspace.WorkspaceOptions;
 import com.summit.core.workspace.WorkspaceProvider;
 import com.summit.core.workspace.WorkspaceResolver;
@@ -43,9 +44,10 @@ public final class DefaultWorkspaceResolver implements WorkspaceResolver {
     }
 
     private static String normalize(String type) {
-        if (type == null || type.isBlank()) {
+        String normalized = TextUtil.lowercaseOrNull(type);
+        if (normalized == null) {
             throw new IllegalArgumentException("workspace provider type must not be blank");
         }
-        return type.trim().toLowerCase(Locale.ROOT);
+        return normalized;
     }
 }

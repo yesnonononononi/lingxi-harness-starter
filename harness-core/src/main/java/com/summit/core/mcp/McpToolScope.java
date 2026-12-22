@@ -2,6 +2,7 @@ package com.summit.core.mcp;
 
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecutor;
+import com.summit.core.utils.ThrowableUtil;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
@@ -70,7 +71,7 @@ public final class McpToolScope implements AutoCloseable {
             // Only the root cause is logged: the wrapper exceptions the transports and the
             // session add carry no diagnosis, and the class name alone cannot tell an
             // unreachable endpoint from a closed client or a refused launch command.
-            Throwable root = rootCauseOf(failure);
+            Throwable root = ThrowableUtil.rootCause(failure);
             log.warn("MCP server {} tool discovery failed ({}: {}); continuing without its tools",
                     session.name(), root.getClass().getSimpleName(), root.getMessage());
             return false;
@@ -166,15 +167,6 @@ public final class McpToolScope implements AutoCloseable {
         List<McpSession> toClose = new ArrayList<>(sessions);
         sessions.clear();
         toClose.stream().filter(McpSession::requireAutoClose).forEach(this::closeQuietly);
-    }
-
-    /** Unwraps wrapper exceptions so the transport-level reason is reached. */
-    private static Throwable rootCauseOf(Throwable failure) {
-        Throwable current = failure;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        return current;
     }
 
     private void closeQuietly(McpSession session) {

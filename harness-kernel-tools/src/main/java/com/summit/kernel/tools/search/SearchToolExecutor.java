@@ -8,6 +8,7 @@ import com.summit.core.agent.ToolSpec;
 import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.*;
+import com.summit.core.utils.TextUtil;
 import com.summit.core.workspace.WorkspaceAccessMode;
 import com.summit.core.workspace.WorkspaceOptions;
 import lombok.NonNull;
@@ -75,8 +76,8 @@ public class SearchToolExecutor implements ToolExecutor {
 
         List<SearchedTool> tools = matched.stream()
                 .limit(maxMatches)
-                .map(tool -> new SearchedTool(tool.name(), normalize(tool.description()),
-                        normalize(tool.parametersJsonSchema()), tool.readOnly(), remote.contains(tool.name())))
+                .map(tool -> new SearchedTool(tool.name(), TextUtil.collapse(tool.description()),
+                        TextUtil.collapse(tool.parametersJsonSchema()), tool.readOnly(), remote.contains(tool.name())))
                 .toList();
 
         SearchToolResult result = new SearchToolResult(
@@ -254,10 +255,6 @@ public class SearchToolExecutor implements ToolExecutor {
             return "";
         }
         return node.asText("").toLowerCase(Locale.ROOT).strip();
-    }
-
-    private static String normalize(String text) {
-        return text == null ? "" : text.strip().replaceAll("\\s+", " ");
     }
 
     private record SearchQuery(String keyword, List<String> terms, List<String> echoedKeywords) {

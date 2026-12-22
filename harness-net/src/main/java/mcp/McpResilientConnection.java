@@ -1,5 +1,6 @@
 package mcp;
 
+import com.summit.core.utils.ThrowableUtil;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -184,8 +185,9 @@ public final class McpResilientConnection {
         try {
             client().ping();
         } catch (RuntimeException failure) {
+            Throwable root = ThrowableUtil.rootCause(failure);
             log.warn("{} health check failed ({}: {}); reconnecting", describeSelf(),
-                    rootCauseOf(failure).getClass().getSimpleName(), rootCauseOf(failure).getMessage());
+                    root.getClass().getSimpleName(), root.getMessage());
             if (!reconnect()) {
                 log.warn("{} gave up reconnecting after {} attempts; its tools report an error until a probe succeeds",
                         describeSelf(), settings.reconnectAttempts());
@@ -205,7 +207,7 @@ public final class McpResilientConnection {
         try {
             handle = requireHandle();
         } catch (RuntimeException | Error failure) {
-            Throwable root = rootCauseOf(failure);
+            Throwable root = ThrowableUtil.rootCause(failure);
             log.debug("{} recovery probe failed ({}: {})", describeSelf(),
                     root.getClass().getSimpleName(), root.getMessage());
             return;
@@ -244,7 +246,7 @@ public final class McpResilientConnection {
                 }
                 return false;
             } catch (RuntimeException | Error failure) {
-                Throwable root = rootCauseOf(failure);
+                Throwable root = ThrowableUtil.rootCause(failure);
                 log.warn("{} reconnect attempt {} of {} failed ({}: {})", describeSelf(),
                         attempt + 1, attempts, root.getClass().getSimpleName(), root.getMessage());
             }
@@ -349,7 +351,7 @@ public final class McpResilientConnection {
             checkHealth();
         } catch (RuntimeException failure) {
             // A scheduled task that throws is never rescheduled, so nothing may escape from here.
-            Throwable root = rootCauseOf(failure);
+            Throwable root = ThrowableUtil.rootCause(failure);
             log.warn("{} health check aborted ({}: {})", describeSelf(),
                     root.getClass().getSimpleName(), root.getMessage());
         }
@@ -379,14 +381,5 @@ public final class McpResilientConnection {
                 log.warn("MCP client immediate close failed ({})", ignored.getClass().getSimpleName());
             }
         }
-    }
-
-    /** Unwraps the wrapper exceptions the transports add, so the transport-level reason is reached. */
-    private static Throwable rootCauseOf(Throwable failure) {
-        Throwable current = failure;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        return current;
     }
 }

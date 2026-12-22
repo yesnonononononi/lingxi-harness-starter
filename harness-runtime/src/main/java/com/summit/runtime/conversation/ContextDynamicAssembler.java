@@ -10,6 +10,7 @@ import com.summit.core.mcp.McpResume;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.prompt.EnvironmentFormatter;
 import com.summit.core.skill.SkillResume;
+import com.summit.core.utils.TextUtil;
 import com.summit.core.workspace.WorkspaceAccessMode;
 import com.summit.core.workspace.WorkspaceOptions;
 import lombok.Builder;
@@ -311,7 +312,7 @@ public class ContextDynamicAssembler {
      * then truncates to {@link #MAX_DESC_LENGTH} without splitting a UTF-16 surrogate pair.
      */
     private static String descriptionTruncate(@Nullable String desc) {
-        String normalized = normalize(desc);
+        String normalized = TextUtil.collapse(desc);
         if (normalized.length() <= MAX_DESC_LENGTH) {
             return normalized;
         }
@@ -321,12 +322,4 @@ public class ContextDynamicAssembler {
         }
         return normalized.substring(0, end);
     }
-
-    /**
-     * Collapses a multi-line description to one line so a résumé entry cannot break the list.
-     */
-    private static String normalize(@Nullable String text) {
-        return text == null ? "" : text.strip().replaceAll("\\s+", " ");
-    }
-
 }

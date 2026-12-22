@@ -4,7 +4,7 @@ import com.summit.core.conf.AnthropicOptions;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.ReasoningEffortPlan;
 import com.summit.core.model.ModelProtocol;
-import java.util.Locale;
+import com.summit.core.utils.TextUtil;
 import java.util.Set;
 
 /** Maps harness effort to Anthropic adaptive or manual thinking without changing OpenAI settings. */
@@ -15,16 +15,16 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
         int maxTokens = config.getMaxTokens() == null
                 ? ReasoningEffortPlan.DEFAULT_MAX_TOKENS : config.getMaxTokens();
         if (maxTokens <= 0) throw new IllegalArgumentException("Anthropic maxTokens must be positive");
-        String effort = normalize(config.getReasoningEffort());
+        String effort = TextUtil.lowercaseOrNull(config.getReasoningEffort());
         if (effort != null && !ReasoningEffortPlan.isKnownLevel(effort)) {
             throw new IllegalArgumentException("Unsupported Anthropic reasoning effort: " + effort);
         }
         // Tier semantics (xhigh folding into high, the manual-generation test, the budget table) live
         // in ReasoningEffortPlan only: the business layer reads capabilities and validates configuration
         // through it, and a copy here would drift.
-        String model = normalize(config.getModelName());
+        String model = TextUtil.lowercaseOrNull(config.getModelName());
         boolean manualModel = ReasoningEffortPlan.manualThinking(model);
-        String type = normalize(options == null ? null : options.thinkingType());
+        String type = TextUtil.lowercaseOrNull(options == null ? null : options.thinkingType());
         Integer budget = options == null ? null : options.thinkingBudgetTokens();
         if (type == null) {
             type = inferredThinkingType(effort, budget, model, manualModel);
@@ -69,15 +69,11 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
 
     /** Anthropic sends the TTL verbatim inside every cache breakpoint, so only its two values pass. */
     private static String cacheTtl(AnthropicOptions options) {
-        String ttl = normalize(options == null ? null : options.promptCacheTtl());
+        String ttl = TextUtil.lowercaseOrNull(options == null ? null : options.promptCacheTtl());
         if (ttl == null) return null;
         if (!Set.of("5m", "1h").contains(ttl)) {
             throw new IllegalArgumentException("Unsupported Anthropic prompt cache TTL: " + ttl);
         }
         return ttl;
-    }
-
-    private static String normalize(String value) {
-        return value == null || value.isBlank() ? null : value.strip().toLowerCase(Locale.ROOT);
     }
 }

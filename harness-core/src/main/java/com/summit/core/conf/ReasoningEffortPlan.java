@@ -1,10 +1,10 @@
 package com.summit.core.conf;
 
 import com.summit.core.model.ModelProtocol;
+import com.summit.core.utils.TextUtil;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -133,7 +133,7 @@ public final class ReasoningEffortPlan {
     }
 
     private static Matcher matchClaudeName(String modelName) {
-        String model = normalize(modelName);
+        String model = TextUtil.lowercaseOrNull(modelName);
         if (model == null) return null;
         Matcher matched = CLAUDE_VERSION.matcher(model);
         return matched.matches() ? matched : null;
@@ -141,7 +141,7 @@ public final class ReasoningEffortPlan {
 
     /** The value that actually reaches the endpoint; {@code xhigh}/{@code minimal} collapse on Anthropic. */
     public static String canonical(ModelProtocol protocol, String effort) {
-        String level = normalize(effort);
+        String level = TextUtil.lowercaseOrNull(effort);
         if (level == null) return null;
         if (!isAnthropic(protocol)) return level;
         return switch (level) {
@@ -170,7 +170,7 @@ public final class ReasoningEffortPlan {
 
     /** Whether the shared vocabulary contains this level, after normalization. */
     public static boolean isKnownLevel(String effort) {
-        String level = normalize(effort);
+        String level = TextUtil.lowercaseOrNull(effort);
         return level != null && KNOWN.contains(level);
     }
 
@@ -183,7 +183,7 @@ public final class ReasoningEffortPlan {
      *                                  spends no budget at all
      */
     public static int thinkingBudget(String effort) {
-        String level = normalize(effort);
+        String level = TextUtil.lowercaseOrNull(effort);
         return switch (level == null ? "low" : level) {
             case "none" -> throw new IllegalArgumentException(
                     "Reasoning effort 'none' switches thinking off and needs no budget");
@@ -202,7 +202,7 @@ public final class ReasoningEffortPlan {
      * in the middle of a conversation.</p>
      */
     public static String invalidReason(ModelProtocol protocol, String modelName, String effort, Integer maxTokens) {
-        String level = normalize(effort);
+        String level = TextUtil.lowercaseOrNull(effort);
         if (level == null) return null;
         if (!KNOWN.contains(level)) return "Unsupported reasoning effort: " + effort;
         if (!isAnthropic(protocol)) return null;
@@ -224,9 +224,5 @@ public final class ReasoningEffortPlan {
             if (invalidReason(protocol, modelName, level, maxTokens) == null) usable.add(level);
         }
         return List.copyOf(usable);
-    }
-
-    private static String normalize(String value) {
-        return value == null || value.isBlank() ? null : value.strip().toLowerCase(Locale.ROOT);
     }
 }

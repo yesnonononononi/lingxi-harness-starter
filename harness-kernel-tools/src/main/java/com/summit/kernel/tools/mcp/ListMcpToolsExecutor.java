@@ -9,6 +9,7 @@ import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolExecutor;
+import com.summit.core.utils.TextUtil;
 import lombok.NonNull;
 
 import java.util.List;
@@ -67,7 +68,7 @@ public class ListMcpToolsExecutor implements ToolExecutor {
         int total = matched.size();
         Window window = windowOf(argument, total);
         List<ListedTool> tools = matched.subList(window.start(), window.end()).stream()
-                .map(tool -> new ListedTool(tool.name(), normalize(tool.description())))
+                .map(tool -> new ListedTool(tool.name(), TextUtil.collapse(tool.description())))
                 .toList();
 
         ListMcpToolsResult result = new ListMcpToolsResult(
@@ -141,10 +142,6 @@ public class ListMcpToolsExecutor implements ToolExecutor {
             }
         }
         return "";
-    }
-
-    private static String normalize(String text) {
-        return text == null ? "" : text.strip().replaceAll("\\s+", " ");
     }
 
     /** One read window, half-open: {@code start} is inclusive, {@code end} exclusive. */

@@ -6,6 +6,7 @@ import com.summit.core.mcp.McpSessionType;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.mcp.ScopeMcpProvider;
 import com.summit.core.runtime.workspace.Workspace;
+import com.summit.core.utils.ThrowableUtil;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
@@ -86,7 +87,7 @@ public final class AgentScopeMcpProvider implements ScopeMcpProvider {
      * transport exceptions embed headers and URLs, which hold tokens.
      */
     private void logConnectionFailure(McpConfig.MCP server, Throwable failure) {
-        Throwable root = rootCauseOf(failure);
+        Throwable root = ThrowableUtil.rootCause(failure);
         log.warn("MCP server {} ({}) connection failed ({}): {}; continuing without its tools",
                 server.name(), describeConf(server), root.getClass().getSimpleName(), root.getMessage());
     }
@@ -108,14 +109,5 @@ public final class AgentScopeMcpProvider implements ScopeMcpProvider {
 
     private static String keyNamesOf(Map<String, String> values) {
         return values == null || values.isEmpty() ? "[]" : values.keySet().toString();
-    }
-
-    /** Unwraps the wrapper exceptions the transports add, so the OS-level reason is reached. */
-    private static Throwable rootCauseOf(Throwable failure) {
-        Throwable current = failure;
-        while (current.getCause() != null && current.getCause() != current) {
-            current = current.getCause();
-        }
-        return current;
     }
 }
