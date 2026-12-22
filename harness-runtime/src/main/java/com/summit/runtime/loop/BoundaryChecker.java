@@ -137,7 +137,7 @@ public class BoundaryChecker implements RuntimeBoundaryChecker {
             case SUMMARIZE -> {
                 boolean summarized;
                 do {
-                    summarized = compactBySummary(tokenUsageBaseLine, execution, request, window);
+                    summarized = compactBySummary(execution, request, window);
                     // A usable summary may still exceed the next model request's hard input cap.
                 } while (summarized && usageReporter().baseline(execution).getTotalTokens() > window.inputTokens());
                 if (!summarized)
@@ -197,7 +197,7 @@ public class BoundaryChecker implements RuntimeBoundaryChecker {
      * @return {@code true} when the checkpoint is done; {@code false} when summarization just became
      * unavailable and the prune band should take over in this same checkpoint
      */
-    private boolean compactBySummary(TokenUsageEntity baseLine, Execution execution, ContextSqueezeRequest request,
+    private boolean compactBySummary(Execution execution, ContextSqueezeRequest request,
                                      ContextWindow window) {
         CompactionState state = conversationManager.compactionState(execution);
         if (state.summaryUnavailable()) {

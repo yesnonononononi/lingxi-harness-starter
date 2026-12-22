@@ -2,14 +2,11 @@ package com.summit.runtime.compact;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.summit.core.agent.CompactionState;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.agent.AgentRequest;
-import com.summit.core.compact.CompactInput;
-import com.summit.core.compact.CompactInputCustomizer;
-import com.summit.core.compact.CompactSummaryApplier;
-import com.summit.core.compact.ContextAttachmentProvider;
-import com.summit.core.compact.ContextCompactRequest;
-import com.summit.core.compact.ContextCompacter;
+import com.summit.core.compact.*;
 import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.api.ChatRequestEntity;
 import com.summit.core.conversation.api.ChatResponseEntity;
@@ -205,4 +202,8 @@ public class DefaultModelCompacter implements ContextCompacter, ToolExecutor {
             return args;
         }
     }
+
+
+
+
 }
