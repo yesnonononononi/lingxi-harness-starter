@@ -10,10 +10,20 @@ import com.summit.core.tool.ToolExecuteResult;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
+/**
+ * Drives the interceptor chain of one loop phase.
+ *
+ * <p>Every phase is the same walk: interceptors in ascending {@link LoopInterceptor#order()}, the
+ * first result that stops delegation ends the phase and is returned, and a callback that throws is
+ * either logged and skipped or propagated — as the interceptor itself declares through
+ * {@link LoopInterceptor#catchErr()}. The eight hooks differ only in the callback they hand the
+ * chain and in the phase name a failure is logged with.</p>
+ */
 @Slf4j
 public class DefaultLoopInterceptorProcessor implements LoopInterceptorProcessor {
     private final LoopInterceptorFactory loopInterceptorFactory;
@@ -34,173 +44,67 @@ public class DefaultLoopInterceptorProcessor implements LoopInterceptorProcessor
 
     @Override
     public InterceptorResult onLoopStart(LoopContext context) {
-        InterceptorResult result;
-
-        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
-            try {
-                result = interceptor.onLoopStart(context);
-                if (result.next()) {
-                    continue;
-                }
-                return result;
-            } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor on loop start interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
-                    throw e;
-                }
-            }
-        }
-        return NONE;
+        return dispatch("on loop start", interceptor -> interceptor.onLoopStart(context));
     }
 
     @Override
     public InterceptorResult onBeforeModelInvoke(LoopContext context) {
-        InterceptorResult result;
-
-        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
-            try {
-                result = interceptor.onBeforeModelInvoke(context);
-                if (result.next()) {
-                    continue;
-                }
-                return result;
-            } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor before the invocation of model interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
-                    throw e;
-                }
-            }
-        }
-        return NONE;
+        return dispatch("before the invocation of model", interceptor -> interceptor.onBeforeModelInvoke(context));
     }
 
     @Override
     public InterceptorResult onAfterModelInvoke(LoopContext context, ChatResponseEntity response) {
-        InterceptorResult result;
-
-        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
-            try {
-                result = interceptor.onAfterModelInvoke(context, response);
-                if (result.next()) {
-                    continue;
-                }
-                return result;
-            } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor after the model invoke interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
-                    throw e;
-                }
-            }
-        }
-        return NONE;
+        return dispatch("after the model invoke", interceptor -> interceptor.onAfterModelInvoke(context, response));
     }
 
     @Override
     public InterceptorResult onAfterToolCall(LoopContext context, List<ToolExecuteResult> results) {
-        InterceptorResult result;
-
-        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
-            try {
-                result = interceptor.onAfterToolCall(context, results);
-                if (result.next()) {
-                    continue;
-                }
-                return result;
-            } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor after the tool call interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
-                    throw e;
-                }
-            }
-        }
-        return NONE;
+        return dispatch("after the tool call", interceptor -> interceptor.onAfterToolCall(context, results));
     }
 
     @Override
     public InterceptorResult onBeforeToolCall(LoopContext context) {
-        InterceptorResult result;
-
-        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
-            try {
-                result = interceptor.onBeforeToolCall(context);
-                if (result.next()) {
-                    continue;
-                }
-                return result;
-            } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor before the tool call interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
-                    throw e;
-                }
-            }
-        }
-        return NONE;
+        return dispatch("before the tool call", interceptor -> interceptor.onBeforeToolCall(context));
     }
 
     @Override
     public InterceptorResult onBeforeComplete(LoopContext context) {
-        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
-            try {
-                InterceptorResult result = interceptor.onBeforeComplete(context);
-                if (!result.next()) return result;
-            } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor before completion interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
-                    throw e;
-                }
-            }
-        }
-        return NONE;
+        return dispatch("before completion", interceptor -> interceptor.onBeforeComplete(context));
     }
 
     @Override
     public InterceptorResult onLoopEnd(LoopContext context) {
-        InterceptorResult result;
-
-        for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
-            try {
-                result = interceptor.onLoopEnd(context);
-                if (result.next()) {
-                    continue;
-                }
-                return result;
-            } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor on loop end interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
-                    throw e;
-                }
-            }
-        }
-        return NONE;
+        return dispatch("on loop end", interceptor -> interceptor.onLoopEnd(context));
     }
 
     @Override
     public InterceptorResult onRunEnd(Execution execution) {
-        InterceptorResult result;
+        return dispatch("on run end", interceptor -> interceptor.onRunEnd(execution));
+    }
 
+    /**
+     * Walks the chain for one phase.
+     *
+     * @param stage what the phase is called in the failure log, for example {@code before the tool call}
+     * @param call  the callback of that phase
+     * @return the first result that stops delegation, or {@link #NONE} when the whole chain ran through
+     */
+    private InterceptorResult dispatch(String stage, Function<LoopInterceptor, InterceptorResult> call) {
         for (LoopInterceptor interceptor : loopInterceptorFactory.getInterceptors()) {
             try {
-                result = interceptor.onRunEnd(execution);
+                InterceptorResult result = call.apply(interceptor);
                 if (result.next()) {
                     continue;
                 }
                 return result;
             } catch (Exception e) {
-                if (interceptor.catchErr()) {
-                    log.error("Error occurred while processing loop interceptor on run end interceptor={}, order={}", interceptor.getClass().getName(), interceptor.order(), e);
-                } else {
+                if (!interceptor.catchErr()) {
                     throw e;
                 }
+                log.error("Error occurred while processing loop interceptor {} interceptor={}, order={}",
+                        stage, interceptor.getClass().getName(), interceptor.order(), e);
             }
         }
         return NONE;
     }
-
 }
