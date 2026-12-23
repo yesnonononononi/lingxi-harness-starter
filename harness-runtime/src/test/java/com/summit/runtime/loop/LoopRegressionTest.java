@@ -99,7 +99,7 @@ class LoopRegressionTest {
         };
 
         assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> runtime(command -> { throw failure; }, List.of(), interceptor, 1, listener).execute(execution)));
+                () -> runtime(command -> { throw failure; }, List.of(), interceptor, listener).execute(execution)));
 
         assertEquals(1, Collections.frequency(notifications, "failed"));
         assertEquals("failed", notifications.getLast());
@@ -112,9 +112,15 @@ class LoopRegressionTest {
     }
 
     private Execution execution() {
+        return execution(5);
+    }
+
+    /** Round budgets travel with the request; the execution copies the declared one at creation. */
+    private Execution execution(int maxSteps) {
         List<Message> messages = List.of(UserMessageEntity.from("task"));
         return Execution.builder().id("e").agentId("a").executionState(ExecutionState.CREATED)
-                .agentRequest(AgentRequest.builder().contextSpec(ContextSpec.builder().context(messages).build()).build())
+                .agentRequest(AgentRequest.builder().maxSteps(maxSteps)
+                        .contextSpec(ContextSpec.builder().context(messages).build()).build())
                 .messages(new ArrayList<>(messages)).tokenUsage(TokenUsageEntity.empty()).build();
     }
 
@@ -136,7 +142,7 @@ class LoopRegressionTest {
         RuntimeContext context = RuntimeContext.builder().conversationManager(conversations)
                 .toolExecutionManager(tools).runtimeEventPublisher(events)
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
-                .runtimeBoundaryChecker(boundaryChecker(3))
+                .runtimeBoundaryChecker(boundaryChecker())
                 .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
                 .invoker(new DefaultChatModelInvoker(request -> response(rounds.getAndIncrement() == 0))).build();
         ExecutionControlSignal control = repository.register(execution.getId());
@@ -155,7 +161,7 @@ class LoopRegressionTest {
         execution.getAgentRequest().runtimeParametersOrDefault().setEventMetaData(metadata);
         AtomicReference<AgentMessageEvent> received = new AtomicReference<>();
 
-        runtime(command -> response(false), List.of(), LoopInterceptor.NOOP, 1,
+        runtime(command -> response(false), List.of(), LoopInterceptor.NOOP,
                 new AllListeners() {
                     public void onAiMessage(AgentMessageEvent event) {
                         received.set(event);
@@ -172,27 +178,26 @@ class LoopRegressionTest {
     }
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
-                                             LoopInterceptor interceptor, int maxSteps, RuntimeListener listener) {
-        return runtime(model, results, interceptor, maxSteps, listener, null);
+                                             LoopInterceptor interceptor, RuntimeListener listener) {
+        return runtime(model, results, interceptor, listener, null);
     }
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
-                                             LoopInterceptor interceptor, int maxSteps, RuntimeListener listener,
+                                             LoopInterceptor interceptor, RuntimeListener listener,
                                              RuntimeLifecycleManager lifecycle) {
         LoopInterceptor framework = new DefaultLoopInterceptor();
         return runtime(model, results,
-                new DefaultLoopInterceptorProcessor(List.of(framework, interceptor)), maxSteps, listener, lifecycle);
+                new DefaultLoopInterceptorProcessor(List.of(framework, interceptor)), listener, lifecycle);
     }
 
-    private BoundaryChecker boundaryChecker(int maxSteps) {
-        return new BoundaryChecker(AgentConfig.builder().maxIterations(maxSteps).build(),
-                tokenizer, conversations, null, null, null, null);
+    private BoundaryChecker boundaryChecker() {
+        return new BoundaryChecker(tokenizer, conversations, null, null, null, null);
     }
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
-                                             LoopInterceptorProcessor interceptorProcessor, int maxSteps,
+                                             LoopInterceptorProcessor interceptorProcessor,
                                              RuntimeListener listener, RuntimeLifecycleManager lifecycle) {
-        return runtime(model, results, interceptorProcessor, listener, lifecycle, boundaryChecker(maxSteps));
+        return runtime(model, results, interceptorProcessor, listener, lifecycle, boundaryChecker());
     }
 
     private RuntimeProcessorTemplate runtime(ChatModel model, List<ToolExecuteResult> results,
@@ -282,7 +287,7 @@ class LoopRegressionTest {
             }
         };
 
-        runtime(command -> detailedResponse(), List.of(), interceptor, 2, listener).execute(execution);
+        runtime(command -> detailedResponse(), List.of(), interceptor, listener).execute(execution);
 
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(0, runEnds.get());
@@ -299,7 +304,7 @@ class LoopRegressionTest {
             ChatResponseEntity next = detailedResponse();
             next.getAiMessageEntity().setText("child result accepted");
             return next;
-        }, List.of(), interceptor, 2, listener).execute(restored);
+        }, List.of(), interceptor, listener).execute(restored);
 
         assertEquals(ExecutionState.COMPLETED, restored.getExecutionState());
         assertEquals(2, restored.getModelAttempts());
@@ -340,7 +345,7 @@ class LoopRegressionTest {
             ChatResponseEntity response = detailedResponse();
             response.getAiMessageEntity().setToolCalls(List.of(new ToolCallRequest("c", "test", 0, "{}")));
             return response;
-        }, List.of(ToolExecuteResult.success("ok")), interceptor, 1, new RuntimeListener() {
+        }, List.of(ToolExecuteResult.success("ok")), interceptor, new RuntimeListener() {
             @Override public int order() { return 0; }
             @Override public void onExecutionCancelled(ExecutionCancelledEvent event) {
                 cancelledUsage.set(event.getTokenInfo());
@@ -371,14 +376,14 @@ class LoopRegressionTest {
                 completedUsage.set(event.getTokenInfo());
             }
         };
-        runtime(command -> detailedResponse(), List.of(), interceptor, 2, listener).execute(execution);
+        runtime(command -> detailedResponse(), List.of(), interceptor, listener).execute(execution);
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(0, transcripts.get());
         Execution restored = repository.findById(execution.getId()).orElseThrow();
         assertEquals(new TokenInfo(2, 1, 3, 1, 1), TokenInfo.from(restored.getTokenUsage()));
         assertFalse(restored.getMessages().stream().anyMatch(AiMessageEntity.class::isInstance));
 
-        runtime(command -> detailedResponse(), List.of(), interceptor, 2, listener).execute(restored);
+        runtime(command -> detailedResponse(), List.of(), interceptor, listener).execute(restored);
         assertEquals(ExecutionState.COMPLETED, restored.getExecutionState());
         assertEquals(1, transcripts.get());
         assertEquals(new TokenInfo(4, 2, 6, 2, 2), completedUsage.get());
@@ -403,7 +408,7 @@ class LoopRegressionTest {
                     @Override public void onExecutionError(ExecutionErrorEvent event) {
                         failedUsage.set(event.getTokenInfo());
                     }
-                }, null, boundaryChecker(1));
+                }, null, boundaryChecker());
 
         assertSame(failure, assertThrows(IllegalStateException.class, () -> runtime.execute(execution)));
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
@@ -445,7 +450,7 @@ class LoopRegressionTest {
         };
         Execution execution = execution();
         runtime(command -> response(rounds.getAndIncrement() == 0), List.of(ToolExecuteResult.success("ok")),
-                interceptor, 2, () -> 0).execute(execution);
+                interceptor, () -> 0).execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(1, completions.get());
         assertEquals(2, ends.get());
@@ -466,7 +471,7 @@ class LoopRegressionTest {
             }
         };
         Execution execution = execution();
-        runtime(command -> response(false), List.of(), interceptor, 1, new AllListeners() {
+        runtime(command -> response(false), List.of(), interceptor, new AllListeners() {
             public void onAiMessage(AgentMessageEvent event) { repository.requireSuspend("e"); }
         }).execute(execution);
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
@@ -485,7 +490,7 @@ class LoopRegressionTest {
                 return InterceptorResult.of(LoopResult.suspended("waiting for child"), false);
             }
         };
-        runtime(command -> response(false), List.of(), processor, 1, () -> 0, null)
+        runtime(command -> response(false), List.of(), processor, () -> 0, null)
                 .execute(execution);
         assertEquals(ExecutionState.CANCELLED, execution.getExecutionState());
         assertEquals(1, transcripts.get());
@@ -506,7 +511,7 @@ class LoopRegressionTest {
             }
         };
         assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> runtime(command -> response(false), List.of(), interceptor, 1, () -> 0)
+                () -> runtime(command -> response(false), List.of(), interceptor, () -> 0)
                         .execute(execution)));
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(1, transcripts.get());
@@ -526,7 +531,7 @@ class LoopRegressionTest {
         };
         Execution execution = execution();
         runtime(command -> response(true), List.of(ToolExecuteResult.promise("pending")),
-                interceptor, 1, () -> 0).execute(execution);
+                interceptor, () -> 0).execute(execution);
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(1, transcripts.get());
         assertEquals(0, hooks.get());
@@ -544,7 +549,7 @@ class LoopRegressionTest {
         };
         Execution execution = execution();
 
-        runtime(command -> response(false), List.of(), LoopInterceptor.NOOP, 1,
+        runtime(command -> response(false), List.of(), LoopInterceptor.NOOP,
                 () -> 0, silentObserver).execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
@@ -572,7 +577,7 @@ class LoopRegressionTest {
                 return InterceptorResult.NONE;
             }
         };
-        runtime(command -> response(true), List.of(written), stopAfterTools, 2, () -> 0)
+        runtime(command -> response(true), List.of(written), stopAfterTools, () -> 0)
                 .execute(execution);
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertNull(outcome.get());
@@ -585,7 +590,7 @@ class LoopRegressionTest {
         assertEquals(sizeBefore + 1, liveMessages.size());
         liveMessages.remove(sizeBefore);
         assertEquals(1, execution.getModelAttempts());
-        runtime(command -> response(false), List.of(), stopAfterTools, 2, () -> 0)
+        runtime(command -> response(false), List.of(), stopAfterTools, () -> 0)
                 .execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(2, execution.getModelAttempts());
@@ -628,7 +633,7 @@ class LoopRegressionTest {
         };
 
         runtime(command -> response(false), List.of(),
-                new DefaultLoopInterceptorProcessor(List.of(boom, survivor)), 1, () -> 0, null)
+                new DefaultLoopInterceptorProcessor(List.of(boom, survivor)), () -> 0, null)
                 .execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
@@ -641,8 +646,7 @@ class LoopRegressionTest {
         AtomicInteger calls = new AtomicInteger();
         AtomicInteger updates = new AtomicInteger();
         Execution execution = execution();
-        runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(), LoopInterceptor.NOOP,
-                1, new AllListeners() {
+        runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(), LoopInterceptor.NOOP, new AllListeners() {
                     public void onContextUpdated(ContextUpdateEvent event) { updates.incrementAndGet(); }
                 }).execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
@@ -689,7 +693,7 @@ class LoopRegressionTest {
                         .filter(message -> message.text().equals("finish the checklist")).count());
             }
             return response(false);
-        }, List.of(), reminder, 2, new RuntimeListener() {
+        }, List.of(), reminder, new RuntimeListener() {
             @Override public int order() { return 0; }
             public void onExecutionStart(ExecutionStartEvent event) { starts.incrementAndGet(); }
         }).execute(execution);
@@ -718,8 +722,7 @@ class LoopRegressionTest {
             }
         };
 
-        runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(), processor,
-                2, () -> 0, null).execute(execution);
+        runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(), processor, () -> 0, null).execute(execution);
 
         assertEquals(signal.equals("cancel") ? ExecutionState.CANCELLED : ExecutionState.SUSPENDED,
                 execution.getExecutionState());
@@ -731,7 +734,7 @@ class LoopRegressionTest {
     @Test
     void repeatedCompletionContinuationsCannotBypassTheModelAttemptBudget() {
         AtomicInteger calls = new AtomicInteger();
-        Execution execution = execution();
+        Execution execution = execution(2);
         LoopInterceptor reminder = new LoopInterceptor() {
             public int order() { return -600; }
             public InterceptorResult onBeforeComplete(LoopContext context) {
@@ -742,7 +745,7 @@ class LoopRegressionTest {
         assertThrows(MaxStepsExceededException.class, () -> runtime(command -> {
             calls.incrementAndGet();
             return response(false);
-        }, List.of(), reminder, 2, () -> 0).execute(execution));
+        }, List.of(), reminder, () -> 0).execute(execution));
 
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(2, calls.get());
@@ -752,13 +755,13 @@ class LoopRegressionTest {
 
     @Test
     void resumeDoesNotResetConsumedBudget() {
-        Execution execution = execution();
+        Execution execution = execution(1);
         execution.setExecutionState(ExecutionState.SUSPENDED);
         execution.setModelAttempts(1);
         AtomicInteger calls = new AtomicInteger();
         assertThrows(MaxStepsExceededException.class,
                 () -> runtime(command -> { calls.incrementAndGet(); return response(false); }, List.of(),
-                        LoopInterceptor.NOOP, 1, () -> 0).execute(execution));
+                        LoopInterceptor.NOOP, () -> 0).execute(execution));
         assertEquals(0, calls.get());
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
     }
@@ -767,7 +770,7 @@ class LoopRegressionTest {
     void cancelDuringPlainTextResponseWinsBeforeCommit() {
         Execution execution = execution();
         runtime(command -> { repository.requireCancel("e"); return response(false); }, List.of(),
-                LoopInterceptor.NOOP, 1, () -> 0).execute(execution);
+                LoopInterceptor.NOOP, () -> 0).execute(execution);
         assertEquals(ExecutionState.CANCELLED, execution.getExecutionState());
         assertEquals(0, transcripts.get());
     }
@@ -778,7 +781,7 @@ class LoopRegressionTest {
         Execution execution = execution();
         runtime(command -> response(calls.getAndIncrement() == 0),
                 List.of(ToolExecuteResult.success(" ", ToolResultType.CONTEXT_COMPACT)),
-                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
+                LoopInterceptor.NOOP, () -> 0).execute(execution);
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(2, transcripts.get());
         assertTrue(execution.getMessages().stream().anyMatch(ToolMessageEntity.class::isInstance));
@@ -803,7 +806,7 @@ class LoopRegressionTest {
         };
         runtime(model,
                 List.of(ToolExecuteResult.success("{\"summary\":\"finished earlier work\"}", ToolResultType.CONTEXT_COMPACT)),
-                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
+                LoopInterceptor.NOOP, () -> 0).execute(execution);
         List<Message> compactedContext = served.get();
         assertEquals(2, transcripts.get());
         assertEquals(6, execution.getTokenUsage().getTotalTokens());
@@ -847,7 +850,7 @@ class LoopRegressionTest {
                 .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
                 .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor(), observer)))
-                .boundaryChecker(boundaryChecker(2)).build();
+                .boundaryChecker(boundaryChecker()).build();
 
         factory.createRuntime(new DefaultChatModelInvoker(request -> {
             if (calls.getAndIncrement() == 1) {
@@ -894,7 +897,7 @@ class LoopRegressionTest {
             results.add(round == 2 ? ToolExecuteResult.success("ordinary result")
                     : ToolExecuteResult.success("{\"summary\":\"earlier work\"}", ToolResultType.CONTEXT_COMPACT));
             return response(round < 4);
-        }, results, observer, 5, () -> 0).execute(execution);
+        }, results, observer, () -> 0).execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
         assertEquals(List.of(0, 1, 2, 0, 1), starts);
@@ -924,12 +927,12 @@ class LoopRegressionTest {
         Execution execution = execution();
         runtime(command -> response(true),
                 List.of(ToolExecuteResult.success("{\"summary\":\"earlier work\"}", ToolResultType.CONTEXT_COMPACT)),
-                observer, 3, () -> 0).execute(execution);
+                observer, () -> 0).execute(execution);
 
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(1, execution.getModelAttempts());
         Execution restored = repository.findById(execution.getId()).orElseThrow();
-        runtime(command -> response(false), List.of(), observer, 3, () -> 0).execute(restored);
+        runtime(command -> response(false), List.of(), observer, () -> 0).execute(restored);
 
         assertEquals(ExecutionState.COMPLETED, restored.getExecutionState());
         assertEquals(List.of(0, 1, 0), starts);
@@ -957,7 +960,7 @@ class LoopRegressionTest {
                 .conversationManager(conversations).toolExecutionManager(tools).tokenizer(tokenizer)
                 .runtimeEventPublisher(new RuntimeEventPublisher(List.of()))
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor(), observer)))
-                .runtimeBoundaryChecker(boundaryChecker(10)).maxConsecutiveCompactions(2)
+                .runtimeBoundaryChecker(boundaryChecker()).maxConsecutiveCompactions(2)
                 .invoker(new DefaultChatModelInvoker(request -> response(true))).build());
         for (int run = 0; run < 2; run++) {
             Execution execution = execution();
@@ -989,7 +992,7 @@ class LoopRegressionTest {
                     new ToolCallRequest("a", "compact", 0, "{}"), new ToolCallRequest("b", "read", 1, "{}")));
             return response;
         }, List.of(ToolExecuteResult.success("summary", ToolResultType.CONTEXT_COMPACT), ToolExecuteResult.success("read result")),
-                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
+                LoopInterceptor.NOOP, () -> 0).execute(execution);
         assertEquals(2, transcripts.get());
         assertEquals(2, execution.getMessages().stream().filter(ToolMessageEntity.class::isInstance).count());
     }
@@ -997,14 +1000,13 @@ class LoopRegressionTest {
 
     @Test
     void emptyInterceptorRegistryStillEnforcesStepBudget() {
-        Execution execution = execution();
+        Execution execution = execution(1);
         AtomicInteger calls = new AtomicInteger();
 
         assertThrows(MaxStepsExceededException.class, () -> runtime(command -> {
             calls.incrementAndGet();
             return response(true);
-        }, List.of(ToolExecuteResult.success("written")), new DefaultLoopInterceptorProcessor(List.of()),
-                1, () -> 0, null).execute(execution));
+        }, List.of(ToolExecuteResult.success("written")), new DefaultLoopInterceptorProcessor(List.of()), () -> 0, null).execute(execution));
 
         assertEquals(1, calls.get());
         assertEquals(1, execution.getModelAttempts());
@@ -1089,7 +1091,7 @@ class LoopRegressionTest {
         runtime(command -> {
             calls.incrementAndGet();
             return response(false);
-        }, List.of(), stop, 1, () -> 0).execute(execution);
+        }, List.of(), stop, () -> 0).execute(execution);
 
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(0, calls.get());
@@ -1241,7 +1243,7 @@ class LoopRegressionTest {
         assertSame(failure, assertThrows(IllegalStateException.class, () -> runtime(command -> {
             calls.incrementAndGet();
             return response(false);
-        }, List.of(), interceptor, 1, () -> 0).execute(execution)));
+        }, List.of(), interceptor, () -> 0).execute(execution)));
 
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
         assertEquals(0, calls.get());
@@ -1293,7 +1295,7 @@ class LoopRegressionTest {
         IllegalStateException failure = new IllegalStateException("round projection failed");
 
         assertSame(failure, assertThrows(IllegalStateException.class, () ->
-                runtime(command -> response(false), List.of(), failingRoundEnd(failure), 1,
+                runtime(command -> response(false), List.of(), failingRoundEnd(failure),
                         () -> 0).execute(execution)));
 
         assertEquals(ExecutionState.FAILED, execution.getExecutionState());
@@ -1309,7 +1311,7 @@ class LoopRegressionTest {
         IllegalStateException cleanup = new IllegalStateException("round projection failed");
 
         assertSame(primary, assertThrows(IllegalStateException.class, () ->
-                runtime(command -> { throw primary; }, List.of(), failingRoundEnd(cleanup), 1,
+                runtime(command -> { throw primary; }, List.of(), failingRoundEnd(cleanup),
                         () -> 0).execute(execution)));
 
         assertArrayEquals(new Throwable[] { cleanup }, primary.getSuppressed());
@@ -1331,7 +1333,7 @@ class LoopRegressionTest {
         RuntimeException thrown = assertThrows(RuntimeException.class, () ->
                 runtimeWithTools(command -> { throw primary; }, tools,
                         new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor(), failingRoundEnd(cleanup))),
-                        () -> 0, null, boundaryChecker(1)).execute(execution));
+                        () -> 0, null, boundaryChecker()).execute(execution));
 
         assertSame(primary, thrown.getCause());
         assertArrayEquals(new Throwable[] { cleanup }, primary.getSuppressed());
@@ -1359,7 +1361,7 @@ class LoopRegressionTest {
         };
 
         runtime(command -> response(false), List.of(),
-                new DefaultLoopInterceptorProcessor(List.of(failing, following)), 1,
+                new DefaultLoopInterceptorProcessor(List.of(failing, following)),
                 () -> 0, null).execute(execution);
 
         assertEquals(ExecutionState.COMPLETED, execution.getExecutionState());
@@ -1382,7 +1384,7 @@ class LoopRegressionTest {
             }
         };
 
-        Execution returned = runtime(command -> response(false), List.of(), interceptor, 1,
+        Execution returned = runtime(command -> response(false), List.of(), interceptor,
                 () -> 0).execute(execution);
 
         assertSame(execution, returned);
@@ -1408,7 +1410,7 @@ class LoopRegressionTest {
         };
 
         assertSame(primary, assertThrows(IllegalStateException.class, () ->
-                runtime(command -> { throw primary; }, List.of(), interceptor, 1,
+                runtime(command -> { throw primary; }, List.of(), interceptor,
                         () -> 0).execute(execution)));
 
         assertEquals(primary.getMessage(), execution.getErrorMessage());
@@ -1512,7 +1514,7 @@ class LoopRegressionTest {
         };
         RuntimeProcessorTemplate template = runtimeWithTools(new DefaultChatModelInvoker(request -> response(true)),
                 tools, new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())), listener,
-                null, boundaryChecker(20), new AgentConfig.ToolFailurePolicy(
+                null, boundaryChecker(), new AgentConfig.ToolFailurePolicy(
                         new AgentConfig.ToolFailureTuning(1, 2), new AgentConfig.ToolFailureTuning(2, 3)));
 
         Execution returned = template.execute(execution);
@@ -1551,7 +1553,7 @@ class LoopRegressionTest {
 
         runtime(command -> response(rounds.getAndIncrement() == 0), List.of(ToolExecuteResult.success("captured")
                 .withImages(List.of(ToolImage.of(picture, "screenshot")))),
-                LoopInterceptor.NOOP, 4, () -> 0).execute(execution);
+                LoopInterceptor.NOOP, () -> 0).execute(execution);
 
         List<Message> messages = execution.getMessages();
         int toolIndex = lastIndexOf(messages, ToolMessageEntity.class);
@@ -1573,7 +1575,7 @@ class LoopRegressionTest {
     void aPlainReplyInjectsNoImageTurn() {
         Execution execution = execution();
 
-        runtime(command -> response(false), List.of(), LoopInterceptor.NOOP, 4, () -> 0).execute(execution);
+        runtime(command -> response(false), List.of(), LoopInterceptor.NOOP, () -> 0).execute(execution);
 
         assertTrue(execution.getMessages().stream()
                         .filter(UserMessageEntity.class::isInstance).map(UserMessageEntity.class::cast)
@@ -1589,7 +1591,7 @@ class LoopRegressionTest {
 
         runtime(command -> response(true), List.of(ToolExecuteResult.promise("pending")
                 .withImages(List.of(ToolImage.of(picture, "screenshot")))),
-                LoopInterceptor.NOOP, 1, () -> 0).execute(execution);
+                LoopInterceptor.NOOP, () -> 0).execute(execution);
 
         assertEquals(ExecutionState.SUSPENDED, execution.getExecutionState());
         assertEquals(List.of(picture), execution.getMessages().stream()
@@ -1627,7 +1629,7 @@ class LoopRegressionTest {
         runtime(command -> response(calls.getAndIncrement() == 0),
                 List.of(ToolExecuteResult.success("{\"summary\":\"finished earlier work\"}", ToolResultType.CONTEXT_COMPACT)
                         .withImages(List.of(ToolImage.of(Image.from("iVBORw0KGgo=", "image/png"), "chart")))),
-                LoopInterceptor.NOOP, 2, () -> 0).execute(execution);
+                LoopInterceptor.NOOP, () -> 0).execute(execution);
 
         assertTrue(execution.getMessages().stream()
                         .filter(UserMessageEntity.class::isInstance).map(UserMessageEntity.class::cast)
@@ -1656,7 +1658,7 @@ class LoopRegressionTest {
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(
                         List.of(new DefaultLoopInterceptor(), interceptor)))
                 .runtimeLifecycleManager(notifications)
-                .runtimeBoundaryChecker(boundaryChecker(1))
+                .runtimeBoundaryChecker(boundaryChecker())
                 .usage(new ContextUsageReporter(tokenizer, contextEvents, 1))
                 .runtimeEventPublisher(events).toolExecutionManager(tools)
                 .invoker(new DefaultChatModelInvoker(model)).build());

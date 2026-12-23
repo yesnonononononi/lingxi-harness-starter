@@ -24,7 +24,6 @@ import com.summit.core.conversation.message.content.ImageContent;
 import com.summit.core.exception.MaxStepsExceededException;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.loop.ContextUsageReporter;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.loop.BoundaryChecker;
 import org.junit.jupiter.api.Test;
@@ -73,7 +72,7 @@ class CompactionStateMachineTest {
     @Test
     void imageWindowHonorsConfiguredHighAndLowWatermarks() {
         tokenizer = new StubContextTokenizer(SAFE_RATIO);
-        BoundaryChecker checker = new BoundaryChecker(AgentConfig.builder().build(), tokenizer, conversations, null, null, null, null);
+        BoundaryChecker checker = new BoundaryChecker(tokenizer, conversations, null, null, null, null);
         Execution execution = execution();
         // The request states the inline image window: at most 4 images, 2 retained.
         execution.getAgentRequest().getContextSpec().setImageWindow(
@@ -149,7 +148,7 @@ class CompactionStateMachineTest {
     @Test
     void anImageAboveThePerImageCeilingIsDroppedDuringATrim() {
         tokenizer = new StubContextTokenizer(SAFE_RATIO);
-        BoundaryChecker checker = new BoundaryChecker(AgentConfig.builder().build(), tokenizer, conversations, null, null, null, null);
+        BoundaryChecker checker = new BoundaryChecker(tokenizer, conversations, null, null, null, null);
         Execution execution = execution();
         // One image in the window: the single payload is judged by the per-image ceiling alone.
         execution.getAgentRequest().getContextSpec().setImageWindow(
@@ -530,12 +529,10 @@ class CompactionStateMachineTest {
         DefaultModelCompacter modelCompacter = TestCompactionModels.compacter(model)
                 .conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
-        // The context window is stated by each request, so the fixture only carries loop budgets.
-        AgentConfig agentConfig = AgentConfig.builder().build();
         // The prune band backs the summarize band up: once summarization is closed the checkpoint
         // prunes, which these cases exercise indirectly through the execution state.
         DefaultContextPruner contextPruner = new DefaultContextPruner(usage);
-        return new BoundaryChecker(agentConfig, tokenizer, conversations, contextPruner, modelCompacter, usage, null);
+        return new BoundaryChecker(tokenizer, conversations, contextPruner, modelCompacter, usage, null);
     }
 
     /** Compact model that always answers with an acceptable summary and records every request. */

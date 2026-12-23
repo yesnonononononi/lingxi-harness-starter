@@ -171,10 +171,11 @@ class ExecutionRuntimeConfigTest {
 
             assertInstanceOf(DefaultChatAgent.class, context.getBean(ChatAgent.class));
             assertInstanceOf(DefaultExecutionController.class, context.getBean(ExecutionControl.class));
-            // The inline image window is stated by each request, so the agent config carries only the
-            // process-wide loop budgets: the iteration budget bound from the loop properties.
-            assertEquals(new AgentLoopProperties().getMaxIterations(),
-                    context.getBean(AgentConfig.class).maxIterations());
+            // The inline image window and the round budget are stated by each request, so the agent
+            // config carries only the process-wide loop budgets: the compaction streak bound from the
+            // loop properties.
+            assertEquals(new AgentLoopProperties().getMaxConsecutiveCompactions(),
+                    context.getBean(AgentConfig.class).maxConsecutiveCompactions());
         }
     }
 

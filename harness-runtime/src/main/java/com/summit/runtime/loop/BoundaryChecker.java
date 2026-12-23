@@ -11,7 +11,6 @@ import com.summit.core.runtime.loop.CheckPointResult;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.RuntimeBoundaryChecker;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultContextPruner;
 import com.summit.runtime.compact.DefaultModelCompacter;
 import lombok.Builder;
@@ -54,8 +53,7 @@ import lombok.extern.slf4j.Slf4j;
 @Builder
 public class BoundaryChecker implements RuntimeBoundaryChecker {
 
-    /** Loop budgets that are not part of the context window: iteration and streak limits. */
-    private final AgentConfig agentConfig;
+    /** Loop streak and repeated-failure budgets; the round budget comes with each request. */
     private final Tokenizer tokenizer;
     private final ConversationManager conversationManager;
     /**
@@ -82,7 +80,7 @@ public class BoundaryChecker implements RuntimeBoundaryChecker {
 
     @Override
     public void checkModelAttempt(Execution execution) {
-        if (execution.getModelAttempts() >= effectiveMaxSteps(execution)) {
+        if (execution.getModelAttempts() >= execution.effectiveMaxSteps()) {
             throw new MaxStepsExceededException("loop exceeded maximum steps");
         }
     }
@@ -298,19 +296,6 @@ public class BoundaryChecker implements RuntimeBoundaryChecker {
     private ContextUsageReporter usageReporter() {
         return usage == null ? new ContextUsageReporter(tokenizer, null, 1,
                 () -> toolRegistry) : usage;
-    }
-
-    /**
-     * Max loop iterations for this execution. {@code Execution.maxSteps} is not
-     * set by {@code Execution.create}, so fall back to the agent's configured
-     * iteration budget; without any budget configured the loop is unbounded.
-     */
-    private int effectiveMaxSteps(Execution execution) {
-        if (execution.getMaxSteps() > 0) {
-            return execution.getMaxSteps();
-        }
-        Integer maxIterations = agentConfig.maxIterations();
-        return maxIterations == null ? Integer.MAX_VALUE : Math.max(maxIterations, 1);
     }
 
 

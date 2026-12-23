@@ -17,7 +17,6 @@ import com.summit.core.runtime.RuntimeListener;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolResultType;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.runtime.loop.BoundaryChecker;
@@ -219,9 +218,8 @@ class CompactionRegressionTest {
 
         // The next checkpoints must not call the failing model again: the summarize gate is closed,
         // so the checkpoint prunes instead.
-        AgentConfig config = AgentConfig.builder().build();
         ContextUsageReporter boundaryUsage = capturingReporter(events);
-        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
+        BoundaryChecker checker = new BoundaryChecker(tokenizer, conversations,
                 new DefaultContextPruner(boundaryUsage), compacter, boundaryUsage, null);
         events.clear();
 

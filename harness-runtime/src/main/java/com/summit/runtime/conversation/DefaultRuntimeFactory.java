@@ -103,7 +103,7 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
         if (boundaryChecker != null) {
             return boundaryChecker;
         }
-        return new BoundaryChecker(agentConfig, tokenizer, conversationManager,
+        return new BoundaryChecker(tokenizer, conversationManager,
                 contextPruner, modelCompacter, usage,
                 toolExecutionManager == null ? null : toolExecutionManager.toolRegistry());
     }

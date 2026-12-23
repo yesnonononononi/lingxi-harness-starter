@@ -3,31 +3,30 @@ package com.summit.runtime.agent;
 import lombok.Builder;
 
 /**
- * Runtime loop budgets and tool-failure policy: iteration limits, the consecutive-compaction streak
- * and repeated-failure thresholds.
+ * Runtime loop budgets and tool-failure policy: the consecutive-compaction streak and
+ * repeated-failure thresholds.
  *
- * <p>The context window is deliberately absent. An execution's input budget, compaction threshold,
- * summarize attempts and image window are stated by each request on
+ * <p>The model-round budget is deliberately absent: {@code AgentRequest.maxSteps} states how many
+ * rounds a run may take, and {@code Execution} carries it for the life of that run. The context
+ * window is absent for the same reason: an execution's input budget, compaction threshold, summarize
+ * attempts and image window are stated by each request on
  * {@link com.summit.core.agent.ContextSpec} — the window belongs to one execution and may be revised
- * while it runs — while what remains here is fixed for the whole process: how many rounds a run may
- * take, how many compaction rounds may run back to back, and how much repeated tool failure is still
- * worth another round.</p>
+ * while it runs — while what remains here is fixed for the whole process: how many compaction rounds
+ * may run back to back, and how much repeated tool failure is still worth another round.</p>
  */
 @Builder
 public record AgentConfig(
-        Integer maxIterations,
         Integer maxConsecutiveCompactions,
         ToolFailurePolicy toolFailurePolicy
 ) {
     public static final int DEFAULT_MAX_CONSECUTIVE_COMPACTIONS = 3;
 
     public AgentConfig {
-        maxIterations = maxIterations == null ? 500 : maxIterations;
         maxConsecutiveCompactions = maxConsecutiveCompactions == null
                 ? DEFAULT_MAX_CONSECUTIVE_COMPACTIONS : maxConsecutiveCompactions;
         toolFailurePolicy = toolFailurePolicy == null ? ToolFailurePolicy.DEFAULT : toolFailurePolicy;
 
-        if (maxIterations <= 0 || maxConsecutiveCompactions <= 0) {
+        if (maxConsecutiveCompactions <= 0) {
             throw new IllegalArgumentException("Runtime budgets must be positive");
         }
     }

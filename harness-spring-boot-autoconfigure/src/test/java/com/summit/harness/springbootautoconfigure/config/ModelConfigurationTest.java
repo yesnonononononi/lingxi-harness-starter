@@ -14,7 +14,6 @@ import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.loop.BoundaryChecker;
 import com.summit.harness.net.openai.OpenAiTokenizer;
@@ -45,7 +44,6 @@ class ModelConfigurationTest {
         int withLookup = tokenizer.count(messages, List.of(allowed));
         assertTrue(withLookup > messagesOnly, "the whitelisted tool is billed on top of the messages");
         assertTrue(tokenizer.count(messages, List.of(allowed, hidden)) > withLookup);
-        var config = AgentConfig.builder().build();
         var reporter = conversations.contextUsageReporter(tokenizer,
                 conversations.contextEventPublisher(List.of()),
                 new AgentLoopProperties(), beans.getBeanProvider(ToolRegistry.class));
@@ -65,7 +63,7 @@ class ModelConfigurationTest {
         assertEquals(tokenizer.count(messages, List.of()), reporter.report(hiddenExecution).tokenCount(),
                 "an empty whitelist exposes no tools, so no tool definition is billed");
         var manager = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        var checker = new BoundaryChecker(config, tokenizer, manager, null, null, reporter, null);
+        var checker = new BoundaryChecker(tokenizer, manager, null, null, reporter, null);
         assertEquals(ContextSqueezeRequest.prune(), checker.shouldSqueezeContext(TokenUsageEntity.empty(), visibleExecution, true));
         assertEquals(ContextSqueezeRequest.none(), checker.shouldSqueezeContext(TokenUsageEntity.empty(), hiddenExecution, true));
     }

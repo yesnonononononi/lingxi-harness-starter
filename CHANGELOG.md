@@ -9,6 +9,21 @@ release that has any.
 
 ### Breaking changes
 
+- **The model-round budget moved onto the request: `AgentRequest.maxSteps`.** The framework no
+  longer holds a process-wide iteration limit. Removed with it: `AgentLoopProperties.maxIterations`
+  (`lingxi.agent.loop.max-iterations`), the `AgentConfig.maxIterations` component, and
+  `BoundaryChecker`'s `AgentConfig` constructor argument — the round budget was the only thing the
+  checker read from that config, while the compaction streak and the tool-failure policy are applied
+  where they belong. A request
+  states the budget it wants (an unstated one takes `AgentRequest.DEFAULT_MAX_STEPS`, 500 — the
+  fallback `AgentConfig` used to apply), and `Execution.create` copies it into the snapshot, so the
+  loop reads one source (`Execution.effectiveMaxSteps()`). A checkpoint written before the move
+  records no budget and falls back to the budget its request declares, which keeps an in-flight
+  execution's budget the same as on its first run. Callers that built `BoundaryChecker` by hand drop
+  the config argument; callers that relied on the property state the budget on the request they
+  send. Covered by `ExecutionStepBudgetTest` and the loop fixtures whose budgets now travel with
+  their requests.
+
 - **The context window moved onto the request: `AgentRequest.contextSpec.contextWindow` /
   `.imageWindow`.** The framework no longer holds an application-level context or image window.
   Removed with it: `AgentLoopProperties.maxTokens` (`lingxi.agent.loop.max-tokens`),

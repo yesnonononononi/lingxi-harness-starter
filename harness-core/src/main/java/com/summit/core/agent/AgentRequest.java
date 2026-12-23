@@ -19,8 +19,22 @@ import java.util.List;
 @Jacksonized
 @JsonIgnoreProperties({"task", "imageGenerationOptions"})
 public class AgentRequest {
+    /** Rounds a run may take when its request states no budget of its own. */
+    public static final int DEFAULT_MAX_STEPS = 500;
+
     /** Optional caller-provided identifier for this single execution. */
     private String executionId;
+
+    /**
+     * Model rounds this execution may take before the loop stops it; a non-positive value means
+     * unstated and resolves to {@link #DEFAULT_MAX_STEPS}.
+     *
+     * <p>The budget belongs to the run, not to the process: a delegated short task states a small
+     * number while a long autonomous run states its own, and a run that resumes keeps the number its
+     * request declared. {@link Execution#create} copies it into the execution snapshot.</p>
+     */
+    @Builder.Default
+    private int maxSteps = DEFAULT_MAX_STEPS;
 
     /**
      * Complete context snapshot for this execution. This is the only source of conversation

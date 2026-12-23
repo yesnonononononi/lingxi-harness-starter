@@ -65,16 +65,16 @@ public class AgentConfiguration {
     /**
      * The loop budgets that stay fixed for the whole process.
      *
-     * <p>The context window is deliberately not here: each request states it on
-     * {@code AgentRequest.contextSpec}, and the loop re-reads it at every checkpoint. The compaction
-     * thresholds the kernel-tools module used to publish are gone with it.</p>
+     * <p>Two budgets are deliberately not here: the context window is stated by each request on
+     * {@code AgentRequest.contextSpec} and re-read at every checkpoint, and the model-round budget
+     * is stated by {@code AgentRequest.maxSteps} and copied into the execution when it is created.
+     * The compaction thresholds the kernel-tools module used to publish are gone with the window.</p>
      */
     @Bean
     @ConditionalOnMissingBean(AgentConfig.class)
     public AgentConfig agentConfig(AgentLoopProperties loopProperties,
                                    AgentToolFailureProperties toolFailure) {
         return AgentConfig.builder()
-                .maxIterations(loopProperties.getMaxIterations())
                 .maxConsecutiveCompactions(loopProperties.getMaxConsecutiveCompactions())
                 .toolFailurePolicy(toolFailure == null ? null : toolFailure.toPolicy())
                 .build();

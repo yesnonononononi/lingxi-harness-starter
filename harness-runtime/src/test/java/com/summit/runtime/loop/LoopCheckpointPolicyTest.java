@@ -27,7 +27,6 @@ import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutionManager;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.audit.DefaultTokenAuditor;
 import com.summit.runtime.audit.ExecutionTokenAuditRecorder;
 import com.summit.runtime.context.RuntimeContext;
@@ -182,7 +181,6 @@ class LoopCheckpointPolicyTest {
             }
         }));
         DefaultTokenizer tokenizer = new DefaultTokenizer();
-        AgentConfig config = AgentConfig.builder().maxIterations(5).build();
         DefaultRuntimeLifecycleManager lifecycle = new DefaultRuntimeLifecycleManager(events,
                 new ExecutionTokenAuditRecorder(new DefaultTokenAuditor(tokenizer,
                         new ToolRegistry(List.of())), events));
@@ -199,7 +197,7 @@ class LoopCheckpointPolicyTest {
                 .runtimeLifecycleManager(lifecycle).runtimeEventPublisher(events)
                 .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(
                         List.of(new DefaultLoopInterceptor(), application)))
-                .runtimeBoundaryChecker(new BoundaryChecker(config, tokenizer, conversations, null, null, null, null))
+                .runtimeBoundaryChecker(new BoundaryChecker(tokenizer, conversations, null, null, null, null))
                 .toolExecutionManager(tools).invoker(new DefaultChatModelInvoker(model))
                 .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1)).build());
     }

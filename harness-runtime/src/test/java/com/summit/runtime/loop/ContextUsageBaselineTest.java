@@ -17,7 +17,6 @@ import com.summit.core.conversation.message.*;
 import com.summit.core.exception.TokenBudgetExceededException;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.tool.*;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
 import com.summit.runtime.compact.DefaultContextPruner;
 import com.summit.runtime.compact.DefaultModelCompacter;
@@ -247,7 +246,7 @@ class ContextUsageBaselineTest {
                     .text("{\"summary\":\"" + summary + "\"}").build()).build();
         }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
-        BoundaryChecker checker = new BoundaryChecker(config(), tokenizer, conversations,
+        BoundaryChecker checker = new BoundaryChecker(tokenizer, conversations,
                 new DefaultContextPruner(usage), compacter, usage, null);
         if (alwaysOversized) {
             assertThrows(TokenBudgetExceededException.class, () -> checker.before(baseline, execution));
@@ -262,10 +261,6 @@ class ContextUsageBaselineTest {
         assertEquals(2, attempts.get());
         assertEquals(tokenizer.count(execution.getMessages()), baseline.getTotalTokens());
         assertEquals(12345, execution.getTokenUsage().getTotalTokens());
-    }
-
-    private static AgentConfig config() {
-        return AgentConfig.builder().build();
     }
 
     private static ContextUsageReporter reporter(DefaultTokenizer tokenizer) {

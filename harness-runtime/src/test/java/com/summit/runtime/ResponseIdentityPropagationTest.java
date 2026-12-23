@@ -68,7 +68,7 @@ class ResponseIdentityPropagationTest {
             DefaultTokenizer tokenizer = new DefaultTokenizer();
             DefaultRuntimeFactory factory = DefaultRuntimeFactory.builder()
                     .responseIdGenerator(previous -> previous == null ? "2000" : "2001")
-                    .agentConfig(AgentConfig.builder().maxIterations(4).build())
+                    .agentConfig(AgentConfig.builder().build())
                     .conversationManager(fixture.context.getConversationManager())
                     .toolExecutionManager(fixture.tools).runtimeEventPublisher(publisher)
                     .runtimeLifecycleManager(lifecycle).executionRepository(repository)
@@ -307,8 +307,7 @@ class ResponseIdentityPropagationTest {
                     .runtimeEventPublisher(publisher).agentEventPublisher(agentPublisher)
                     .toolExecutionManager(tools)
                     .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
-                    .runtimeBoundaryChecker(new BoundaryChecker(AgentConfig.builder().maxIterations(4).build(),
-                            new DefaultTokenizer(), conversations, null, null, null, null))
+                    .runtimeBoundaryChecker(new BoundaryChecker(new DefaultTokenizer(), conversations, null, null, null, null))
                     .invoker(commands -> {
                         assertEquals(completedResponseId.get(), execution.getLastResponseId(),
                                 "The loop must not allocate an attempt before the invoker consumes its command");

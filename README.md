@@ -50,10 +50,15 @@ Only loop policy remains as Spring properties:
 lingxi:
   agent:
     loop:
-      max-iterations: 50
       max-consecutive-compactions: 3
       usage-report-interval: 5
 ```
+
+The round budget is stated by each request instead: `AgentRequest.maxSteps` is how many model rounds
+one execution may take (`AgentRequest.DEFAULT_MAX_STEPS`, 500, when unstated). `Execution.create`
+copies it into the snapshot, so a run that resumes keeps the number its request declared; a
+checkpoint written before the budget moved onto the request carries none and falls back to the
+budget its request states. A loop that reaches the budget throws `MaxStepsExceededException`.
 
 Inject `DefaultChatAgent` and submit the full context:
 
@@ -68,6 +73,7 @@ import java.util.List;
 
 // agent is the Spring-injected DefaultChatAgent.
 Execution execution = agent.execute(AgentRequest.builder()
+        .maxSteps(20)
         .contextSpec(ContextSpec.builder()
                 .context(List.of(UserMessageEntity.from("Introduce this project")))
                 .systemPrompt("You are a project assistant. Answer based on facts.")

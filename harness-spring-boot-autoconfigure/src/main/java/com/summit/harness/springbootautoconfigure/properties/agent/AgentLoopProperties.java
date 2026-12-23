@@ -6,24 +6,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Loop budgets: {@code lingxi.agent.loop}.
  *
- * <p>Deliberately carries no model connection, protocol, reasoning or context-window settings. A
- * model configuration states the connection per request, and the context window (input budget,
- * compaction threshold, summarize attempts, image window) is stated by the request itself on
- * {@code AgentRequest.contextSpec} — an application knows the model's real context length and may
- * revise it while a run is in flight. What remains here is what stays fixed for the whole process:
- * how many rounds a run may take, how many compaction rounds may run back to back, and how often
- * usage is reported.</p>
+ * <p>Deliberately carries no model connection, protocol, reasoning, context-window or round-budget
+ * settings. A model configuration states the connection per request; the context window (input
+ * budget, compaction threshold, summarize attempts, image window) and the model-round budget are
+ * stated by the request itself — on {@code AgentRequest.contextSpec} and
+ * {@code AgentRequest.maxSteps} — because they belong to one run: an application knows the model's
+ * real context length, and a delegated short task needs fewer rounds than a long autonomous run.
+ * What remains here is what stays fixed for the whole process: how many compaction rounds may run
+ * back to back, and how often usage is reported.</p>
  */
 @Data
 @ConfigurationProperties(prefix = "lingxi.agent.loop")
 public class AgentLoopProperties {
-
-    /**
-     * Model rounds one run may take before the loop stops it.
-     *
-     * <p>Maps to lingxi.agent.loop.max-iterations</p>
-     */
-    private int maxIterations = 50;
 
     /**
      * How many compaction rounds may run back to back before the loop gives up on the run.
