@@ -18,7 +18,10 @@ class ConfigurationMetadataTest {
             assertNotNull(stream, "Spring configuration metadata must be packaged");
             String metadata = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             // Model connections are named per request, so no application-level model properties remain.
-            assertTrue(metadata.contains("lingxi.agent.loop.max-iterations"));
+            // The model-round budget moved onto the request as well (AgentRequest.maxSteps), so the loop
+            // properties no longer publish an iteration limit.
+            assertFalse(metadata.contains("lingxi.agent.loop.max-iterations"));
+            assertTrue(metadata.contains("lingxi.agent.loop.max-consecutive-compactions"));
             // The context window and the inline image window are stated by each request, so neither
             // publishes an application-level property any more.
             assertFalse(metadata.contains("lingxi.agent.loop.max-tokens"));

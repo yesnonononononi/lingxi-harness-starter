@@ -31,7 +31,6 @@ import com.summit.core.tool.ToolExecuteCommand;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutionManager;
 import com.summit.core.tool.ToolRegistry;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
@@ -502,8 +501,7 @@ class ModelInvocationUsageIntegrationTest {
                     .executionControl(new DefaultExecutionController(() -> null, repository, events, lifecycle))
                     .loopInterceptorProcessor(new DefaultLoopInterceptorProcessor(List.of(new DefaultLoopInterceptor())))
                     .runtimeLifecycleManager(lifecycle)
-                    .runtimeBoundaryChecker(new BoundaryChecker(AgentConfig.builder().maxIterations(4).build(),
-                            tokenizer, conversations, null, null, null, null))
+                    .runtimeBoundaryChecker(new BoundaryChecker(tokenizer, conversations, null, null, null, null))
                     .usage(new ContextUsageReporter(tokenizer, new ContextEventPublisher(List.of()), 1))
                     .runtimeEventPublisher(events).agentEventPublisher(agentEvents).toolExecutionManager(tools)
                     .responseIdGenerator(previous -> Integer.toString(previous == null ? 1 : Integer.parseInt(previous) + 1))

@@ -103,6 +103,10 @@ public class Execution {
     /** require streaming or not */
     private boolean streaming;
 
+    /**
+     * Model-round budget copied from the request at creation. Checkpoints written before the budget
+     * moved onto the request carry none and fall back to the budget their request declares.
+     */
     private int maxSteps;
     /** Model attempts consumed across all resumes of this execution. */
     private int modelAttempts;
@@ -233,9 +237,28 @@ public class Execution {
                         ? UUID.randomUUID().toString() : request.getExecutionId())
                 .agentId(agentId)
                 .agentRequest(request)
+                .maxSteps(request.getMaxSteps())
                 .messages(new ArrayList<>(context))
                 .executionState(ExecutionState.CREATED)
                 .createAt(Instant.now()).build();
+    }
+
+    /**
+     * The model-round budget of this execution; never below one.
+     *
+     * <p>The request states it ({@code AgentRequest.maxSteps}) and {@link #create} copies it here, so
+     * the budget of a resumed run is the one its snapshot recorded. A snapshot written before the
+     * budget moved onto the request records none, and its request — which decodes an absent
+     * {@code maxSteps} as the framework default — decides, exactly as it did on the first run.</p>
+     */
+    @JsonIgnore
+    public int effectiveMaxSteps() {
+        if (maxSteps > 0) {
+            return maxSteps;
+        }
+        AgentRequest request = this.agentRequest;
+        int declared = request == null ? 0 : request.getMaxSteps();
+        return declared > 0 ? declared : AgentRequest.DEFAULT_MAX_STEPS;
     }
 
     /**

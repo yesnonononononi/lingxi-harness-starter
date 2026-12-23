@@ -21,7 +21,6 @@ import com.summit.core.model.streaming.StreamingHandler;
 import com.summit.core.exception.RetriableModelException;
 import com.summit.core.runtime.RuntimeListener;
 import com.summit.runtime.loop.BoundaryChecker;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.conversation.DefaultTokenizer;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.tool.ToolDefinition;
@@ -388,8 +387,7 @@ class ModelInvocationAttemptTest {
             factory = new ModelRequestFactory(RuntimeContext.builder()
                     .conversationManager(DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build())
                     .toolExecutionManager(tools).runtimeEventPublisher(new RuntimeEventPublisher(List.of(listeners)))
-                    .runtimeBoundaryChecker(new BoundaryChecker(AgentConfig.builder().maxIterations(10).build(),
-                            new DefaultTokenizer(), DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build(), null, null, null, null))
+                    .runtimeBoundaryChecker(new BoundaryChecker(new DefaultTokenizer(), DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build(), null, null, null, null))
                     .responseIdGenerator(previous -> Integer.toString(ids.incrementAndGet())).build());
         }
 

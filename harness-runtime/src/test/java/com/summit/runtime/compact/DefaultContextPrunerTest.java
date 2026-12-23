@@ -22,7 +22,6 @@ import com.summit.core.exception.TokenBudgetExceededException;
 import com.summit.core.json.ExecutionJson;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
-import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
@@ -274,7 +273,7 @@ class DefaultContextPrunerTest {
     @Test
     void checkpointPrunesAgainAsNewWorkingGroupsAccumulate() {
         DefaultContextPruner pruner = pruner();
-        BoundaryChecker checker = new BoundaryChecker(AgentConfig.builder().build(), tokenizer,
+        BoundaryChecker checker = new BoundaryChecker(tokenizer,
                 DefaultConversationManager.builder().contextAttachmentProvider(id -> Optional.empty()).build(), pruner, null, null, null);
         Execution execution = history(2_000, "{}", "old output".repeat(2_000), "tiny latest result");
 
@@ -297,7 +296,6 @@ class DefaultContextPrunerTest {
     @Test
     void terminalOverflowEscapesTheSummaryFailureFallback() {
         AtomicInteger modelCalls = new AtomicInteger();
-        AgentConfig config = AgentConfig.builder().build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(id -> Optional.empty()).build();
         ContextUsageReporter usage = reporter();
         DefaultModelCompacter compacter = TestCompactionModels.compacter(request -> {
@@ -305,7 +303,7 @@ class DefaultContextPrunerTest {
             throw new IllegalStateException("offline model failure");
         }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
-        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
+        BoundaryChecker checker = new BoundaryChecker(tokenizer, conversations,
                 new DefaultContextPruner(usage), compacter, null, null);
         Execution execution = history(1_000, "{}", "old output", "latest output".repeat(1_000));
 
@@ -397,9 +395,8 @@ class DefaultContextPrunerTest {
     @Test
     void irreducibleOverflowStopsTheActualLoopBeforeInvokingTheMainModel() {
         AtomicInteger mainCalls = new AtomicInteger();
-        AgentConfig config = AgentConfig.builder().build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
-        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
+        BoundaryChecker checker = new BoundaryChecker(tokenizer, conversations,
                 new DefaultContextPruner(reporter()), null, null, null);
 
         RuntimeContext context = RuntimeContext.builder()
@@ -598,7 +595,6 @@ class DefaultContextPrunerTest {
     @Test
     void successfulSummariesStillOverTheHardBudgetCannotEscapeToTheMainModel() {
         AtomicInteger summaryCalls = new AtomicInteger();
-        AgentConfig config = AgentConfig.builder().build();
         DefaultConversationManager conversations = DefaultConversationManager.builder().contextAttachmentProvider(ContextAttachmentProvider.NONE).build();
         ContextUsageReporter usage = reporter();
         DefaultModelCompacter summaries = TestCompactionModels.compacter(request -> {
@@ -608,7 +604,7 @@ class DefaultContextPrunerTest {
         }).conversationManager(conversations).contextAttachmentProvider(ContextAttachmentProvider.NONE)
                 .usage(usage).summaryApplier(new DefaultCompactSummaryApplier(conversations, CheckpointSaver.NONE)).build();
 
-        BoundaryChecker checker = new BoundaryChecker(config, tokenizer, conversations,
+        BoundaryChecker checker = new BoundaryChecker(tokenizer, conversations,
                 new DefaultContextPruner(usage), summaries, null, null);
         Execution execution = execution(1_000, system("system"), user("protected input".repeat(1_000)),
                 AiMessageEntity.builder().text("latest finding").build());

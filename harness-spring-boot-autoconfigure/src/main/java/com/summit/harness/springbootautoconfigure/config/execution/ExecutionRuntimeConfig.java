@@ -100,12 +100,12 @@ public class ExecutionRuntimeConfig {
      */
     @Bean
     @ConditionalOnMissingBean(RuntimeBoundaryChecker.class)
-    public RuntimeBoundaryChecker boundaryChecker(AgentConfig agentConfig, Tokenizer tokenizer,
+    public RuntimeBoundaryChecker boundaryChecker(Tokenizer tokenizer,
                                                   ConversationManager conversationManager,
                                                   DefaultContextPruner contextPruner,
                                                   DefaultModelCompacter modelCompacter,
                                                   ContextUsageReporter usage, com.summit.core.tool.ToolRegistry toolRegistry) {
-        return new BoundaryChecker(agentConfig, tokenizer, conversationManager,
+        return new BoundaryChecker(tokenizer, conversationManager,
                 contextPruner, modelCompacter, usage, toolRegistry);
     }
 
