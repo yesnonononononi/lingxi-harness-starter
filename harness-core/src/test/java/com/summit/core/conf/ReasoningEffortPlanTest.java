@@ -13,50 +13,108 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The single source of tier semantics: on Anthropic xhigh/minimal mean high/low, while the OpenAI
- * protocol passes the level through untouched.
+ * The single source of thinking-strength semantics: a preset folds on Anthropic (xhigh means high,
+ * minimal means low) while the OpenAI protocol passes it untouched, and a strength no preset names is
+ * a custom strength the caller chose — it travels verbatim and is refused only where the endpoint
+ * cannot take it.
  *
- * <p>The same rules are consumed by the adapter (which decides what to send) and by the business
- * layer (which decides how many levels the UI offers and whether a configuration is legal), so they
- * are pinned here in the framework rather than re-tested by each caller from its own copy.</p>
+ * <p>The same rules are consumed by the adapter (which decides what to send) and by the request gate
+ * (which decides whether a value is legal), so they are pinned here in the framework rather than
+ * re-tested by each caller from its own copy.</p>
  */
 class ReasoningEffortPlanTest {
 
     @Test
-    @DisplayName("The OpenAI protocol keeps every level verbatim")
-    void openAiKeepsEveryLevel() {
-        assertEquals(ReasoningEffortPlan.LEVELS, ReasoningEffortPlan.distinct(ModelProtocol.OPENAI));
-        assertEquals("xhigh", ReasoningEffortPlan.canonical(ModelProtocol.OPENAI, "xhigh"));
-        assertEquals("minimal", ReasoningEffortPlan.canonical(ModelProtocol.OPENAI, "minimal"));
+    @DisplayName("The OpenAI protocol keeps every preset and every custom strength verbatim")
+    void openAiKeepsEveryStrength() {
+        assertEquals(List.of("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+                ReasoningEffortPlan.distinct(ModelProtocol.OPENAI));
+        assertEquals("xhigh", ReasoningEffortPlan.intensity(ModelProtocol.OPENAI, "xhigh"));
+        assertEquals("minimal", ReasoningEffortPlan.intensity(ModelProtocol.OPENAI, "minimal"));
+        assertEquals("Ultra", ReasoningEffortPlan.intensity(ModelProtocol.OPENAI, "Ultra"),
+                "a custom strength is never rewritten");
+        assertNull(ReasoningEffortPlan.intensity(ModelProtocol.OPENAI, null), "an unstated strength stays unstated");
         assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "max", 1024),
                 "the server owns the budget on the OpenAI protocol; the framework does not cross-check it");
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "ultra", 32768),
+                "a strength no preset names is the caller's choice on an OpenAI-compatible endpoint");
     }
 
     @Test
-    @DisplayName("The protocol alone decides the tier semantics; the model name is never consulted")
-    void protocolAloneDecidesTheTierSemantics() {
-        // A relay serving a Claude model over the OpenAI protocol keeps every level: the name proves nothing.
-        assertEquals(ReasoningEffortPlan.LEVELS, ReasoningEffortPlan.distinct(ModelProtocol.OPENAI));
+    @DisplayName("The protocol alone decides the preset semantics; the model name is never consulted")
+    void protocolAloneDecidesThePresetSemantics() {
+        // A relay serving a Claude model over the OpenAI protocol keeps every strength: the name proves nothing.
+        assertEquals(List.of("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+                ReasoningEffortPlan.distinct(ModelProtocol.OPENAI));
         assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "claude-sonnet-4-5", "max", 4096),
                 "a Claude name on the OpenAI protocol must not drag in the Anthropic budget rule");
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "claude-sonnet-4-5", "ultra", 4096),
+                "nor the Anthropic custom-strength rule");
         // An Anthropic endpoint holding a renamed model still folds.
-        assertEquals("high", ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, "xhigh"));
+        assertEquals("high", ReasoningEffortPlan.intensity(ModelProtocol.ANTHROPIC, "xhigh"));
         assertFalse(ReasoningEffortPlan.distinct(ModelProtocol.ANTHROPIC).contains("xhigh"));
-        // An unstated protocol promises nothing, so it takes the level verbatim.
-        assertEquals(ReasoningEffortPlan.LEVELS, ReasoningEffortPlan.distinct(null));
-        assertEquals("xhigh", ReasoningEffortPlan.canonical(null, "xhigh"));
+        // An unstated protocol promises nothing, so it takes the strength verbatim.
+        assertEquals(ReasoningEffortPlan.distinct(ModelProtocol.OPENAI), ReasoningEffortPlan.distinct(null));
+        assertEquals("xhigh", ReasoningEffortPlan.intensity(null, "xhigh"));
     }
 
     @Test
     @DisplayName("Anthropic folds xhigh into high and minimal into low, and stops listing them")
-    void anthropicCollapsesIndistinguishableLevels() {
+    void anthropicCollapsesIndistinguishablePresets() {
         for (String model : List.of("claude-3-5-sonnet-20241022", "claude-sonnet-4-5", "claude-sonnet-4-6")) {
-            assertEquals("high", ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, "xhigh"), model);
-            assertEquals("low", ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, "minimal"), model);
+            assertEquals("high", ReasoningEffortPlan.intensity(ModelProtocol.ANTHROPIC, "xhigh"), model);
+            assertEquals("low", ReasoningEffortPlan.intensity(ModelProtocol.ANTHROPIC, "minimal"), model);
         }
+        assertEquals("high", ReasoningEffortPlan.intensity(ModelProtocol.ANTHROPIC, "XHIGH"),
+                "a preset named in another case folds the same way");
         // xhigh and minimal make exactly the same request as high and low, so neither is listed.
         assertEquals(List.of("none", "low", "medium", "high", "max"),
                 ReasoningEffortPlan.distinct(ModelProtocol.ANTHROPIC));
+    }
+
+    @Test
+    @DisplayName("Presets name the framework's own vocabulary; anything else is a custom strength")
+    void presetsAreTheNamedVocabulary() {
+        assertEquals(ReasoningEffortPreset.XHIGH, ReasoningEffortPreset.of("XHIGH"), "preset lookup ignores case");
+        assertEquals("xhigh", ReasoningEffortPreset.XHIGH.value());
+        assertNull(ReasoningEffortPreset.of("ultra"), "a strength no preset names stays a custom strength");
+        assertNull(ReasoningEffortPreset.of(null));
+        assertEquals(List.of(ReasoningEffortPreset.NONE, ReasoningEffortPreset.MINIMAL, ReasoningEffortPreset.LOW,
+                ReasoningEffortPreset.MEDIUM, ReasoningEffortPreset.HIGH, ReasoningEffortPreset.XHIGH,
+                ReasoningEffortPreset.MAX), ReasoningEffortPlan.PRESETS);
+    }
+
+    @Test
+    @DisplayName("A custom strength travels verbatim, and only where the endpoint takes an effort parameter")
+    void aCustomStrengthTravelsVerbatim() {
+        assertEquals("ultra", ReasoningEffortPlan.intensity(ModelProtocol.ANTHROPIC, "ultra"));
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-6", "ultra", 4096),
+                "an adaptive Claude takes an effort parameter, so a custom strength reaches it");
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "ultra", 4096)
+                        .contains("ultra"),
+                "a manual-thinking Claude derives its budget from a preset and cannot take a custom strength");
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC,
+                        "deepseek/deepseek-v4.1-flash", "ultra", 4096) != null,
+                "a name the framework cannot classify takes no effort parameter either");
+    }
+
+    @Test
+    @DisplayName("A strength is one token: blank, whitespace, control characters and overlong values are refused")
+    void aStrengthIsOneToken() {
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "", 4096)
+                .contains("must state a value"));
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", " ", 4096) != null);
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "two words", 4096)
+                .contains("single token"), "a strength is one token, so a space inside it is refused");
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "high\n", 4096)
+                .contains("single token"),
+                "a control character may not ride along with a preset name");
+        String longest = "x".repeat(ReasoningEffortPlan.MAX_STRENGTH_LENGTH);
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", longest, 4096));
+        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", longest + "x", 4096)
+                .contains("32"));
+        assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", null, 4096),
+                "an unstated strength states no rule");
     }
 
     @Test
@@ -97,7 +155,7 @@ class ReasoningEffortPlanTest {
     }
 
     @Test
-    @DisplayName("Level and output budget are cross-checked: the thinking budget must stay below the cap")
+    @DisplayName("Preset and output budget are cross-checked: the thinking budget must stay below the cap")
     void effortAndOutputBudgetAreCrossChecked() {
         // Only manual-thinking models are subject to this rule.
         assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "max", 32768));
@@ -111,8 +169,6 @@ class ReasoningEffortPlanTest {
         assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", "none", 512));
         // An adaptive model carries no budget, so the cap cannot bind.
         assertNull(ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, "claude-sonnet-4-6", "max", 4096));
-        // An unknown level names the offending value.
-        assertTrue(ReasoningEffortPlan.invalidReason(ModelProtocol.OPENAI, "gpt-5", "ultra", 32768).contains("ultra"));
         assertEquals(List.of("none"), ReasoningEffortPlan.usable(ModelProtocol.ANTHROPIC, "claude-sonnet-4-5", 1024));
     }
 
@@ -126,10 +182,12 @@ class ReasoningEffortPlanTest {
     }
 
     @Test
-    @DisplayName("Level none spends no budget: asking for one is a configuration error")
-    void noneHasNoThinkingBudget() {
+    @DisplayName("Only presets state a thinking budget; none spends none, and a custom strength no budget at all")
+    void onlyPresetsStateAThinkingBudget() {
         assertThrows(IllegalArgumentException.class, () -> ReasoningEffortPlan.thinkingBudget("none"));
+        assertThrows(IllegalArgumentException.class, () -> ReasoningEffortPlan.thinkingBudget("ultra"));
         assertEquals(1024, ReasoningEffortPlan.thinkingBudget("low"));
+        assertEquals(8192, ReasoningEffortPlan.thinkingBudget("XHIGH"));
         assertEquals(1024, ReasoningEffortPlan.thinkingBudget(null), "an unstated level reads as low");
     }
 }

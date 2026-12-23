@@ -3,12 +3,14 @@ package com.summit.runtime.agent;
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.conf.AnthropicOptions;
 import com.summit.core.conf.ModelRetryConfig;
+import com.summit.core.conf.ReasoningEffortPreset;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.model.ModelProtocol;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -72,6 +74,50 @@ class ChatAgentModelRoutingTest {
         TextModelConfig withoutRuntimeRetries = agent.invocationConfig(
                 AgentRequest.builder().modelConfigSpec(spec()).build());
         assertEquals(3, withoutRuntimeRetries.getMaxRetries());
+    }
+
+    /**
+     * A request states its own thinking strength, which wins over the one its model configuration
+     * revision carries; the stored revision keeps its own value.
+     */
+    @Test
+    void requestStrengthOverridesTheRevisionStrength() {
+        TextModelConfig config = TextModelConfig.builder().protocol(ModelProtocol.OPENAI).baseUrl("http://localhost/v1")
+                .apiKey("request-key").modelName("chat-model").reasoningEffort("low").build();
+        ChatAgent agent = DefaultChatAgent.builder()
+                .modelConfigSensitiveDataProvider((id, version) -> config).build();
+
+        TextModelConfig preset = agent.invocationConfig(AgentRequest.builder().modelConfigSpec(spec())
+                .reasoningEffort(ReasoningEffortPreset.HIGH).build());
+        assertEquals("high", preset.getReasoningEffort());
+        TextModelConfig custom = agent.invocationConfig(AgentRequest.builder().modelConfigSpec(spec())
+                .reasoningEffort("ultra").build());
+        assertEquals("ultra", custom.getReasoningEffort(), "a custom strength travels verbatim");
+        assertEquals("low", config.getReasoningEffort(), "the stored revision keeps its own strength");
+
+        TextModelConfig inherited = agent.invocationConfig(AgentRequest.builder().modelConfigSpec(spec()).build());
+        assertEquals("low", inherited.getReasoningEffort(), "an unstated request keeps the revision's strength");
+    }
+
+    /**
+     * The gate answers before a conversation starts and before the adapter builds a client: an
+     * illegal strength is refused instead of being dropped or silently replaced by a default.
+     */
+    @Test
+    void anIllegalStrengthIsRefusedBeforeTheConversationStarts() {
+        TextModelConfig manual = TextModelConfig.builder().protocol(ModelProtocol.ANTHROPIC)
+                .baseUrl("http://localhost/v1").apiKey("request-key").modelName("claude-sonnet-4-5").build();
+        ChatAgent agent = DefaultChatAgent.builder()
+                .modelConfigSensitiveDataProvider((id, version) -> manual).build();
+
+        var malformed = assertThrows(IllegalArgumentException.class, () -> agent.invocationConfig(
+                AgentRequest.builder().modelConfigSpec(spec()).reasoningEffort("two words").build()));
+        assertTrue(malformed.getMessage().contains("two words"), malformed.getMessage());
+        var customOnManual = assertThrows(IllegalArgumentException.class, () -> agent.invocationConfig(
+                AgentRequest.builder().modelConfigSpec(spec()).reasoningEffort("ultra").build()));
+        assertTrue(customOnManual.getMessage().contains("ultra"), customOnManual.getMessage());
+        assertNull(agent.invocationConfig(AgentRequest.builder().modelConfigSpec(spec()).build())
+                .getReasoningEffort(), "an unstated strength leaves the framework's own default in charge");
     }
 
     private static SensitiveDataSpec spec() {

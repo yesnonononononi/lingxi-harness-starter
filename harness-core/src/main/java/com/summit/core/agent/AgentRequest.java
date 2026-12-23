@@ -2,6 +2,7 @@ package com.summit.core.agent;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.summit.core.conf.ModelRetryConfig;
+import com.summit.core.conf.ReasoningEffortPreset;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conf.SkillConfig;
 import com.summit.core.model.ModalityOptions;
@@ -64,6 +65,17 @@ public class AgentRequest {
     private SensitiveDataSpec modelConfigSpec;
 
     /**
+     * Thinking strength of this execution, stated as a {@link ReasoningEffortPreset} or as a custom
+     * strength the endpoint takes verbatim; absent leaves the effort its model configuration revision
+     * states.
+     *
+     * <p>It rides on the request rather than on {@link #modelConfigSpec} so switching strength does not
+     * churn frozen configuration revisions. The runtime gates the effective value before the
+     * conversation starts and the adapter sends it untouched.</p>
+     */
+    private String reasoningEffort;
+
+    /**
      * Per-call media specifications, inherited by every matching invocation of this execution.
      *
      * <p>{@code imageGenerationOptions} from earlier payloads is retired: it is listed as ignored on
@@ -112,6 +124,7 @@ public class AgentRequest {
     public abstract static class AgentRequestBuilder<C extends AgentRequest, B extends AgentRequestBuilder<C, B>> {
         private java.util.Map<String, String> requestHeaders = java.util.Map.of();
         private java.util.Map<String, String> compactRequestHeaders = java.util.Map.of();
+        private String reasoningEffort;
 
         public B requestHeaders(java.util.Map<String, String> requestHeaders) {
             this.requestHeaders = com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
@@ -121,6 +134,16 @@ public class AgentRequest {
         public B compactRequestHeaders(java.util.Map<String, String> compactRequestHeaders) {
             this.compactRequestHeaders = com.summit.core.conf.ModelHeaders.normalize(compactRequestHeaders);
             return self();
+        }
+
+        public B reasoningEffort(String reasoningEffort) {
+            this.reasoningEffort = reasoningEffort;
+            return self();
+        }
+
+        /** States the strength as a preset; {@code null} states none, exactly as leaving the field unset. */
+        public B reasoningEffort(ReasoningEffortPreset preset) {
+            return reasoningEffort(preset == null ? null : (String) preset.value());
         }
     }
 

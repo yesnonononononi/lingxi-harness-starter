@@ -101,6 +101,58 @@ class ProviderWireContractTest {
         }
     }
 
+    /**
+     * A strength no preset names is the caller's own: an OpenAI-compatible endpoint takes it
+     * verbatim, and the framework neither rewrites nor drops it.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void openAiPassesACustomReasoningStrengthVerbatim(boolean streaming) throws Exception {
+        try (Endpoint endpoint = new Endpoint()) {
+            call(endpoint, config(endpoint, "gpt-test", CHAT).reasoningEffort("ultra").build(), streaming,
+                    List.of(UserMessageEntity.from("question")), false);
+            JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
+            assertNotNull(request);
+            assertEquals("ultra", request.path("reasoning_effort").asText());
+        }
+    }
+
+    /**
+     * An adaptive Claude takes effort as a parameter, so a custom strength reaches it verbatim while
+     * the thinking type stays the adaptive one the model generation implies.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anthropicAdaptivePassesACustomReasoningStrengthVerbatim(boolean streaming) throws Exception {
+        try (Endpoint endpoint = new Endpoint()) {
+            call(endpoint, config(endpoint, "claude-sonnet-4-6", MESSAGES).reasoningEffort("ultra").build(), streaming,
+                    List.of(UserMessageEntity.from("question")), true);
+            JsonNode request = endpoint.requests.poll(10, TimeUnit.SECONDS);
+            assertNotNull(request);
+            assertEquals("adaptive", request.path("thinking").path("type").asText());
+            assertFalse(request.path("thinking").has("budget_tokens"));
+            assertEquals("ultra", request.path("output_config").path("effort").asText());
+        }
+    }
+
+    /**
+     * A manual-thinking Claude derives its budget from a preset, so a custom strength is refused
+     * instead of being sent without the budget it would need.
+     */
+    @Test
+    void anthropicManualThinkingRefusesACustomReasoningStrength() throws Exception {
+        try (Endpoint endpoint = new Endpoint()) {
+            TextModelConfig config = config(endpoint, "claude-sonnet-4-5", MESSAGES).reasoningEffort("ultra").build();
+            ChatRequestEntity request = ChatRequestEntity.builder()
+                    .messages(List.of(UserMessageEntity.from("question"))).build();
+
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> endpoint.anthropic(config).chat(request));
+
+            assertTrue(failure.getMessage().contains("ultra"), failure.getMessage());
+        }
+    }
+
     @Test
     void openAiBodyStaysStandardWhateverTheProviderName() throws Exception {
         try (Endpoint endpoint = new Endpoint()) {

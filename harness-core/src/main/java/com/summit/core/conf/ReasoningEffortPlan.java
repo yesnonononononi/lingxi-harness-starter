@@ -5,14 +5,15 @@ import com.summit.core.utils.TextUtil;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * What a reasoning-effort level actually means on one concrete model.
  *
- * <p>The level vocabulary is shared, but the wire semantics are not: Anthropic folds {@code xhigh}
+ * <p>{@link ReasoningEffortPreset} holds the thinking levels the framework gives semantics to; a
+ * strength that names no preset is a custom strength the caller chose, and it travels to the
+ * endpoint verbatim. The preset semantics are not shared across protocols either: Anthropic folds {@code xhigh}
  * into {@code high} (and {@code minimal} into {@code low}) and expresses effort as a thinking
  * budget or an {@code output_config.effort}, while OpenAI-compatible endpoints take the value
  * verbatim. The declared {@code ModelProtocol} decides that and nothing else does — a model name
@@ -23,8 +24,11 @@ import java.util.regex.Pattern;
  */
 public final class ReasoningEffortPlan {
 
-    /** Every level the request layer accepts, weakest first. */
-    public static final List<String> LEVELS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
+    /** Every preset a request may name, weakest first. */
+    public static final List<ReasoningEffortPreset> PRESETS = List.of(ReasoningEffortPreset.values());
+
+    /** Longest custom strength the request layer accepts. */
+    public static final int MAX_STRENGTH_LENGTH = 32;
 
     /**
      * Output limit a selection has when it states none.
@@ -33,8 +37,6 @@ public final class ReasoningEffortPlan {
      * budget check here while the adapter quietly built with 32768.</p>
      */
     public static final int DEFAULT_MAX_TOKENS = 32768;
-
-    private static final Set<String> KNOWN = Set.copyOf(LEVELS);
 
     private ReasoningEffortPlan() {
     }
@@ -139,85 +141,121 @@ public final class ReasoningEffortPlan {
         return matched.matches() ? matched : null;
     }
 
-    /** The value that actually reaches the endpoint; {@code xhigh}/{@code minimal} collapse on Anthropic. */
-    public static String canonical(ModelProtocol protocol, String effort) {
-        String level = TextUtil.lowercaseOrNull(effort);
-        if (level == null) return null;
-        if (!isAnthropic(protocol)) return level;
-        return switch (level) {
-            case "xhigh" -> "high";
-            case "minimal" -> "low";
-            default -> level;
-        };
+    /**
+     * The strength a request finally names: a preset folded for the protocol, a custom strength
+     * verbatim.
+     *
+     * <p>A custom strength is passed through untouched: no preset describes it, so the framework
+     * has no rule of its own to apply and must not rewrite a value the caller chose. An unstated
+     * effort stays {@code null}.</p>
+     */
+    public static String intensity(ModelProtocol protocol, String effort) {
+        if (effort == null) return null;
+        ReasoningEffortPreset preset = ReasoningEffortPreset.of(effort);
+        return preset == null ? effort : preset.intensity(protocol);
     }
 
     /**
-     * Levels that are genuinely distinct on this model, weakest first.
+     * Preset strengths that are genuinely distinct on this model, weakest first.
      *
      * <p>A protocol that folds nothing gets the full list: the framework cannot know which levels a
      * third-party endpoint accepts, so the UI keeps offering them rather than pretending to know.</p>
      */
     public static List<String> distinct(ModelProtocol protocol) {
-        if (!isAnthropic(protocol)) return LEVELS;
-        List<String> levels = new ArrayList<>(LEVELS.size());
-        for (String level : LEVELS) {
+        List<String> levels = new ArrayList<>(PRESETS.size());
+        for (ReasoningEffortPreset preset : PRESETS) {
             // xhigh and minimal produce exactly the same request as high and low on Anthropic:
             // listing them would promise a difference that does not exist.
-            if (!"xhigh".equals(level) && !"minimal".equals(level)) levels.add(level);
+            String intensity = preset.intensity(protocol);
+            if (!levels.contains(intensity)) levels.add(intensity);
         }
         return List.copyOf(levels);
     }
 
-    /** Whether the shared vocabulary contains this level, after normalization. */
-    public static boolean isKnownLevel(String effort) {
-        String level = TextUtil.lowercaseOrNull(effort);
-        return level != null && KNOWN.contains(level);
-    }
-
     /**
-     * Thinking budget a manual Anthropic model needs for one level.
+     * Thinking budget a manual Anthropic model needs for one preset.
      *
-     * @param effort the level; an unstated one reads as {@code low}
+     * @param effort the preset; an unstated one reads as {@code low}
      * @return the budget in tokens
      * @throws IllegalArgumentException for {@code none}, which switches thinking off and therefore
-     *                                  spends no budget at all
+     *                                  spends no budget at all, and for a custom strength, whose
+     *                                  budget only the caller could know
      */
     public static int thinkingBudget(String effort) {
-        String level = TextUtil.lowercaseOrNull(effort);
-        return switch (level == null ? "low" : level) {
-            case "none" -> throw new IllegalArgumentException(
+        ReasoningEffortPreset preset = effort == null ? ReasoningEffortPreset.LOW : ReasoningEffortPreset.of(effort);
+        if (preset == null) {
+            throw new IllegalArgumentException(
+                    "Reasoning effort '" + effort + "' names no preset and states no thinking budget");
+        }
+        return switch (preset) {
+            case NONE -> throw new IllegalArgumentException(
                     "Reasoning effort 'none' switches thinking off and needs no budget");
-            case "medium" -> 4096;
-            case "high", "xhigh" -> 8192;
-            case "max" -> 16384;
-            default -> 1024;
+            case MINIMAL, LOW -> 1024;
+            case MEDIUM -> 4096;
+            case HIGH, XHIGH -> 8192;
+            case MAX -> 16384;
         };
     }
 
     /**
-     * Why a level cannot be used with this model and output budget, or {@code null} when it can.
+     * Why a strength cannot be used with this model and output budget, or {@code null} when it can.
      *
-     * <p>The rules mirror what the adapter enforces when it builds the client, so a bad pair is
-     * reported as a business message at configuration time instead of an English exception thrown
-     * in the middle of a conversation.</p>
+     * <p>A preset is judged by the rules above; a strength that names no preset is a custom strength
+     * and reaches the endpoint verbatim, so it is judged only by the shape one value can have and by
+     * whether this endpoint takes an effort parameter at all. The rules are what the request gate and
+     * the adapter both ask, so a bad pair is refused before the conversation starts and never
+     * silently dropped or rewritten on the way out.</p>
      */
     public static String invalidReason(ModelProtocol protocol, String modelName, String effort, Integer maxTokens) {
-        String level = TextUtil.lowercaseOrNull(effort);
-        if (level == null) return null;
-        if (!KNOWN.contains(level)) return "Unsupported reasoning effort: " + effort;
+        if (effort == null) return null;
+        String shapeRefusal = shapeRefusal(effort);
+        if (shapeRefusal != null) return shapeRefusal;
+        ReasoningEffortPreset preset = ReasoningEffortPreset.of(effort);
+        if (preset == null) return customRefusal(protocol, modelName, effort);
         if (!isAnthropic(protocol)) return null;
         // "none" switches thinking off, so it spends no budget.
-        if ("none".equals(level)) return null;
+        if (preset == ReasoningEffortPreset.NONE) return null;
         if (!manualThinking(modelName)) return null;
         int outputLimit = maxTokens == null ? DEFAULT_MAX_TOKENS : maxTokens;
-        int budget = thinkingBudget(level);
+        int budget = thinkingBudget(preset.value());
         return budget >= outputLimit
-                ? "Thinking budget " + budget + " of level " + level + " must stay below the output limit "
-                        + outputLimit
+                ? "Thinking budget " + budget + " of level " + preset.value()
+                        + " must stay below the output limit " + outputLimit
                 : null;
     }
 
-    /** The subset of {@link #LEVELS} that is legal for this model and output budget. */
+    /** A strength is one token: not blank, no whitespace or control character, and short enough. */
+    private static String shapeRefusal(String effort) {
+        if (effort.isBlank()) return "Reasoning effort must state a value: '" + effort + "'";
+        if (effort.length() > MAX_STRENGTH_LENGTH) {
+            return "Reasoning effort must be at most " + MAX_STRENGTH_LENGTH + " characters: '" + effort + "'";
+        }
+        for (int index = 0; index < effort.length(); index++) {
+            char character = effort.charAt(index);
+            if (Character.isWhitespace(character) || Character.isISOControl(character)) {
+                return "Reasoning effort must be a single token without whitespace or control characters: '"
+                        + effort + "'";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Why a custom strength cannot reach this endpoint, or {@code null} when it can.
+     *
+     * <p>An OpenAI-compatible endpoint takes the strength verbatim, while an Anthropic endpoint has
+     * to name it as an effort parameter. A model that derives thinking from a manual budget, or a
+     * name the framework cannot classify, has no such parameter to receive it.</p>
+     */
+    private static String customRefusal(ModelProtocol protocol, String modelName, String effort) {
+        if (!isAnthropic(protocol)) return null;
+        if (adaptiveThinking(modelName)) return null;
+        return "Custom reasoning effort '" + effort + "' is refused on model '" + modelName
+                + "': only an adaptive Claude takes an effort parameter, every other Anthropic"
+                + " model derives its thinking budget from a preset";
+    }
+
+    /** The subset of {@link #PRESETS} that is legal for this model and output budget. */
     public static List<String> usable(ModelProtocol protocol, String modelName, Integer maxTokens) {
         List<String> usable = new ArrayList<>();
         for (String level : distinct(protocol)) {

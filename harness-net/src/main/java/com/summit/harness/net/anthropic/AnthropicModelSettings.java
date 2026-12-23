@@ -3,6 +3,7 @@ package com.summit.harness.net.anthropic;
 import com.summit.core.conf.AnthropicOptions;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.ReasoningEffortPlan;
+import com.summit.core.conf.ReasoningEffortPreset;
 import com.summit.core.model.ModelProtocol;
 import com.summit.core.utils.TextUtil;
 import java.util.Set;
@@ -15,9 +16,13 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
         int maxTokens = config.getMaxTokens() == null
                 ? ReasoningEffortPlan.DEFAULT_MAX_TOKENS : config.getMaxTokens();
         if (maxTokens <= 0) throw new IllegalArgumentException("Anthropic maxTokens must be positive");
-        String effort = TextUtil.lowercaseOrNull(config.getReasoningEffort());
-        if (effort != null && !ReasoningEffortPlan.isKnownLevel(effort)) {
-            throw new IllegalArgumentException("Unsupported Anthropic reasoning effort: " + effort);
+        String effort = config.getReasoningEffort();
+        // The request gate asks the same plan, so a preset and a custom strength are judged by one
+        // rule set instead of two copies that drift.
+        String refusal = ReasoningEffortPlan.invalidReason(ModelProtocol.ANTHROPIC, config.getModelName(), effort,
+                maxTokens);
+        if (refusal != null) {
+            throw new IllegalArgumentException(refusal);
         }
         // Tier semantics (xhigh folding into high, the manual-generation test, the budget table) live
         // in ReasoningEffortPlan only: the business layer reads capabilities and validates configuration
@@ -43,10 +48,11 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
         } else if (budget != null) {
             throw new IllegalArgumentException("Anthropic thinkingBudgetTokens requires enabled thinking");
         }
-        // This adapter speaks Anthropic whatever the selection declared: folding follows the protocol
-        // of the request being built, not a field an omitted declaration leaves null.
-        String outputEffort = ReasoningEffortPlan.supportsNativeEffort(model) && effort != null && !"none".equals(effort)
-                ? ReasoningEffortPlan.canonical(ModelProtocol.ANTHROPIC, effort) : null;
+        // This adapter speaks Anthropic whatever the selection declared: what a strength becomes here
+        // follows the protocol of the request being built, not a field an omitted declaration leaves null.
+        String outputEffort = ReasoningEffortPlan.supportsNativeEffort(model) && effort != null
+                && ReasoningEffortPreset.of(effort) != ReasoningEffortPreset.NONE
+                ? ReasoningEffortPlan.intensity(ModelProtocol.ANTHROPIC, effort) : null;
         return new AnthropicModelSettings(type, budget, maxTokens, options != null && options.promptCache(),
                 cacheTtl(options), options != null && options.promptCacheConversation(), outputEffort);
     }
@@ -60,7 +66,7 @@ record AnthropicModelSettings(String thinkingType, Integer budget, int maxTokens
      * a terminal failure after a model is renamed or reached through a relay alias.</p>
      */
     private static String inferredThinkingType(String effort, Integer budget, String model, boolean manualModel) {
-        if ("none".equals(effort)) return "disabled";
+        if (ReasoningEffortPreset.of(effort) == ReasoningEffortPreset.NONE) return "disabled";
         if (budget != null) return "enabled";
         if (effort == null) return null;
         if (manualModel) return "enabled";

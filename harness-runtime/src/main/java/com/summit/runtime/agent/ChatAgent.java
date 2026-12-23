@@ -6,6 +6,7 @@ import com.summit.core.agent.Execution;
 import com.summit.core.agent.ExecutionState;
 import com.summit.core.conf.McpConfig;
 import com.summit.core.conf.ModelConfig;
+import com.summit.core.conf.ReasoningEffortPlan;
 import com.summit.core.conf.TextModelConfig;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
@@ -127,18 +128,33 @@ public abstract class ChatAgent implements Agent {
     }
 
     /**
-     * The configuration this invocation runs on.
+     * The configuration this invocation runs on: the request's thinking strength and retry ownership
+     * applied onto the resolved model configuration.
      *
-     * <p>Runtime retries own control, attempt identity and budget, so a request that configured them
-     * switches the SDK's own retries off: multiplying the two would turn one logical attempt into
-     * several wire calls nobody can account for.</p>
+     * <p>The request's strength wins over the one its model configuration revision states, and the
+     * effective value — preset or custom — is gated once here, before the conversation starts, so the
+     * adapter never has to guess what to do with a strength it cannot send. Runtime retries own
+     * control, attempt identity and budget, so a request that configured them switches the SDK's own
+     * retries off: multiplying the two would turn one logical attempt into several wire calls nobody
+     * can account for.</p>
+     *
+     * @throws IllegalArgumentException when the effective strength cannot be used with the resolved
+     *                                  model and its output budget
      */
     protected TextModelConfig invocationConfig(AgentRequest agentRequest) {
         TextModelConfig config = resolveModelConfig(agentRequest);
-        if (agentRequest.getRetryConfig() != null && agentRequest.getRetryConfig().isEnabled()) {
-            return config.toBuilder().maxRetries(0).build();
+        String effort = agentRequest.getReasoningEffort() != null
+                ? agentRequest.getReasoningEffort() : config.getReasoningEffort();
+        String refusal = ReasoningEffortPlan.invalidReason(config.getProtocol(), config.getModelName(), effort,
+                config.getMaxTokens());
+        if (refusal != null) {
+            throw new IllegalArgumentException(refusal);
         }
-        return config;
+        var builder = config.toBuilder().reasoningEffort(effort);
+        if (agentRequest.getRetryConfig() != null && agentRequest.getRetryConfig().isEnabled()) {
+            builder.maxRetries(0);
+        }
+        return builder.build();
     }
 
     /**

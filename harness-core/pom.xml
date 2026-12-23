@@ -66,6 +66,8 @@
                         <param>com.summit.core.agent.ContextWindow</param>
                         <param>com.summit.core.agent.ImageWindow</param>
                         <param>com.summit.core.agent.CompactionState</param>
+                        <param>com.summit.core.conf.ReasoningEffortPlan</param>
+                        <param>com.summit.core.conf.ReasoningEffortPreset</param>
                     </targetClasses>
                     <targetTests>
                         <param>com.summit.core.runtime.workspace.WorkspaceFilesWalkTest</param>
@@ -73,6 +75,7 @@
                         <param>com.summit.core.agent.ImageWindowTest</param>
                         <param>com.summit.core.agent.CompactionStateTest</param>
                         <param>com.summit.core.json.ExecutionJsonTest</param>
+                        <param>com.summit.core.conf.ReasoningEffortPlanTest</param>
                     </targetTests>
                 </configuration>
             </plugin>
