@@ -25,6 +25,16 @@ public class ContextSpec {
     private List<String> memory = List.of();
 
     /**
+     * Optional skill full texts the application preloaded for this run, in list order.
+     *
+     * <p>Same shape as {@link #memory}: ready-to-read bodies, never a snapshot of anything. They
+     * land in the {@code SKILL_BODY} section, so a changed skill text is a changed section and pays
+     * for a new block instead of invalidating the leading system prompt.</p>
+     */
+    @Builder.Default
+    private List<String> skillBodies = List.of();
+
+    /**
      * Context window of this execution, or {@code null} for the framework default of
      * {@link ContextWindow#DEFAULT}.
      *

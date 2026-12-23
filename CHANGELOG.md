@@ -7,6 +7,21 @@ release that has any.
 
 ## [Unreleased]
 
+### Added
+
+- **Dynamic-context sections are registered providers, and preloaded skill texts have a section of
+  their own.** `ContextSectionProvider` owns a section end to end (`kind()`, `heading()`, `render(sources)`)
+  and `ContextSectionRegistry` collects them: the built-in seven are the default list, a provider bean the
+  application declares is appended to it, and a provider naming an existing kind replaces that built-in.
+  Rendering no longer branches on the kind, so a new section is one more provider instead of an edit in
+  three places of the assembler.
+  `ContextSectionKind.SKILL_BODY` is the new section: it renders `ContextSpec.skillBodies` — skill full
+  texts the application preloaded — right behind the skill catalog, so a skill whose text the model was
+  already given needs no `read_skill` round trip. Being a section, it is diffed on its rendered text: an
+  unchanged skill text costs nothing, an edited one arrives as one appended block and never invalidates
+  the cached prefix. `ContextRebuilder` takes the registry too, so a compaction rebuild prints the same
+  headings. Covered by `ContextSectionRegistryTest`.
+
 ### Breaking changes
 
 - **The model-round budget moved onto the request: `AgentRequest.maxSteps`.** The framework no

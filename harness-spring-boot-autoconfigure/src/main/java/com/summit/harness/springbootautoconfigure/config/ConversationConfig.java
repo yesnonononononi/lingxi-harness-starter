@@ -26,6 +26,8 @@ import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProp
 import com.summit.runtime.compact.*;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
+import com.summit.runtime.conversation.section.ContextSectionProvider;
+import com.summit.runtime.conversation.section.ContextSectionRegistry;
 import com.summit.runtime.prompt.SystemPromptAssembler;
 import com.summit.runtime.skill.DefaultSkillResolver;
 import com.summit.runtime.skill.FileSystemSkillLoader;
@@ -36,6 +38,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @AutoConfiguration
@@ -55,6 +58,11 @@ public class ConversationConfig {
      * depends on {@code ContextEventPublisher} — a {@code ContextListener} must not depend on
      * {@code ConversationManager} in turn, or the two beans form a cycle (put {@code @Lazy} on the
      * listener's dependency if it genuinely needs the manager).
+     *
+     * <p>Dynamic-context sections: the built-in ones are the default list, and any
+     * {@link ContextSectionProvider} bean is appended to it. A provider for a kind already in the
+     * list replaces it, so an application swaps a built-in section by declaring its own rather than
+     * asking the framework for a flag.</p>
      */
     @Bean
     @ConditionalOnMissingBean
@@ -63,7 +71,10 @@ public class ConversationConfig {
                                                    ObjectProvider<PromptAssembler> promptAssembler,
                                                    SkillLoader skillLoader,
                                                    Tokenizer tokenizer,
-                                                   ObjectProvider<ContextEventPublisher> contextEventPublisher) {
+                                                   ObjectProvider<ContextEventPublisher> contextEventPublisher,
+                                                   ObjectProvider<ContextSectionProvider> contextSectionProviders) {
+        List<ContextSectionProvider> sections = new ArrayList<>(ContextSectionRegistry.defaults().providers());
+        contextSectionProviders.orderedStream().forEach(sections::add);
         return DefaultConversationManager.builder()
                 .tokenizer(tokenizer)
                 .conversationTranscriptSink(conversationTranscriptSink.getIfAvailable())
@@ -72,6 +83,7 @@ public class ConversationConfig {
                 .skillLoader(skillLoader)
                 .contextEventPublisher(contextEventPublisher.getIfAvailable(
                         () -> new ContextEventPublisher(List.of())))
+                .contextSectionRegistry(ContextSectionRegistry.of(sections))
                 .build();
     }
 

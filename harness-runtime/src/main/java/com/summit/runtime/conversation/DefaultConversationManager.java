@@ -21,6 +21,7 @@ import com.summit.core.runtime.loop.LoopMessages;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResume;
+import com.summit.runtime.conversation.section.ContextSectionRegistry;
 import com.summit.runtime.prompt.SystemPromptAssembler;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
@@ -62,6 +63,8 @@ public class DefaultConversationManager implements ConversationManager {
     private final Tokenizer tokenizer;
     private final int maxLiveContextBlocks;
     private final ContextRebuilder contextRebuilder;
+    /** The sections a round renders; carried by both the per-round diff and the compaction rebuild. */
+    private final ContextSectionRegistry sectionRegistry;
     private final ConversationTranscriptSink conversationTranscriptSink;
     private final SkillLoader skillLoader;
 
@@ -97,10 +100,13 @@ public class DefaultConversationManager implements ConversationManager {
                                        ConversationTranscriptSink conversationTranscriptSink,
                                        Supplier<PromptAssembler> promptAssemblerFactory,
                                        SkillLoader skillLoader,
-                                       ContextEventPublisher contextEventPublisher
+                                       ContextEventPublisher contextEventPublisher,
+                                       ContextSectionRegistry contextSectionRegistry
     ) {
         this.maxLiveContextBlocks = maxLiveContextBlocks > 0 ? maxLiveContextBlocks : DEFAULT_MAX_LIVE_CONTEXT_BLOCKS;
         this.tokenizer = tokenizer == null ? new DefaultTokenizer() : tokenizer;
+        this.sectionRegistry = contextSectionRegistry == null
+                ? ContextSectionRegistry.defaults() : contextSectionRegistry;
         this.conversationTranscriptSink = conversationTranscriptSink;
         // "Every parameter is optional" has to hold for these two too: a caller that only wants the
         // defaults must not get an NPE on the first startConversation.
@@ -108,7 +114,7 @@ public class DefaultConversationManager implements ConversationManager {
                 promptAssemblerFactory == null ? SystemPromptAssembler::new : promptAssemblerFactory;
         ContextAttachmentProvider attachmentProvider =
                 contextAttachmentProvider == null ? ContextAttachmentProvider.NONE : contextAttachmentProvider;
-        this.contextRebuilder = new ContextRebuilder(this.tokenizer, attachmentProvider);
+        this.contextRebuilder = new ContextRebuilder(this.tokenizer, attachmentProvider, this.sectionRegistry);
         this.skillLoader = skillLoader;
         this.contextEventPublisher = contextEventPublisher == null ? EMPTY_CONTEXT_EVENTS : contextEventPublisher;
 
@@ -147,7 +153,7 @@ public class DefaultConversationManager implements ConversationManager {
         // Everything that varies per round goes behind the cached prefix, right before the user
         // turn. When it has not changed, history is left untouched so the prefix keeps hitting.
         ContextChangeDiscover.Layout layout = ContextChangeDiscover.layout(
-                rebuilt, agentRequest, scope, loadSkill(agentRequest.getSkillConfig()));
+                rebuilt, agentRequest, scope, loadSkill(agentRequest.getSkillConfig()), sectionRegistry);
 
         Map<ContextSectionKind, ChangedDiff> changedInfo = layout.changedKindByLocation();
 

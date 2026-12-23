@@ -6,13 +6,11 @@ import com.summit.core.conversation.message.ContextSectionKind;
 import com.summit.core.conversation.message.ContextSectionMark;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.mcp.McpResume;
 import com.summit.core.mcp.McpToolScope;
-import com.summit.core.prompt.EnvironmentFormatter;
 import com.summit.core.skill.SkillResume;
-import com.summit.core.utils.TextUtil;
-import com.summit.core.workspace.WorkspaceAccessMode;
 import com.summit.core.workspace.WorkspaceOptions;
+import com.summit.runtime.conversation.section.ContextSectionRegistry;
+import com.summit.runtime.conversation.section.ContextSectionSources;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
@@ -20,7 +18,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * Renders everything that changes from round to round — MCP résumés, skills and memory — as one
@@ -31,10 +28,10 @@ import java.util.Objects;
  * definitions) on every change. Parked in a user message they sit <em>behind</em> the cached
  * prefix, and the client only pays for the tail.</p>
  *
- * <p>Sections keep their own line structure: the model reads headings and list items, and folding
- * the whole document onto one line — which is what a blanket whitespace normalisation used to do —
- * throws that structure away. Only single-line fields (a description inside a list entry) are
- * collapsed, so one entry cannot break the list.</p>
+ * <p><b>What this class does, and what it does not.</b> Framing, ordering and the span marks are
+ * here; the body and heading of each section belong to its provider (see
+ * {@link ContextSectionRegistry}). That split is what makes a new section one more provider instead
+ * of another branch in this class.</p>
  *
  * <p>Each section is also marked with the span its body occupies in the rendered text, so the audit
  * can re-count it on its own boundary instead of reporting the block as one opaque figure.</p>
@@ -72,18 +69,6 @@ public class ContextDynamicAssembler {
             + "has nothing to apply. A block ends at `</context>`: everything after that tag belongs to "
             + "the user's own message, not to the snapshot.";
 
-    private static final String MCP_TITLE = "\n\n## MCP Tools\n";
-    private static final String SKILL_TITLE = "\n\n## Skill Prompt\n";
-    private static final String MEMORY_TITLE = "\n\n## Memory Prompt\n";
-    private static final String PERMISSION_TITLE = "\n\n## Workspace Permission\n";
-    private static final String ENVIRONMENT_TITLE = "\n\n## Workspace Environment\n";
-    private static final String FORBIDDEN_TOOLS_TITLE = "\n\n## Forbidden Tools\n";
-
-
-    private static final int MAX_DESC_LENGTH = 300;
-
-
-
     /**
      * Renders all non-empty dynamic sections (including volatile workspace options and tool
      * blacklist) into one {@code <context>} message, or {@code null} when nothing is present.
@@ -97,7 +82,14 @@ public class ContextDynamicAssembler {
                                                        List<SkillResume> skills,
                                                        @Nullable WorkspaceOptions workspaceOptions,
                                                        @Nullable ToolSpec toolSpec) {
-        return assembleSections(renderSections(contextSpec, scope, skills, workspaceOptions, toolSpec));
+        return assemble(sourcesOf(contextSpec, scope, skills, workspaceOptions, toolSpec),
+                ContextSectionRegistry.defaults());
+    }
+
+    /** The same block, rendered from the sections the application registered. */
+    public static @Nullable UserMessageEntity assemble(ContextSectionSources sources,
+                                                       ContextSectionRegistry registry) {
+        return assembleSections(registry.render(sources), registry);
     }
 
     /** Renders each non-empty dynamic category into its section body, keyed by {@link ContextSectionKind}. */
@@ -106,14 +98,21 @@ public class ContextDynamicAssembler {
                                                                  List<SkillResume> skills,
                                                                  @Nullable WorkspaceOptions workspaceOptions,
                                                                  @Nullable ToolSpec toolSpec) {
-        Map<ContextSectionKind, String> sections = new EnumMap<>(ContextSectionKind.class);
-        putIfPresent(sections, ContextSectionKind.MCP, withMcpToolPrompt(scope));
-        putIfPresent(sections, ContextSectionKind.SKILL, withSkillPrompt(skills));
-        putIfPresent(sections, ContextSectionKind.MEMORY, withMemoryPrompt(contextSpec == null ? null : contextSpec.getMemory()));
-        putIfPresent(sections, ContextSectionKind.PERMISSION, withPermissionPrompt(workspaceOptions));
-        putIfPresent(sections, ContextSectionKind.ENVIRONMENT, withEnvironmentPrompt(workspaceOptions));
-        putIfPresent(sections, ContextSectionKind.FORBIDDEN_TOOLS, withForbiddenToolsPrompt(toolSpec));
-        return sections;
+        return renderSections(sourcesOf(contextSpec, scope, skills, workspaceOptions, toolSpec),
+                ContextSectionRegistry.defaults());
+    }
+
+    /** The same rendering, from the sections the application registered. */
+    public static Map<ContextSectionKind, String> renderSections(ContextSectionSources sources,
+                                                                 ContextSectionRegistry registry) {
+        return registry.render(sources);
+    }
+
+    private static ContextSectionSources sourcesOf(@Nullable ContextSpec contextSpec, McpToolScope scope,
+                                                   List<SkillResume> skills,
+                                                   @Nullable WorkspaceOptions workspaceOptions,
+                                                   @Nullable ToolSpec toolSpec) {
+        return new ContextSectionSources(contextSpec, scope, skills, workspaceOptions, toolSpec);
     }
 
     /**
@@ -121,6 +120,15 @@ public class ContextDynamicAssembler {
      * block with {@link #CLOSE_LABEL}, or returns {@code null} if empty.
      */
     public static @Nullable UserMessageEntity assembleSections(Map<ContextSectionKind, String> bodies) {
+        return assembleSections(bodies, ContextSectionRegistry.defaults());
+    }
+
+    /**
+     * The same assembly with the headings of the given registry, for a caller that renders its own
+     * sections.
+     */
+    public static @Nullable UserMessageEntity assembleSections(Map<ContextSectionKind, String> bodies,
+                                                               ContextSectionRegistry registry) {
         if (bodies == null || bodies.isEmpty()) {
             return null;
         }
@@ -132,7 +140,7 @@ public class ContextDynamicAssembler {
             if (body == null || body.isBlank()) {
                 continue;
             }
-            text.append(titleFor(kind));
+            text.append("\n\n").append(registry.headingOf(kind)).append('\n');
             int start = text.length();
             text.append(body);
             marks.add(new ContextSectionMark(kind, start, body.length()));
@@ -165,161 +173,5 @@ public class ContextDynamicAssembler {
             }
         }
         return latest;
-    }
-
-    private static void putIfPresent(Map<ContextSectionKind, String> sections, ContextSectionKind kind,
-                                     @Nullable String body) {
-        if (body != null && !body.isBlank()) {
-            sections.put(kind, body);
-        }
-    }
-
-    private static String titleFor(ContextSectionKind kind) {
-        return switch (kind) {
-            case MCP -> MCP_TITLE;
-            case SKILL -> SKILL_TITLE;
-            case MEMORY -> MEMORY_TITLE;
-            case PERMISSION -> PERMISSION_TITLE;
-            case ENVIRONMENT -> ENVIRONMENT_TITLE;
-            case FORBIDDEN_TOOLS -> FORBIDDEN_TOOLS_TITLE;
-        };
-    }
-
-    private static @Nullable String withForbiddenToolsPrompt(@Nullable ToolSpec toolSpec) {
-        if (toolSpec == null || toolSpec.getForbiddenTools() == null || toolSpec.getForbiddenTools().isEmpty()) {
-            return null;
-        }
-        List<String> names = toolSpec.getForbiddenTools().stream()
-                .filter(Objects::nonNull)
-                .map(String::strip)
-                .filter(name -> !name.isEmpty())
-                .toList();
-        return names.isEmpty() ? null : String.join(", ", names);
-    }
-
-    /**
-     * Renders the access mode together with what it means for this run.
-     *
-     * <p>The bare enum name used to be the whole section. A model that never saw a definition read the
-     * identifier as advice and guessed the boundary: unsure whether a workspace-scoped tool could reach
-     * a path outside, it either tried and got rejected, or routed around the tool with a shell command.
-     * The meaning is written here, next to the value, so every application that sets an access mode
-     * explains it the same way instead of each prompt inventing its own wording.</p>
-     */
-    private static @Nullable String withPermissionPrompt(@Nullable WorkspaceOptions options) {
-        WorkspaceAccessMode mode = options == null ? null : options.getAccessMode();
-        return mode == null ? null : "Access mode: " + mode.name() + "\n" + describeAccessMode(mode);
-    }
-
-    /**
-     * Explains one access tier in terms the model can act on: what it may touch, and what to do when the
-     * target lies beyond that.
-     *
-     * <p>The three tiers are the framework's own enum constants, not an application's permission menu, so
-     * the wording stays about the filesystem boundary and never about approval flows an application may
-     * layer on top.</p>
-     */
-    private static String describeAccessMode(WorkspaceAccessMode mode) {
-        return switch (mode) {
-            case READ_ONLY -> "Read-only: reading inside the workspace is allowed, every filesystem write "
-                    + "is blocked, and tools that mutate files or run terminal commands are refused. "
-                    + "Report what you would change instead of attempting a write.";
-            case READ_WRITE -> "Read and write inside the workspace only: writes outside the workspace "
-                    + "directory are blocked by the sandbox, and path-based file tools reject any path that "
-                    + "resolves outside the workspace. Pass paths relative to the workspace root, and ask the "
-                    + "user to widen the mode when the target really lies outside.";
-            case FULL_FILESYSTEM_ACCESS -> "No path is fenced off: the sandbox applies no write restriction "
-                    + "and path-based file tools accept absolute paths outside the workspace. Relative paths "
-                    + "still resolve against the workspace root, so spell out an absolute path for a target "
-                    + "elsewhere.";
-        };
-    }
-
-    private static @Nullable String withEnvironmentPrompt(@Nullable WorkspaceOptions options) {
-        return options == null ? null : EnvironmentFormatter.formatEntries(options.getEnvironment(), "");
-    }
-
-    private static String withSkillPrompt(List<SkillResume> skills) {
-        if (skills == null || skills.isEmpty()) return null;
-        StringBuilder stringBuilder = new StringBuilder();
-
-        stringBuilder.append("If the user names a skill, or the task clearly matches a skill's description, call `read_skill` with that skill's exact entry path before taking any task action. ")
-                .append("Load every applicable skill first, then follow its instructions in full. ")
-                .append("The catalog below carries summaries only: never infer or act on a skill's instructions until you have loaded it. ")
-                .append("If a skill's full text is already present in this conversation (for example, because the user invoked it directly), follow it and do not load it again. ")
-                .append("Paths refer to the host-side Skill resources, independently of the execution workspace. ")
-                .append("Read referenced files with the same tool, resolving references against the directory of the file that contains them.\n");
-
-        for (SkillResume skill : skills) {
-            stringBuilder.append("\n- ").append(skill.name()).append(": ").append(descriptionTruncate(skill.description()));
-            if (skill.path() != null && !skill.path().isBlank()) {
-                stringBuilder.append("\n  Entry path: ").append(skill.path());
-            }
-        }
-
-        return stringBuilder.toString();
-    }
-
-    private static String withMemoryPrompt(List<String> memory) {
-        if (memory == null || memory.isEmpty()) return null;
-        List<String> bodies = memory.stream().filter(Objects::nonNull)
-                .filter(body -> !body.isBlank()).toList();
-        if (bodies.isEmpty()) return null;
-        return String.join("\n", bodies);
-    }
-
-    private static String withMcpToolPrompt(@Nullable McpToolScope scope) {
-        if (scope == null) {
-            return null;
-        }
-        List<McpResume> mcps = scope.resumes();
-
-        if (mcps.isEmpty()) {
-            return null;
-        }
-
-        StringBuilder stringBuilder = new StringBuilder();
-
-        stringBuilder.append("""
-                Remote tools are hosted by MCP servers; the counts below are how many each one contributed.
-                They are never declared as tools of their own and their parameter schemas are deliberately
-                left out of this prompt: call `list_mcp_tools` with a server name to list that server's tools
-                (name and description), or `search_tool` with `keyword` or `keywords` to get tool schemas directly,
-                then call them through `call_mcp_tool`. A server holding more tools than one listing shows is
-                listed in successive windows: pass `start` and `end` to read a later one, and keep going while
-                the result reports `hasMore`.
-                """);
-        for (McpResume mcp : mcps) {
-            stringBuilder.append("\n- ").append(mcp.name())
-                    .append(" - ").append(descriptionOf(mcp))
-                    .append(" - ").append(mcp.toolCount()).append(" tools");
-        }
-        return stringBuilder.toString();
-    }
-
-
-
-    /**
-     * One server's declared description, or a placeholder when its configuration declares none.
-     */
-    private static String descriptionOf(McpResume mcp) {
-        String description = descriptionTruncate(mcp.description());
-        return description.isEmpty() ? "no description" : description;
-    }
-
-    /**
-     * Normalizes whitespace first so leading/repeated blanks do not consume the length budget,
-     * then truncates to {@link #MAX_DESC_LENGTH} without splitting a UTF-16 surrogate pair.
-     */
-    private static String descriptionTruncate(@Nullable String desc) {
-        String normalized = TextUtil.collapse(desc);
-        if (normalized.length() <= MAX_DESC_LENGTH) {
-            return normalized;
-        }
-        int end = MAX_DESC_LENGTH;
-        if (Character.isHighSurrogate(normalized.charAt(end - 1))) {
-            end--;
-        }
-        return normalized.substring(0, end);
     }
 }

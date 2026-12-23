@@ -8,6 +8,7 @@ import com.summit.core.conversation.message.ContextSectionKind;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
+import com.summit.runtime.conversation.section.ContextSectionRegistry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,12 +39,17 @@ public final class ContextRebuilder {
 
     private final Tokenizer tokenizer;
     private final ContextAttachmentProvider contextAttachmentProvider;
+    private final ContextSectionRegistry sectionRegistry;
 
     public ContextRebuilder(Tokenizer tokenizer,
-                            ContextAttachmentProvider contextAttachmentProvider) {
+                            ContextAttachmentProvider contextAttachmentProvider,
+                            ContextSectionRegistry sectionRegistry) {
         this.tokenizer = Objects.requireNonNull(tokenizer, "tokenizer");
         this.contextAttachmentProvider = Objects.requireNonNull(
                 contextAttachmentProvider, "contextAttachmentProvider");
+        // The headings come from the sections the run was rendered with: a rebuilt block has to read
+        // the same as the blocks it replaces.
+        this.sectionRegistry = Objects.requireNonNull(sectionRegistry, "sectionRegistry");
     }
 
     /**
@@ -120,8 +126,8 @@ public final class ContextRebuilder {
         return retained.reversed();
     }
 
-    private static UserMessageEntity consolidateDynamicContext(UserMessageEntity newest,
-                                                               Map<ContextSectionKind, String> surviving) {
+    private UserMessageEntity consolidateDynamicContext(UserMessageEntity newest,
+                                                         Map<ContextSectionKind, String> surviving) {
         if (newest.contextSections().isEmpty()) {
             return newest;
         }
@@ -129,13 +135,13 @@ public final class ContextRebuilder {
             return null;
         }
         if (newest.contextSections().size() == surviving.size()) {
-            UserMessageEntity rebuilt = ContextDynamicAssembler.assembleSections(surviving);
+            UserMessageEntity rebuilt = ContextDynamicAssembler.assembleSections(surviving, sectionRegistry);
             if (rebuilt != null && newest.text().equals(rebuilt.text())) {
                 return newest;
             }
             return rebuilt;
         }
-        return ContextDynamicAssembler.assembleSections(surviving);
+        return ContextDynamicAssembler.assembleSections(surviving, sectionRegistry);
     }
 
     private List<Message> retainableTail(List<Message> messages, Execution execution) {

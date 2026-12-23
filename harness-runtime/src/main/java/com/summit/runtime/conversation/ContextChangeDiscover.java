@@ -7,6 +7,8 @@ import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.skill.SkillResume;
+import com.summit.runtime.conversation.section.ContextSectionRegistry;
+import com.summit.runtime.conversation.section.ContextSectionSources;
 import lombok.NonNull;
 
 import java.util.*;
@@ -54,14 +56,16 @@ public final class ContextChangeDiscover {
      * Computes the placement without touching the list it is given.
      *
      * @param messages the execution's current messages, in send order
+     * @param registry the sections this run renders; their bodies are what gets compared per kind
      */
     public static Layout layout(List<Message> messages, AgentRequest request, McpToolScope scope,
-                                List<SkillResume> skills) {
+                                List<SkillResume> skills, ContextSectionRegistry registry) {
 
         int insertIndex = insertIndexOf(messages);
 
         Map<ContextSectionKind, String> desired = ContextDynamicAssembler.renderSections(
-                request.getContextSpec(), scope, skills, request.getWorkspaceOptions(), request.getToolSpec());
+                new ContextSectionSources(request.getContextSpec(), scope, skills,
+                        request.getWorkspaceOptions(), request.getToolSpec()), registry);
 
         Map<ContextSectionKind, String> baseline = ContextDynamicAssembler.latestSections(messages, insertIndex);
         Map<ContextSectionKind, ChangedDiff> changedKindByLocation = new HashMap<>();
@@ -86,7 +90,7 @@ public final class ContextChangeDiscover {
         if (changed.isEmpty()) {
             return Layout.unchanged(insertIndex);
         }
-        return new Layout(true, insertIndex, ContextDynamicAssembler.assembleSections(changed),changedKindByLocation);
+        return new Layout(true, insertIndex, ContextDynamicAssembler.assembleSections(changed, registry),changedKindByLocation);
     }
 
     /**
