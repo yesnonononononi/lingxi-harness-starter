@@ -208,8 +208,8 @@ public final class ReasoningEffortPlan {
      */
     public static String invalidReason(ModelProtocol protocol, String modelName, String effort, Integer maxTokens) {
         if (effort == null) return null;
-        String shapeRefusal = shapeRefusal(effort);
-        if (shapeRefusal != null) return shapeRefusal;
+        String valueRefusal = invalidValueReason(effort);
+        if (valueRefusal != null) return valueRefusal;
         ReasoningEffortPreset preset = ReasoningEffortPreset.of(effort);
         if (preset == null) return customRefusal(protocol, modelName, effort);
         if (!isAnthropic(protocol)) return null;
@@ -224,8 +224,16 @@ public final class ReasoningEffortPlan {
                 : null;
     }
 
-    /** A strength is one token: not blank, no whitespace or control character, and short enough. */
-    private static String shapeRefusal(String effort) {
+    /**
+     * Why a stated strength is not a value a request can carry, or {@code null} when it is.
+     *
+     * <p>A strength is one token: not blank, no whitespace or control character, and at most
+     * {@link #MAX_STRENGTH_LENGTH} characters. Nothing here depends on the model, so a caller that
+     * stores a strength before it knows which model will use it asks this same rule instead of
+     * carrying a copy of its own.</p>
+     */
+    public static String invalidValueReason(String effort) {
+        if (effort == null) return null;
         if (effort.isBlank()) return "Reasoning effort must state a value: '" + effort + "'";
         if (effort.length() > MAX_STRENGTH_LENGTH) {
             return "Reasoning effort must be at most " + MAX_STRENGTH_LENGTH + " characters: '" + effort + "'";

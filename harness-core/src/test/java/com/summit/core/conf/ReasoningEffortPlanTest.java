@@ -118,6 +118,18 @@ class ReasoningEffortPlanTest {
     }
 
     @Test
+    @DisplayName("The value rule stands alone, so a caller that stores a strength before it knows the model asks the same one")
+    void theValueRuleIsUsableWithoutAModel() {
+        assertNull(ReasoningEffortPlan.invalidValueReason(null), "an unstated strength is no malformed value");
+        assertNull(ReasoningEffortPlan.invalidValueReason("high"));
+        assertNull(ReasoningEffortPlan.invalidValueReason("ultra"), "a custom strength is a well-formed value too");
+        assertTrue(ReasoningEffortPlan.invalidValueReason(" ").contains("must state a value"));
+        assertTrue(ReasoningEffortPlan.invalidValueReason("two words").contains("single token"));
+        assertTrue(ReasoningEffortPlan.invalidValueReason("x".repeat(ReasoningEffortPlan.MAX_STRENGTH_LENGTH + 1))
+                .contains("32"));
+    }
+
+    @Test
     @DisplayName("Manual thinking detection and the Opus 4.5 exception")
     void manualThinkingDetection() {
         assertTrue(ReasoningEffortPlan.manualThinking("claude-3-5-haiku-latest"));
