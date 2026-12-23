@@ -34,6 +34,15 @@ public final class WindowsWorkspaceProvider implements WorkspaceProvider {
         return TYPE;
     }
 
+    /**
+     * The sandbox is built on Win32 restricted tokens and virtual SIDs through native
+     * {@code advapi32}/{@code kernel32} calls, so only a Windows host can run it.
+     */
+    @Override
+    public boolean supportsHost(OsType host) {
+        return host == OsType.WINDOWS;
+    }
+
     @Override
     public Workspace resolve(WorkspaceSpec spec) {
         return resolve(spec, null);

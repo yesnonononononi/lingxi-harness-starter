@@ -1,5 +1,6 @@
 package com.summit.runtime.workspace;
 
+import com.summit.core.runtime.workspace.OsType;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.utils.TextUtil;
 import com.summit.core.workspace.WorkspaceOptions;
@@ -39,6 +40,11 @@ public final class DefaultWorkspaceResolver implements WorkspaceResolver {
         WorkspaceProvider provider = providers.get(normalize(spec.provider()));
         if (provider == null) {
             throw new IllegalArgumentException("workspace provider is not installed: " + spec.provider());
+        }
+        OsType host = OsType.current();
+        if (!provider.supportsHost(host)) {
+            throw new IllegalArgumentException("workspace provider is not available on this host: "
+                    + spec.provider() + " (" + host + ")");
         }
         return Objects.requireNonNull(provider.resolve(spec, options), "resolved workspace");
     }

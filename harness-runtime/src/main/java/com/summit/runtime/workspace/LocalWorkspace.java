@@ -64,11 +64,9 @@ public final class LocalWorkspace implements Workspace {
     }
 
     private static RuntimeEnvironment hostEnvironment() {
-        String os = System.getProperty("os.name", "").toLowerCase();
-        OsType osType = os.contains("win") ? OsType.WINDOWS
-                : os.contains("mac") ? OsType.MACOS : OsType.LINUX;
-        ShellType shell = os.contains("win") ? ShellType.CMD
-                : os.contains("mac") ? ShellType.ZSH : ShellType.BASH;
+        OsType osType = OsType.current();
+        ShellType shell = osType == OsType.WINDOWS ? ShellType.CMD
+                : osType == OsType.MACOS ? ShellType.ZSH : ShellType.BASH;
         return RuntimeEnvironment.builder()
                 .osType(osType)
                 .shellType(shell)

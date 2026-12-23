@@ -1,6 +1,7 @@
 package com.summit.runtime.workspace;
 
 import com.summit.core.runtime.RuntimeEnvironment;
+import com.summit.core.runtime.workspace.OsType;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.workspace.BasicWorkspaceSpec;
 import com.summit.core.workspace.WorkspaceProvider;
@@ -59,6 +60,29 @@ class WorkspaceResolverTest {
                 () -> resolver.resolve(new BasicWorkspaceSpec("custom", project.toString()))));
         assertThrows(IllegalArgumentException.class,
                 () -> resolver.resolve(new BasicWorkspaceSpec("missing", project.toString())));
+    }
+
+    @Test
+    void providerDeclaringTheHostUnsupportedIsRejectedBeforeItIsEntered() {
+        OsType host = OsType.current();
+        OsType other = host == OsType.WINDOWS ? OsType.MACOS : OsType.WINDOWS;
+        AtomicInteger calls = new AtomicInteger();
+        WorkspaceProvider hostBound = new WorkspaceProvider() {
+            public String type() { return "elsewhere"; }
+            public boolean supportsHost(OsType candidate) { return candidate == other; }
+            public Workspace resolve(WorkspaceSpec spec) {
+                calls.incrementAndGet();
+                throw new AssertionError("a host it cannot run on must never be resolved");
+            }
+        };
+        DefaultWorkspaceResolver resolver = new DefaultWorkspaceResolver(
+                List.of(new LocalWorkspaceProvider(), hostBound));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> resolver.resolve(new BasicWorkspaceSpec("elsewhere", project.toString())));
+        assertTrue(error.getMessage().contains("elsewhere"), error.getMessage());
+        assertTrue(error.getMessage().contains(host.name()), error.getMessage());
+        assertEquals(0, calls.get());
     }
 
     @Test
