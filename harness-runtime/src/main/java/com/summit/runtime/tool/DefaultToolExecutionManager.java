@@ -4,7 +4,6 @@ import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.ToolCallEndEvent;
 import com.summit.core.conversation.event.ToolCallStartEvent;
-import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.loop.LoopInterceptorProcessor;
 import com.summit.core.runtime.workspace.Workspace;
@@ -203,7 +202,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
     }
 
     /**
-     * Rewrites each gateway call into the call of the remote tool it names (see {@link McpToolGateway}).
+     * Rewrites each gateway call into the call of the tool it names (see {@link ToolGateway}).
      * The gate is the same one every static tool goes through: the registry holds the gateway and the
      * run admits it — which it always does, the gateway being a framework kernel tool. Without a
      * registered gateway, the call is not a call this run could have made, so it stays as it is and
@@ -211,17 +210,17 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
      */
     private ToolExecuteCommand unwrapGatewayCalls(ToolExecuteCommand command) {
         List<ToolCallRequest> requests = command.requests();
-        if (requests == null || requests.stream().noneMatch(request -> McpToolGateway.isGateway(request.name()))) {
+        if (requests == null || requests.stream().noneMatch(request -> ToolGateway.isGateway(request.name()))) {
             return command;
         }
         ToolRegistry registry = toolExecutionContext.toolRegistry();
-        ToolDefinition<?> gateway = registry.getTool(McpToolGateway.NAME);
+        ToolDefinition<?> gateway = registry.getTool(ToolGateway.NAME);
         if (gateway == null || !toolExecutionContext.allowToolExecution(gateway, command.requireToolSpec())) {
             return command;
         }
         ToolSpec spec = command.requireToolSpec();
         return command.withRequests(requests.stream()
-                .map(request -> McpToolGateway.unwrap(request, command.mcpToolScope(), registry, spec))
+                .map(request -> ToolGateway.unwrap(request, command.mcpToolScope(), registry, spec))
                 .toList());
     }
 

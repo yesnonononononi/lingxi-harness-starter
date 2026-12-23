@@ -15,8 +15,9 @@ import java.util.List;
  *
  * <p>The result depends on the registry and the request whitelist only — never on the request's MCP
  * scope or on what the model has looked up — and is sorted by name, so it stays identical for every
- * round of a run and the provider's prefix cache survives tool discovery. Remote tools are reached
- * through the {@code call_mcp_tool} gateway, which is an ordinary registered definition. Framework
+ * round of a run and the provider's prefix cache survives tool discovery. Tools the request
+ * discloses on demand are reached through the {@code call_tool} gateway, which is an ordinary
+ * registered definition; they are deliberately absent from this selection. Framework
  * kernel tools are exempt from the whitelist (see {@link KernelTools}): they are declared here by
  * default and a caller never has to name them.</p>
  */

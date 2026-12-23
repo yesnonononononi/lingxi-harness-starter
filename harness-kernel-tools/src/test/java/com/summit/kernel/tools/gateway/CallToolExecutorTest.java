@@ -1,10 +1,10 @@
-package com.summit.kernel.tools.mcp;
+package com.summit.kernel.tools.gateway;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.ToolSpec;
 import com.summit.core.mcp.McpSession;
-import com.summit.core.mcp.McpToolGateway;
+import com.summit.core.tool.ToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.*;
 import org.junit.jupiter.api.Test;
@@ -22,12 +22,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * must name the way out (the lookup entry), the schema of a mistyped argument object, and the fact
  * that a built-in is not reachable through the gateway.</p>
  */
-class CallMcpToolExecutorTest {
+class CallToolExecutorTest {
 
     private static final String REMOTE = "mcp_github_get_me";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final CallMcpToolExecutor executor = new CallMcpToolExecutor(() -> registry());
+    private final CallToolExecutor executor = new CallToolExecutor(() -> registry());
 
     @Test
     void anUnknownNameIsAnsweredWithTheWayToFindTheRealOne() {
@@ -35,17 +35,41 @@ class CallMcpToolExecutorTest {
                 "{\"name\":\"mcp_absent\",\"arguments\":{}}", McpToolScope.EMPTY));
 
         assertFalse(result.isSuccess());
-        assertTrue(result.getToolOutput().contains("unknown MCP tool 'mcp_absent'"), result.getToolOutput());
-        assertTrue(result.getToolOutput().contains(McpToolGateway.DISCOVERY_TOOL), result.getToolOutput());
+        assertTrue(result.getToolOutput().contains("unknown tool 'mcp_absent'"), result.getToolOutput());
+        assertTrue(result.getToolOutput().contains(ToolGateway.DISCOVERY_TOOL), result.getToolOutput());
     }
 
     @Test
     void aBuiltInToolIsRefusedInsteadOfForwarded() {
-        ToolExecuteResult result = executor.execute(execution(
+        // No spec at all declares nothing but the kernel tools, so the built-in is out of reach.
+        ToolExecuteResult outside = executor.execute(execution(
                 "{\"name\":\"read_file\",\"arguments\":{}}", McpToolScope.EMPTY));
 
+        assertFalse(outside.isSuccess());
+        assertTrue(outside.getToolOutput().contains("is not available in this run"), outside.getToolOutput());
+
+        // Declared this round: it is the model's own tool and must be called directly.
+        ToolSpec declaring = ToolSpec.builder().toolList(List.of("read_file")).build();
+        ToolExecuteResult declared = executor.execute(execution(
+                "{\"name\":\"read_file\",\"arguments\":{}}", McpToolScope.EMPTY, declaring));
+
+        assertTrue(declared.getToolOutput().contains("is a built-in tool"), declared.getToolOutput());
+        assertTrue(declared.getToolOutput().contains("call it directly"), declared.getToolOutput());
+    }
+
+    @Test
+    void aDeferredBuiltInToolIsResolvableThroughTheGateway() {
+        ToolSpec spec = ToolSpec.builder()
+                .toolList(List.of("other_tool"))
+                .deferredTools(List.of("read_file"))
+                .build();
+        ToolExecuteResult result = executor.execute(execution(
+                "{\"name\":\"read_file\",\"arguments\":{}}", McpToolScope.EMPTY, spec));
+
+        // The runtime rewrites this call before it reaches the executor; reaching here means the
+        // rewrite was bypassed, and the executor must say so instead of calling the tool itself.
         assertFalse(result.isSuccess());
-        assertTrue(result.getToolOutput().contains("is a built-in tool"), result.getToolOutput());
+        assertTrue(result.getToolOutput().contains("on its own"), result.getToolOutput());
     }
 
     @Test
@@ -92,7 +116,7 @@ class CallMcpToolExecutorTest {
 
     @Test
     void withoutARegistryEveryRemoteNameIsStillRefusedRatherThanCrashing() {
-        CallMcpToolExecutor registryless = new CallMcpToolExecutor(() -> null);
+        CallToolExecutor registryless = new CallToolExecutor(() -> null);
 
         ToolExecuteResult result = registryless.execute(execution(
                 "{\"name\":\"" + REMOTE + "\",\"arguments\":{}}", scopeOf(remote(REMOTE))));
@@ -103,11 +127,11 @@ class CallMcpToolExecutorTest {
 
     @Test
     void theRegisteredDefinitionCarriesAStaticSchemaAndASerialPolicy() throws Exception {
-        ToolDefinition<CallMcpToolExecutor> definition = new CallMcpToolAutoConfiguration()
-                .callMcpToolDefinition(provider(registry()));
+        ToolDefinition<CallToolExecutor> definition = new CallToolAutoConfiguration()
+                .callToolDefinition(provider(registry()));
 
-        assertEquals(CallMcpToolExecutor.NAME, definition.name());
-        assertEquals(McpToolGateway.NAME, definition.name());
+        assertEquals(CallToolExecutor.NAME, definition.name());
+        assertEquals(ToolGateway.NAME, definition.name());
         assertEquals(ConcurrentPolicy.SERIAL, definition.concurrentPolicy(),
                 "a remote tool's side effects are unknown, so a gateway call never runs concurrently");
         assertTrue(definition.hasSideEffects());
@@ -116,10 +140,10 @@ class CallMcpToolExecutorTest {
         JsonNode schema = objectMapper.readTree(definition.parametersJsonSchema());
         assertEquals("object", schema.get("type").asText());
         assertEquals("name", schema.get("required").get(0).asText());
-        assertTrue(schema.get("properties").has(McpToolGateway.TOOL_NAME_FIELD));
-        assertTrue(schema.get("properties").has(McpToolGateway.ARGUMENTS_FIELD));
+        assertTrue(schema.get("properties").has(ToolGateway.TOOL_NAME_FIELD));
+        assertTrue(schema.get("properties").has(ToolGateway.ARGUMENTS_FIELD));
         // Nothing about the run may leak in: a per-run description would move the prompt's head.
-        assertTrue(definition.description().contains(McpToolGateway.DISCOVERY_TOOL),
+        assertTrue(definition.description().contains(ToolGateway.DISCOVERY_TOOL),
                 "the description must point at the lookup entry");
     }
 
@@ -131,6 +155,15 @@ class CallMcpToolExecutorTest {
                 .executionId("execution-1")
                 .args(args)
                 .accessScope(new ToolAccessScope(null, scope, null))
+                .build();
+    }
+
+    private static ToolExecution execution(String args, McpToolScope scope, ToolSpec toolSpec) {
+        return ToolExecution.builder()
+                .id("call-1")
+                .executionId("execution-1")
+                .args(args)
+                .accessScope(new ToolAccessScope(toolSpec, scope, null))
                 .build();
     }
 

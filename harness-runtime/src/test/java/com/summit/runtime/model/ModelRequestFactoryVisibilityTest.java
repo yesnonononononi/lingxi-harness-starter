@@ -14,7 +14,7 @@ import com.summit.core.conversation.message.SystemMessageEntity;
 import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.mcp.McpSession;
-import com.summit.core.mcp.McpToolGateway;
+import com.summit.core.tool.ToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.runtime.loop.LoopMessages;
@@ -41,7 +41,7 @@ import com.summit.core.conversation.CheckpointSaver;
  *
  * <p>The tool list sits at the head of the prompt, so anything that moves it in the middle of a run
  * invalidates the provider's prefix cache and the signatures bound to it. Remote tools are therefore
- * reached through {@link McpToolGateway}: looking one up hands the model a schema in a message, and
+ * reached through {@link ToolGateway}: looking one up hands the model a schema in a message, and
  * the declaration at the head of the prompt stays byte-identical for the whole run. This class pins
  * both halves — what may appear, and that it never changes.</p>
  */
@@ -66,15 +66,15 @@ class ModelRequestFactoryVisibilityTest {
     void theGatewayIsDeclaredWithoutAnyWhitelistEntry() {
         Fixture fixture = new Fixture(List.of(gateway(), staticTool("static_tool")), List.of());
 
-        assertEquals(Set.of(McpToolGateway.NAME), fixture.visible(null),
+        assertEquals(Set.of(ToolGateway.NAME), fixture.visible(null),
                 "the gateway is a framework kernel tool: naming it is no longer a precondition");
-        assertEquals(Set.of(McpToolGateway.NAME), fixture.visible(List.of()),
+        assertEquals(Set.of(ToolGateway.NAME), fixture.visible(List.of()),
                 "an empty whitelist still declares it");
-        assertEquals(Set.of(McpToolGateway.NAME, "static_tool"),
+        assertEquals(Set.of(ToolGateway.NAME, "static_tool"),
                 fixture.visible(List.of("static_tool")),
                 "the kernel tool rides along with whatever the whitelist does name");
-        assertEquals(Set.of(McpToolGateway.NAME),
-                fixture.visible(List.of(McpToolGateway.DISCOVERY_TOOL)),
+        assertEquals(Set.of(ToolGateway.NAME),
+                fixture.visible(List.of(ToolGateway.DISCOVERY_TOOL)),
                 "the lookup entry is a separate name and implies nothing");
     }
 
@@ -94,7 +94,7 @@ class ModelRequestFactoryVisibilityTest {
      */
     @Test
     void theToolListStaysByteIdenticalHoweverManyRemoteToolsTheRunDiscovers() {
-        List<String> whitelist = List.of(McpToolGateway.NAME, "static_a", "static_b");
+        List<String> whitelist = List.of(ToolGateway.NAME, "static_a", "static_b");
 
         String beforeLookup = fixture(List.of(remoteTool("mcp_one"))).wire(whitelist);
         String afterLookup = fixture(List.of(
@@ -102,7 +102,7 @@ class ModelRequestFactoryVisibilityTest {
 
         assertEquals(beforeLookup, afterLookup,
                 "more discovered tools must not move the head of the prompt");
-        assertTrue(beforeLookup.contains(McpToolGateway.NAME),
+        assertTrue(beforeLookup.contains(ToolGateway.NAME),
                 "the gateway is what makes the remote tools reachable at all");
     }
 
@@ -110,7 +110,7 @@ class ModelRequestFactoryVisibilityTest {
     @Test
     void readingTheSameRunTwiceYieldsTheSameBytes() {
         Fixture fixture = fixture(List.of(remoteTool("mcp_one")));
-        List<String> whitelist = List.of(McpToolGateway.NAME, "static_a");
+        List<String> whitelist = List.of(ToolGateway.NAME, "static_a");
 
         assertEquals(fixture.wire(whitelist), fixture.wire(whitelist));
     }
@@ -217,7 +217,7 @@ class ModelRequestFactoryVisibilityTest {
     }
 
     private static ToolDefinition<?> gateway() {
-        return tool(McpToolGateway.NAME, "the gateway");
+        return tool(ToolGateway.NAME, "the gateway");
     }
 
     private static ToolDefinition<?> staticTool(String name) {

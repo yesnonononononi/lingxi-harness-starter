@@ -19,7 +19,7 @@ import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.conversation.message.content.ImageContent;
 import com.summit.core.conversation.message.content.PdfFileContent;
-import com.summit.core.mcp.McpToolGateway;
+import com.summit.core.tool.ToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.ToolDefinition;
@@ -388,11 +388,11 @@ class DefaultTokenAuditorTest {
      */
     @Test
     void theGatewayIsCountedAsAStaticDefinitionAndRemoteToolsAreNotBilledAsDefinitions() {
-        ToolDefinition<ToolExecutor> gateway = definition(McpToolGateway.NAME);
+        ToolDefinition<ToolExecutor> gateway = definition(ToolGateway.NAME);
         DefaultTokenizer tokenizer = new DefaultTokenizer(new OpenAiTokenizer());
         DefaultTokenAuditor auditor = new DefaultTokenAuditor(tokenizer, new ToolRegistry(List.of(gateway)));
         Execution execution = execution(List.of(UserMessageEntity.from("task")));
-        execution.getAgentRequest().getToolSpec().setToolList(List.of(McpToolGateway.NAME));
+        execution.getAgentRequest().getToolSpec().setToolList(List.of(ToolGateway.NAME));
 
         TokenAuditDocument audit = auditor.analysis(execution);
 

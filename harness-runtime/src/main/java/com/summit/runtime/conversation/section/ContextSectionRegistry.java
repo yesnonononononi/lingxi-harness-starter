@@ -34,7 +34,8 @@ public final class ContextSectionRegistry {
                 new MemorySectionProvider(),
                 new PermissionSectionProvider(),
                 new EnvironmentSectionProvider(),
-                new ForbiddenToolsSectionProvider()));
+                new ForbiddenToolsSectionProvider(),
+                new DeferredToolsSectionProvider()));
     }
 
     /**

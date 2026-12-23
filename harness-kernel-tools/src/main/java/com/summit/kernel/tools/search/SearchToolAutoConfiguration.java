@@ -20,8 +20,8 @@ import org.springframework.context.annotation.Bean;
  * {@code @ConditionalOnMissingBean} keeps it replaceable — an application that wants a different
  * lookup policy declares its own {@code searchToolDefinition} and this one backs off. That
  * implementation must keep {@link SearchToolExecutor#NAME} as its tool name, since the model's
- * prompt refers to it by that name. It authorizes nothing beyond itself: calling a remote tool is
- * {@code call_mcp_tool}, an entry of its own.</p>
+ * prompt refers to it by that name. It authorizes nothing beyond itself: calling a tool it hands
+ * out is {@code call_tool}, an entry of its own.</p>
  *
  * <p>Deliberately no ordering against the registry: the definition is collected through
  * {@code ObjectProvider} at call time, so it does not matter whether the registry is built before or
@@ -54,12 +54,14 @@ public class SearchToolAutoConfiguration {
                 .hasSideEffects(false)
                 .description("""
                         Look up the tools callable in this run and return their names, descriptions and
-                        parameter schemas. Remote (MCP) tools are listed in the system prompt by name and
-                        description only and are never declared as tools of their own: search for one or more
-                        here to get their schemas, then call them through call_mcp_tool with those exact names.
-                        Pass `keyword` for a single lookup or `keywords` (up to %d terms) to batch-fetch
-                        multiple tools in one call; hits are deduplicated and ranked by name relevance.
-                        Omitting both lists every callable tool; each hit says whether it is remote.
+                        parameter schemas. Tools this run does not declare — remote (MCP) tools of a connected
+                        server and local tools disclosed on demand — are never declared as tools of their own:
+                        search for one or more here to get their schemas, then call them through call_tool with
+                        those exact names. Pass `keyword` for a single lookup or `keywords` (up to %d terms) to
+                        batch-fetch multiple tools in one call; hits are deduplicated and ranked by name
+                        relevance. Omitting both lists every callable tool; each hit carries `gateway` when it
+                        must be called through that entry, and omits it when the tool is declared and callable
+                        directly.
                         """.formatted(SearchToolExecutor.MAX_KEYWORDS))
                 .parametersJsonSchema("""
                         {

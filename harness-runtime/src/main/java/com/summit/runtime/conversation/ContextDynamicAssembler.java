@@ -108,11 +108,15 @@ public class ContextDynamicAssembler {
         return registry.render(sources);
     }
 
+    /**
+     * The sources of one request. The tool registry is deliberately left out: the convenience
+     * overloads that call this render without one, so a deferred-tool entry falls back to its name.
+     */
     private static ContextSectionSources sourcesOf(@Nullable ContextSpec contextSpec, McpToolScope scope,
                                                    List<SkillResume> skills,
                                                    @Nullable WorkspaceOptions workspaceOptions,
                                                    @Nullable ToolSpec toolSpec) {
-        return new ContextSectionSources(contextSpec, scope, skills, workspaceOptions, toolSpec);
+        return new ContextSectionSources(contextSpec, scope, skills, workspaceOptions, toolSpec, null);
     }
 
     /**

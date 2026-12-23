@@ -1,12 +1,9 @@
 package com.summit.runtime.conversation;
 
-import com.summit.core.agent.AgentRequest;
 import com.summit.core.conversation.ChangedDiff;
 import com.summit.core.conversation.message.ContextSectionKind;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
-import com.summit.core.mcp.McpToolScope;
-import com.summit.core.skill.SkillResume;
 import com.summit.runtime.conversation.section.ContextSectionRegistry;
 import com.summit.runtime.conversation.section.ContextSectionSources;
 import lombok.NonNull;
@@ -56,16 +53,15 @@ public final class ContextChangeDiscover {
      * Computes the placement without touching the list it is given.
      *
      * @param messages the execution's current messages, in send order
+     * @param sources  this round's sources, what every section body is rendered from
      * @param registry the sections this run renders; their bodies are what gets compared per kind
      */
-    public static Layout layout(List<Message> messages, AgentRequest request, McpToolScope scope,
-                                List<SkillResume> skills, ContextSectionRegistry registry) {
+    public static Layout layout(List<Message> messages, ContextSectionSources sources,
+                                ContextSectionRegistry registry) {
 
         int insertIndex = insertIndexOf(messages);
 
-        Map<ContextSectionKind, String> desired = ContextDynamicAssembler.renderSections(
-                new ContextSectionSources(request.getContextSpec(), scope, skills,
-                        request.getWorkspaceOptions(), request.getToolSpec()), registry);
+        Map<ContextSectionKind, String> desired = ContextDynamicAssembler.renderSections(sources, registry);
 
         Map<ContextSectionKind, String> baseline = ContextDynamicAssembler.latestSections(messages, insertIndex);
         Map<ContextSectionKind, ChangedDiff> changedKindByLocation = new HashMap<>();

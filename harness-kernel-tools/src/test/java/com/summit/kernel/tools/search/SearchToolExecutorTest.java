@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li><b>两层覆盖。</b>检索必须同时看到进程级静态注册表与请求级 MCP scope。只查注册表的实现
  *       能通过前半部分断言却永远搜不到 MCP 工具 —— 那正是「MCP 连上了但模型看不到工具」的原形。</li>
  *   <li><b>命中不改工具表。</b>检索只把名字、描述和 schema 交给模型，并标明哪条要走
- *       {@code call_mcp_tool}；它绝不往模型请求的工具表里加东西 —— 加了就是每轮换前缀。</li>
+ *       {@code call_tool}；它绝不往模型请求的工具表里加东西 —— 加了就是每轮换前缀。</li>
  *   <li><b>返回条数受配置约束。</b>条数上限是配置项，不是常量；截断的同时必须报出真实全量。</li>
  * </ol>
  */
@@ -91,7 +91,8 @@ class SearchToolExecutorTest {
                 "多行描述压平成一行，避免撑坏 JSON 之外的可读性");
         assertEquals("{\"type\":\"object\"}", item.get("parameters").asText());
         assertTrue(item.get("readOnly").asBoolean());
-        assertFalse(item.get("remote").asBoolean(), "静态工具直接调用，不走网关");
+        assertEquals(ToolGateway.NAME, item.get("gateway").asText(),
+                "本轮未声明的静态工具也走网关：无 ToolSpec 时只声明内核工具");
     }
 
     @Test
@@ -184,20 +185,42 @@ class SearchToolExecutorTest {
         assertEquals("built-in read", body.get("tools").get(0).get("description").asText());
     }
 
-    // --- 远端标记：检索只给信息，不动工具表 ------------------------------------------------
+    // --- 网关字段：检索只给信息，不动工具表 ------------------------------------------------
 
     @Test
-    @DisplayName("远端命中带 remote=true，静态命中带 remote=false")
-    void marksRemoteHitsWithoutDeclaringAnything() throws Exception {
+    @DisplayName("未声明的命中带 gateway，已声明的静态命中不带")
+    void marksUndeclaredHitsWithoutDeclaringAnything() throws Exception {
         McpToolScope scope = scopeOf(mcpTool("mcp_github_get_me"));
+        ToolSpec spec = ToolSpec.builder().toolList(List.of("read_file")).build();
 
         JsonNode tools = objectMapper.readTree(executorWith(List.of(staticTool("read_file")))
-                .execute(execution("", scope)).getToolOutput()).get("tools");
+                .execute(execution("", scope, spec)).getToolOutput()).get("tools");
 
         assertEquals("mcp_github_get_me", tools.get(0).get("name").asText());
-        assertTrue(tools.get(0).get("remote").asBoolean(), "远端命中的模型必须知道要经 call_mcp_tool 调用");
+        assertEquals(ToolGateway.NAME, tools.get(0).get("gateway").asText(),
+                "远端命中的模型必须知道要经 call_tool 调用");
         assertEquals("read_file", tools.get(1).get("name").asText());
-        assertFalse(tools.get(1).get("remote").asBoolean(), "静态命中直接调用");
+        assertNull(tools.get(1).get("gateway"), "已声明的静态命中直接调用，不带 gateway");
+    }
+
+    @Test
+    @DisplayName("按需披露的工具能被搜到，且命中带 gateway")
+    void deferredToolsAreSearchableAndCarryTheGateway() throws Exception {
+        ToolDefinition<?> readFile = staticTool("read_file");
+        ToolDefinition<?> writeWiki = writableStaticTool("write_wiki");
+        SearchToolExecutor executor = executorWith(List.of(readFile, writeWiki));
+        ToolSpec spec = ToolSpec.builder()
+                .toolList(List.of("read_file"))
+                .deferredTools(List.of("write_wiki"))
+                .build();
+
+        JsonNode body = objectMapper.readTree(executor.execute(
+                execution("", McpToolScope.EMPTY, spec)).getToolOutput());
+
+        assertEquals(List.of("read_file", "write_wiki"), names(body));
+        assertNull(firstOf(body, "read_file").get("gateway"));
+        assertEquals(ToolGateway.NAME, firstOf(body, "write_wiki").get("gateway").asText(),
+                "按需披露的工具本轮未声明，命中必须指明网关");
     }
 
     @Test
@@ -221,24 +244,27 @@ class SearchToolExecutorTest {
 
         SearchToolExecutor executor = new SearchToolExecutor(objectMapper,
                 () -> registryOf(builtIn), MAX_MATCHES);
+        ToolSpec spec = ToolSpec.builder().toolList(List.of("read_file")).build();
 
         JsonNode body = objectMapper.readTree(executor.execute(
-                execution("{\"keyword\":\"read\"}", scopeOf(shadowing))).getToolOutput());
+                execution("{\"keyword\":\"read\"}", scopeOf(shadowing), spec)).getToolOutput());
 
         assertEquals(1, body.get("total").asInt());
         assertEquals("built-in read", body.get("tools").get(0).get("description").asText());
-        assertFalse(body.get("tools").get(0).get("remote").asBoolean(),
-                "遮蔽后执行的是静态工具，标记成远端会让模型绕错路");
+        assertNull(body.get("tools").get(0).get("gateway"),
+                "遮蔽后执行的是已声明的静态工具，标成网关会让模型绕错路");
     }
 
     @Test
     @DisplayName("空 scope 上检索照旧可用，不会被写坏")
     void searchingOnTheSharedEmptyScopeIsHarmless() throws Exception {
+        ToolSpec spec = ToolSpec.builder().toolList(List.of("read_file")).build();
+
         JsonNode body = objectMapper.readTree(executorWith(List.of(staticTool("read_file")))
-                .execute(execution("", McpToolScope.EMPTY)).getToolOutput());
+                .execute(execution("", McpToolScope.EMPTY, spec)).getToolOutput());
 
         assertEquals(1, body.get("total").asInt());
-        assertFalse(body.get("tools").get(0).get("remote").asBoolean());
+        assertNull(body.get("tools").get(0).get("gateway"));
         assertTrue(McpToolScope.EMPTY.isEmpty());
     }
 
@@ -500,11 +526,25 @@ class SearchToolExecutorTest {
     }
 
     private ToolExecution execution(String args, McpToolScope scope) {
+        return execution(args, scope, null);
+    }
+
+    private ToolExecution execution(String args, McpToolScope scope, ToolSpec toolSpec) {
         return ToolExecution.builder()
                 .executionId("execution-1")
                 .args(args)
-                .accessScope(new ToolAccessScope(null, scope, null))
+                .accessScope(new ToolAccessScope(toolSpec, scope, null))
                 .build();
+    }
+
+    /** The hit carrying that name, or a failure when the lookup returned no such entry. */
+    private static JsonNode firstOf(JsonNode body, String name) {
+        for (JsonNode item : body.get("tools")) {
+            if (name.equals(item.get("name").asText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("no hit named " + name);
     }
 
     private static ToolDefinition<?> staticTool(String name) {

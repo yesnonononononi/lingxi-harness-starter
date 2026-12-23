@@ -5,7 +5,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.ToolSpec;
-import com.summit.core.mcp.McpToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.*;
 import com.summit.core.utils.TextUtil;
@@ -19,14 +18,17 @@ import java.util.function.Supplier;
 /**
  * Finds the tools callable in this run by keyword(s) and returns them flat, schemas included.
  *
- * <p>Two sources: the process-wide {@link ToolRegistry} and this request's {@link McpToolScope}.
- * Remote tool names only exist after the server handshake, so they cannot be pre-declared in the
- * request's tool list — the model looks them up here instead (single {@code keyword} or batched
- * {@code keywords}).
+ * <p>Two sources: the process-wide {@link ToolRegistry} (both the tools this run declares and the
+ * ones it discloses on demand) and this request's {@link McpToolScope}. A tool of either is declared
+ * to the model only when the whitelist names it — remote tool names exist only after the server
+ * handshake, so they cannot be pre-declared in the request's tool list, while an on-demand tool is
+ * declared exactly not to be. The model looks them up here (single {@code keyword} or batched
+ * {@code keywords}), which hands it a schema that would otherwise be paid for in every round's tool
+ * list.
  *
- * <p>A lookup changes nothing: remote tools are never declared on their own but called through
- * {@link McpToolGateway}, so the model-facing tool list stays the same however much is looked up.
- * Each hit says whether it is remote, which is how the model knows to call it through the gateway.
+ * <p>A lookup changes nothing: remote tools are never declared on their own and on-demand tools stay
+ * undeclared, so the model-facing tool list stays the same however much is looked up. Each hit names
+ * the gateway to call it through when it is not declared, which is how the model knows the path.</p>
  */
 public class SearchToolExecutor implements ToolExecutor {
 
@@ -77,7 +79,8 @@ public class SearchToolExecutor implements ToolExecutor {
         List<SearchedTool> tools = matched.stream()
                 .limit(maxMatches)
                 .map(tool -> new SearchedTool(tool.name(), TextUtil.collapse(tool.description()),
-                        TextUtil.collapse(tool.parametersJsonSchema()), tool.readOnly(), remote.contains(tool.name())))
+                        TextUtil.collapse(tool.parametersJsonSchema()), tool.readOnly(),
+                        gatewayOf(tool, remote, toolExecution)))
                 .toList();
 
         SearchToolResult result = new SearchToolResult(
@@ -151,6 +154,23 @@ public class SearchToolExecutor implements ToolExecutor {
     private static WorkspaceAccessMode workspaceAccessMode(ToolAccessScope access) {
         WorkspaceOptions options = access.workspaceOptions();
         return options == null ? null : options.getAccessMode();
+    }
+
+    /**
+     * The gateway a hit must be called through, or {@code null} when the tool is declared to this run
+     * and callable directly.
+     *
+     * <p>A hit is deferred exactly when this round's whitelist does not name it: kernel tools are
+     * always declared, and a remote tool lives outside the whitelist by construction. Deciding it
+     * here rather than letting the model infer it from two flags keeps one answer per hit.</p>
+     */
+    private static String gatewayOf(ToolDefinition<?> tool, Set<String> remote, ToolExecution toolExecution) {
+        if (remote.contains(tool.name())) {
+            return ToolGateway.NAME;
+        }
+        ToolSpec toolSpec = toolExecution.requireAccessScope().toolSpec();
+        List<String> whitelist = toolSpec == null ? null : toolSpec.getToolList();
+        return tool.visibleToModel(whitelist) ? null : ToolGateway.NAME;
     }
 
     /** Names of the scope tools that won no collision with a static tool: only these go through the gateway. */
@@ -278,9 +298,11 @@ public class SearchToolExecutor implements ToolExecutor {
     }
 
     /**
-     * A hit including its schema. {@code remote} hits are called through the gateway, with this
-     * {@code name} and arguments following {@code parameters}; the others are called directly.
+     * A hit including its schema. {@code gateway} names the entry to call it through — remote tools
+     * and tools disclosed on demand alike — and is omitted when the tool is declared and callable
+     * directly.
      */
-    private record SearchedTool(String name, String description, String parameters, boolean readOnly, boolean remote) {
+    private record SearchedTool(String name, String description, String parameters, boolean readOnly,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) String gateway) {
     }
 }

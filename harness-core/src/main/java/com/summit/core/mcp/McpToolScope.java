@@ -19,7 +19,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>No tool of a scope is ever declared to the model on its own. The prompt publishes one count
  * per server, the lookup entries hand out names and schemas, and every call goes through
- * {@link McpToolGateway}, so the model-facing tool list never depends on what was looked up.</p>
+ * {@link com.summit.core.tool.ToolGateway}, so the model-facing tool list never depends on what
+ * was looked up.</p>
  */
 @Slf4j
 public final class McpToolScope implements AutoCloseable {

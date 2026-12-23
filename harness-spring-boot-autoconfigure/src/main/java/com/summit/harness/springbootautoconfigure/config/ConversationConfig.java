@@ -26,6 +26,7 @@ import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProp
 import com.summit.runtime.compact.*;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.conversation.DefaultTokenizer;
+import com.summit.core.tool.ToolRegistry;
 import com.summit.runtime.conversation.section.ContextSectionProvider;
 import com.summit.runtime.conversation.section.ContextSectionRegistry;
 import com.summit.runtime.prompt.SystemPromptAssembler;
@@ -72,7 +73,8 @@ public class ConversationConfig {
                                                    SkillLoader skillLoader,
                                                    Tokenizer tokenizer,
                                                    ObjectProvider<ContextEventPublisher> contextEventPublisher,
-                                                   ObjectProvider<ContextSectionProvider> contextSectionProviders) {
+                                                   ObjectProvider<ContextSectionProvider> contextSectionProviders,
+                                                   ObjectProvider<ToolRegistry> toolRegistry) {
         List<ContextSectionProvider> sections = new ArrayList<>(ContextSectionRegistry.defaults().providers());
         contextSectionProviders.orderedStream().forEach(sections::add);
         return DefaultConversationManager.builder()
@@ -84,6 +86,9 @@ public class ConversationConfig {
                 .contextEventPublisher(contextEventPublisher.getIfAvailable(
                         () -> new ContextEventPublisher(List.of())))
                 .contextSectionRegistry(ContextSectionRegistry.of(sections))
+                // A section may print a tool's one-line description next to its name; the registry
+                // is process-wide startup state, so it arrives here rather than through the request.
+                .toolRegistry(toolRegistry.getIfAvailable())
                 .build();
     }
 

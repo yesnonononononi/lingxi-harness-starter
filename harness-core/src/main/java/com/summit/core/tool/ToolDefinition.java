@@ -75,20 +75,36 @@ public record ToolDefinition<T extends ToolExecutor>(
      *
      * <p>{@code null} and empty both admit no application tool: an absent list must never widen to
      * "every registered tool". Framework kernel tools are admitted regardless — see
-     * {@link KernelTools}, which explains why they are not the application's to grant or withhold.</p>
+     * {@link KernelTools}, which explains why they are not the application's to grant or withhold.
+     *
+     * <p>A deferred tool is deliberately absent here: being declared is exactly what it is not, and
+     * the lookup plus the gateway are how the model reaches it.</p>
      */
     public boolean visibleToModel(List<String> whitelist) {
         return KernelTools.isKernel(name) || ToolSpec.named(whitelist, name);
     }
 
     /**
-     * Whether this tool may actually run: visible under the whitelist and not named by the
-     * per-round blacklist. Execution is the only thing the blacklist touches — it never changes
-     * {@link #visibleToModel(List)}, which is what keeps the prompt prefix cacheable.
+     * Whether this tool is disclosed on demand: executable under the request's {@code toolSpec} only
+     * because its on-demand list names it (see {@code ToolSpec.deferredTools}).
+     *
+     * <p>A forbidden name is never deferred — the per-round blacklist wins over the disclosure list.
+     */
+    public boolean deferredUnder(ToolSpec toolSpec) {
+        return toolSpec != null && !forbiddenBy(toolSpec) && toolSpec.deferred(name);
+    }
+
+    /**
+     * Whether this tool may actually run: declared (or kernel) under the whitelist, or disclosed on
+     * demand, and never named by the per-round blacklist.
+     *
+     * <p>Execution is the only thing the blacklist touches — it never changes
+     * {@link #visibleToModel(List)}, which is what keeps the prompt prefix cacheable. The deferral
+     * list moves the other half only: it grants execution without adding a declaration.</p>
      */
     public boolean executableUnder(ToolSpec toolSpec) {
         List<String> whitelist = toolSpec == null ? null : toolSpec.getToolList();
-        return !forbiddenBy(toolSpec) && visibleToModel(whitelist);
+        return !forbiddenBy(toolSpec) && (visibleToModel(whitelist) || deferredUnder(toolSpec));
     }
 
     /** Whether the request's per-round blacklist names this tool. */

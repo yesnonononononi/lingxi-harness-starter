@@ -1,17 +1,15 @@
 package com.summit.core.tool;
 
-import com.summit.core.mcp.McpToolGateway;
-
 import java.util.Set;
 
 /**
  * The tools the framework itself registers, and therefore the ones a request never has to ask for.
  *
- * <p><b>Why they are exempt from the whitelist.</b> Compaction, MCP discovery, the MCP call gateway
- * and skill loading are properties of running an agent loop, not capabilities the
+ * <p><b>Why they are exempt from the whitelist.</b> Compaction, tool lookup, the tool gateway and
+ * skill loading are properties of running an agent loop, not capabilities the
  * application hands the model. Requiring every caller to repeat these names was ceremony that broke
  * in a predictable way — a run that forgot one lost the feature silently, and a run that forgot the
- * gateway could look a remote tool up and then not call it. The whitelist therefore governs the
+ * gateway could look a tool up and then not call it. The whitelist therefore governs the
  * application's own tools; these are shipped by {@code harness-kernel-tools} and removed, if at all,
  * through their own {@code lingxi.agent.runtime.tool.*.enabled} switches.</p>
  *
@@ -21,13 +19,20 @@ import java.util.Set;
  */
 public final class KernelTools {
 
-    public static final String SEARCH = McpToolGateway.DISCOVERY_TOOL;
+    public static final String SEARCH = "search_tool";
     public static final String LIST_MCP = "list_mcp_tools";
-    public static final String CALL_MCP = McpToolGateway.NAME;
+
+    /**
+     * The one gateway through which a tool this run did not declare is called — a remote (MCP) tool
+     * of the request and a local tool disclosed on demand alike. {@link ToolGateway} reads this
+     * constant rather than carrying a literal of its own.
+     */
+    public static final String CALL_TOOL = "call_tool";
+
     public static final String READ_SKILL = "read_skill";
     public static final String COMPACT_CONTEXT = "compact_context";
 
-    private static final Set<String> NAMES = Set.of(SEARCH, LIST_MCP, CALL_MCP, READ_SKILL, COMPACT_CONTEXT);
+    private static final Set<String> NAMES = Set.of(SEARCH, LIST_MCP, CALL_TOOL, READ_SKILL, COMPACT_CONTEXT);
 
     private KernelTools() {
     }

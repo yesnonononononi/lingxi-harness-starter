@@ -21,7 +21,9 @@ import com.summit.core.runtime.loop.LoopMessages;
 import com.summit.core.runtime.workspace.Workspace;
 import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResume;
+import com.summit.core.tool.ToolRegistry;
 import com.summit.runtime.conversation.section.ContextSectionRegistry;
+import com.summit.runtime.conversation.section.ContextSectionSources;
 import com.summit.runtime.prompt.SystemPromptAssembler;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
@@ -67,6 +69,8 @@ public class DefaultConversationManager implements ConversationManager {
     private final ContextSectionRegistry sectionRegistry;
     private final ConversationTranscriptSink conversationTranscriptSink;
     private final SkillLoader skillLoader;
+    /** Static tools this manager reads tool descriptions from; {@code null} when none was given. */
+    private final ToolRegistry toolRegistry;
 
     /**
      * The context surface this manager reports its own changes on.
@@ -101,10 +105,12 @@ public class DefaultConversationManager implements ConversationManager {
                                        Supplier<PromptAssembler> promptAssemblerFactory,
                                        SkillLoader skillLoader,
                                        ContextEventPublisher contextEventPublisher,
-                                       ContextSectionRegistry contextSectionRegistry
+                                       ContextSectionRegistry contextSectionRegistry,
+                                       ToolRegistry toolRegistry
     ) {
         this.maxLiveContextBlocks = maxLiveContextBlocks > 0 ? maxLiveContextBlocks : DEFAULT_MAX_LIVE_CONTEXT_BLOCKS;
         this.tokenizer = tokenizer == null ? new DefaultTokenizer() : tokenizer;
+        this.toolRegistry = toolRegistry;
         this.sectionRegistry = contextSectionRegistry == null
                 ? ContextSectionRegistry.defaults() : contextSectionRegistry;
         this.conversationTranscriptSink = conversationTranscriptSink;
@@ -153,7 +159,7 @@ public class DefaultConversationManager implements ConversationManager {
         // Everything that varies per round goes behind the cached prefix, right before the user
         // turn. When it has not changed, history is left untouched so the prefix keeps hitting.
         ContextChangeDiscover.Layout layout = ContextChangeDiscover.layout(
-                rebuilt, agentRequest, scope, loadSkill(agentRequest.getSkillConfig()), sectionRegistry);
+                rebuilt, sourcesOf(agentRequest, scope), sectionRegistry);
 
         Map<ContextSectionKind, ChangedDiff> changedInfo = layout.changedKindByLocation();
 
@@ -386,6 +392,13 @@ public class DefaultConversationManager implements ConversationManager {
         return prompt == null ? "" : prompt.strip();
     }
 
+
+    /** Everything this round's dynamic sections render from, built once per round. */
+    private ContextSectionSources sourcesOf(AgentRequest agentRequest, McpToolScope scope) {
+        return new ContextSectionSources(agentRequest.getContextSpec(), scope,
+                loadSkill(agentRequest.getSkillConfig()), agentRequest.getWorkspaceOptions(),
+                agentRequest.getToolSpec(), toolRegistry);
+    }
 
     private List<SkillResume> loadSkill(SkillConfig skillConfig) {
         try {

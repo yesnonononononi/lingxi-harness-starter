@@ -22,7 +22,38 @@ release that has any.
   the cached prefix. `ContextRebuilder` takes the registry too, so a compaction rebuild prints the same
   headings. Covered by `ContextSectionRegistryTest`.
 
+- **On-demand tool disclosure: `ToolSpec.deferredTools` and one unified `call_tool` gateway.**
+  A name in `deferredTools` is executable but never declared: `ToolDefinition.deferredUnder` grants it
+  without `ToolDefinition.visibleToModel` admitting it, so declarations stay what `toolList` says and the
+  prompt prefix cache survives. `search_tool` returns the schema of such a tool (and of a remote one) and
+  marks the hit with the `gateway` it must be called through; a declared tool carries no `gateway`.
+  The per-round `<context>` block gains a `Deferred Tools` section — each name with its one-line
+  description, never its schema — so a rarely used tool costs no schema tokens every round while the
+  model still knows it exists. `ToolGateway` is the single entry (`call_tool`) for both sources: it
+  resolves a remote (MCP) tool from the request scope and an on-demand tool from the static registry,
+  and refuses a declared built-in or a name outside both lists with a reason the model can act on.
+  `DefaultConversationManager` accepts the `ToolRegistry` (optional) so the section can print
+  descriptions. Covered by `ToolGatewayTest`, `ToolWhitelistAdmissionTest`, `SearchToolExecutorTest`
+  and `ContextSectionRegistryTest`.
+
 ### Breaking changes
+
+- **The gateway is `call_tool` now, not `call_mcp_tool`.** One kernel tool serves both undeclared
+  sources, so the old name was a lie wherever a local tool went through it: `KernelTools.CALL_TOOL`,
+  `CallToolExecutor` (moved to `com.summit.kernel.tools.gateway`) and the
+  `lingxi.agent.runtime.tool.call-tool.enabled` property replace their `call-mcp-tool` counterparts, and
+  `com.summit.core.tool.ToolGateway` replaces `com.summit.core.mcp.McpToolGateway` (same entry points:
+  `NAME`, `DISCOVERY_TOOL`, `resolve`, `unwrap`, `Resolution`, `Target`, `Rejected`). Tool-call records
+  written before the rename keep the old name: nothing rewrites history, and only the live call path uses
+  the new one.
+- **`search_tool` hits say `gateway` (the tool to call through) instead of `remote` (a boolean).**
+  The boolean could only answer "is it remote", while the model's actual question is "may I call this
+  directly"; `gateway` is that answer and is omitted when the tool is declared.
+- **`ContextSectionSources` carries the `ToolRegistry`, and `ContextChangeDiscover.layout` takes the
+  sources.** A section that prints a tool's description needs the static registry, so the record gained
+  the component (`null` when a caller has none — the entry then prints as `no description`),
+  `DefaultConversationManager` accepts `toolRegistry` in its builder, and `layout` now takes
+  `ContextSectionSources` instead of rebuilding it from the request and the scope.
 
 - **The model-round budget moved onto the request: `AgentRequest.maxSteps`.** The framework no
   longer holds a process-wide iteration limit. Removed with it: `AgentLoopProperties.maxIterations`

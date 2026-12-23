@@ -25,7 +25,7 @@ class ToolWhitelistAdmissionTest {
 
     @Test
     void kernelToolsAreVisibleWithoutAnyWhitelist() {
-        for (String name : List.of(KernelTools.SEARCH, KernelTools.LIST_MCP, KernelTools.CALL_MCP,
+        for (String name : List.of(KernelTools.SEARCH, KernelTools.LIST_MCP, KernelTools.CALL_TOOL,
                 KernelTools.READ_SKILL, KernelTools.COMPACT_CONTEXT)) {
             assertTrue(definition(name).visibleToModel(null), name);
             assertTrue(definition(name).visibleToModel(List.of()), name);
@@ -83,9 +83,9 @@ class ToolWhitelistAdmissionTest {
     }
 
     @Test
-    void blacklistAppliesToKernelToolsToo() {        ToolDefinition<ToolExecutor> gateway = definition(KernelTools.CALL_MCP);
+    void blacklistAppliesToKernelToolsToo() {        ToolDefinition<ToolExecutor> gateway = definition(KernelTools.CALL_TOOL);
         ToolSpec blacklisted = ToolSpec.builder()
-                .forbiddenTools(List.of(KernelTools.CALL_MCP))
+                .forbiddenTools(List.of(KernelTools.CALL_TOOL))
                 .build();
 
         assertTrue(gateway.visibleToModel(blacklisted.getToolList()), "the gateway stays declared");
@@ -106,7 +106,7 @@ class ToolWhitelistAdmissionTest {
     void onlyTheFrameworkToolsCountAsKernel() {
         assertTrue(KernelTools.isKernel("search_tool"));
         assertTrue(KernelTools.isKernel("list_mcp_tools"));
-        assertTrue(KernelTools.isKernel("call_mcp_tool"));
+        assertTrue(KernelTools.isKernel("call_tool"));
         assertTrue(KernelTools.isKernel("read_skill"));
         assertTrue(KernelTools.isKernel("compact_context"));
 
@@ -135,6 +135,40 @@ class ToolWhitelistAdmissionTest {
         assertFalse(ToolSpec.builder().toolList(List.of("read_file")).build().grants("write_file"));
         assertFalse(ToolSpec.builder().toolList(List.of("write_file")).build().grants(null));
         assertFalse(ToolSpec.named(null, "write_file"));
+    }
+
+    /**
+     * A deferred tool is granted without being declared: that is the whole point of the third list,
+     * and the declaration set — which is what the provider is told — must not move.
+     */
+    @Test
+    void aDeferredToolIsExecutableButNeverDeclared() {
+        ToolDefinition<ToolExecutor> tool = definition("write_wiki");
+        ToolSpec deferred = ToolSpec.builder()
+                .toolList(List.of("read_file"))
+                .deferredTools(List.of(" write_wiki "))
+                .build();
+
+        assertTrue(tool.deferredUnder(deferred));
+        assertTrue(tool.executableUnder(deferred), "disclosed on demand means callable");
+        assertTrue(deferred.grants("write_wiki"));
+        assertFalse(tool.visibleToModel(deferred.getToolList()), "declarations stay what the whitelist says");
+        assertFalse(definition("other").executableUnder(deferred), "only the named tool is disclosed");
+        assertFalse(definition("write_wiki").deferredUnder(null), "an absent spec discloses nothing");
+    }
+
+    @Test
+    void theBlacklistBeatsTheDeferralList() {
+        ToolDefinition<ToolExecutor> tool = definition("write_wiki");
+        ToolSpec deferredButForbidden = ToolSpec.builder()
+                .deferredTools(List.of("write_wiki"))
+                .forbiddenTools(List.of("write_wiki"))
+                .build();
+
+        assertTrue(tool.forbiddenBy(deferredButForbidden));
+        assertFalse(tool.deferredUnder(deferredButForbidden));
+        assertFalse(tool.executableUnder(deferredButForbidden));
+        assertFalse(deferredButForbidden.grants("write_wiki"));
     }
 
     private ToolDefinition<ToolExecutor> definition(String name) {

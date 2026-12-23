@@ -6,7 +6,7 @@ import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.event.ToolCallEndEvent;
 import com.summit.core.conversation.event.ToolCallStartEvent;
 import com.summit.core.mcp.McpSession;
-import com.summit.core.mcp.McpToolGateway;
+import com.summit.core.tool.ToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.RuntimeListener;
@@ -30,11 +30,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * events and the returned identity name the remote tool while keeping the caller's call id and
  * request index, and a call the run cannot rewrite is answered by the gateway definition instead of
  * being forwarded. Without the rewrite the design collapses into "the model calls a tool named
- * call_mcp_tool", which is exactly what the providers would cache away.</p>
+ * call_tool", which is exactly what the providers would cache away.</p>
  */
-class McpToolGatewayDispatchTest {
+class ToolGatewayDispatchTest {
 
-    private static final String GATEWAY = McpToolGateway.NAME;
+    private static final String GATEWAY = ToolGateway.NAME;
     private static final String REMOTE = "mcp_github_get_me";
     private static final String RESPONSE_ID = "1234567890123456789";
 
@@ -43,7 +43,7 @@ class McpToolGatewayDispatchTest {
         AtomicReference<ToolExecution> seen = new AtomicReference<>();
 
         try (Fixture fixture = new Fixture(scopeOf(remoteTool(REMOTE, "remote", seen)))) {
-            ToolExecuteResult result = fixture.run(List.of(McpToolGateway.NAME),
+            ToolExecuteResult result = fixture.run(List.of(ToolGateway.NAME),
                     gatewayCall("call-1", 0, "{\"name\":\"" + REMOTE + "\",\"arguments\":{\"q\":\"hello\"}}")).getFirst();
 
             assertEquals("remote:{\"q\":\"hello\"}", result.getToolOutput());
@@ -56,7 +56,7 @@ class McpToolGatewayDispatchTest {
     @Test
     void theCallerIdentitySurvivesTheRewriteOnEveryEvent() {
         try (Fixture fixture = new Fixture(scopeOf(remoteTool(REMOTE, "remote", new AtomicReference<>())))) {
-            ToolExecuteResult result = fixture.run(List.of(McpToolGateway.NAME),
+            ToolExecuteResult result = fixture.run(List.of(ToolGateway.NAME),
                     gatewayCall("call-9", 4, "{\"name\":\"" + REMOTE + "\",\"arguments\":{}}")).getFirst();
 
             assertEquals("call-9", result.getId());
@@ -80,7 +80,7 @@ class McpToolGatewayDispatchTest {
         try (Fixture fixture = new Fixture(scopeOf(
                 remoteTool("mcp_a", "a", new AtomicReference<>()),
                 remoteTool("mcp_b", "b", new AtomicReference<>())))) {
-            List<ToolExecuteResult> results = fixture.run(List.of(McpToolGateway.NAME),
+            List<ToolExecuteResult> results = fixture.run(List.of(ToolGateway.NAME),
                     gatewayCall("call-a", 0, "{\"name\":\"mcp_a\",\"arguments\":{}}"),
                     gatewayCall("call-b", 1, "{\"name\":\"mcp_b\",\"arguments\":{}}"));
 
@@ -125,7 +125,7 @@ class McpToolGatewayDispatchTest {
 
     @Test
     void discoveryAndCallingAreTwoDistinctNames() {
-        assertNotEquals(McpToolGateway.DISCOVERY_TOOL, GATEWAY,
+        assertNotEquals(ToolGateway.DISCOVERY_TOOL, GATEWAY,
                 "one name looks a tool up, the other calls it; neither may stand in for the other");
     }
 

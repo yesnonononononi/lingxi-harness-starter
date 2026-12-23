@@ -13,5 +13,10 @@ public enum ContextSectionKind {
     MEMORY,
     PERMISSION,
     ENVIRONMENT,
-    FORBIDDEN_TOOLS
+    FORBIDDEN_TOOLS,
+    /**
+     * Tools this run may call but was not served a definition for: the names are printed so the model
+     * knows they exist, the schemas come from the lookup and the calls go through the gateway.
+     */
+    DEFERRED_TOOLS
 }

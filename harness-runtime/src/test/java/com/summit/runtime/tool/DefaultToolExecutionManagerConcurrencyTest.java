@@ -4,7 +4,7 @@ import com.summit.core.agent.ToolSpec;
 import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.mcp.McpSession;
-import com.summit.core.mcp.McpToolGateway;
+import com.summit.core.tool.ToolGateway;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.runtime.RuntimeEnvironment;
 import com.summit.core.runtime.workspace.Workspace;
@@ -297,7 +297,7 @@ class DefaultToolExecutionManagerConcurrencyTest {
         CountDownLatch remoteReadsParallel = new CountDownLatch(2);
 
         ToolDefinition<?> gateway = ToolDefinition.builder()
-                .id(McpToolGateway.NAME).name(McpToolGateway.NAME)
+                .id(ToolGateway.NAME).name(ToolGateway.NAME)
                 .maxOutput(1000).timeout(1_000L)
                 .concurrentPolicy(ConcurrentPolicy.SERIAL).hasSideEffects(true)
                 .executor(exec -> ToolExecuteResult.err("unwrapped should bypass gateway"))
@@ -339,9 +339,9 @@ class DefaultToolExecutionManagerConcurrencyTest {
         try (DefaultToolExecutionManager manager = manager(context(4, gateway))) {
             ToolExecuteCommand cmd = ToolExecuteCommand.builder()
                     .requests(List.of(
-                            new ToolCallRequest("c0", McpToolGateway.NAME, 0, "{\"name\":\"mcp_a\",\"arguments\":{}}"),
-                            new ToolCallRequest("c1", McpToolGateway.NAME, 1, "{\"name\":\"mcp_a\",\"arguments\":{}}"),
-                            new ToolCallRequest("c2", McpToolGateway.NAME, 2, "{\"name\":\"mcp_mut\",\"arguments\":{}}")))
+                            new ToolCallRequest("c0", ToolGateway.NAME, 0, "{\"name\":\"mcp_a\",\"arguments\":{}}"),
+                            new ToolCallRequest("c1", ToolGateway.NAME, 1, "{\"name\":\"mcp_a\",\"arguments\":{}}"),
+                            new ToolCallRequest("c2", ToolGateway.NAME, 2, "{\"name\":\"mcp_mut\",\"arguments\":{}}")))
                     .executionId("exec-mcp")
                     .workspace(workspace())
                     .mcpToolScope(scope)

@@ -4,6 +4,7 @@ import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.ToolSpec;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.skill.SkillResume;
+import com.summit.core.tool.ToolRegistry;
 import com.summit.core.workspace.WorkspaceOptions;
 
 import java.util.List;
@@ -19,13 +20,17 @@ import java.util.List;
  * @param scope            remote tools in force this round; never {@code null}
  * @param skills           the skill catalog; never {@code null}
  * @param workspaceOptions access mode and environment; {@code null} when the run has no workspace
- * @param toolSpec         tool visibility, including the forbidden list; {@code null} when absent
+ * @param toolSpec         tool visibility, including the forbidden and deferred lists; {@code null}
+ *                         when absent
+ * @param toolRegistry     the process-wide static tools; {@code null} when the caller has none, in
+ *                         which case a section that wants a tool's description prints the name alone
  */
 public record ContextSectionSources(ContextSpec contextSpec,
                                     McpToolScope scope,
                                     List<SkillResume> skills,
                                     WorkspaceOptions workspaceOptions,
-                                    ToolSpec toolSpec) {
+                                    ToolSpec toolSpec,
+                                    ToolRegistry toolRegistry) {
 
     public ContextSectionSources {
         scope = scope == null ? McpToolScope.EMPTY : scope;
