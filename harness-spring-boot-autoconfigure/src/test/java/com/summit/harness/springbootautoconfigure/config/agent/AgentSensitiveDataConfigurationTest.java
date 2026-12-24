@@ -51,7 +51,8 @@ class AgentSensitiveDataConfigurationTest {
                 @Override
                 public <CF extends ModelConfig, R, C extends ModelCommand<CF, R>> ModelInvoker<C, R> invoker(
                         CF config, Class<C> commandType) {
-                    assertSame(RESOLVED, config);
+                    // The invocation applies the request's strength onto a copy of the resolved revision.
+                    assertEquals(RESOLVED, config);
                     return command -> null;
                 }
 

@@ -76,7 +76,8 @@ class ChatAgentSensitiveDataTest {
         agent.execute(restored);
 
         assertEquals(List.of("model:2113133924577333249:7", "mcp:99:3"), references);
-        assertSame(model, selectedModel.get());
+        // The invocation applies the request's strength onto a copy of the resolved revision.
+        assertEquals(model, selectedModel.get());
         assertSame(mcp, selectedMcp.get());
         String snapshot = mapper.writeValueAsString(restored);
         assertEquals(mapper.readTree(mapper.writeValueAsString(original)), mapper.readTree(snapshot));
