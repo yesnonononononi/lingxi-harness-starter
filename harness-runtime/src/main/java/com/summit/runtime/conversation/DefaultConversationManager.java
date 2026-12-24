@@ -69,8 +69,14 @@ public class DefaultConversationManager implements ConversationManager {
     private final ContextSectionRegistry sectionRegistry;
     private final ConversationTranscriptSink conversationTranscriptSink;
     private final SkillLoader skillLoader;
-    /** Static tools this manager reads tool descriptions from; {@code null} when none was given. */
-    private final ToolRegistry toolRegistry;
+    /**
+     * Resolves the static tool registry on demand when rendering dynamic sections.
+     *
+     * <p>Held as a supplier rather than a direct reference so constructing this manager does not
+     * force {@link ToolRegistry} creation — the registry collects tool definitions, including the
+     * context-compaction tool whose compacter depends on this manager.</p>
+     */
+    private final Supplier<ToolRegistry> toolRegistrySupplier;
 
     /**
      * The context surface this manager reports its own changes on.
@@ -106,11 +112,11 @@ public class DefaultConversationManager implements ConversationManager {
                                        SkillLoader skillLoader,
                                        ContextEventPublisher contextEventPublisher,
                                        ContextSectionRegistry contextSectionRegistry,
-                                       ToolRegistry toolRegistry
+                                       Supplier<ToolRegistry> toolRegistrySupplier
     ) {
         this.maxLiveContextBlocks = maxLiveContextBlocks > 0 ? maxLiveContextBlocks : DEFAULT_MAX_LIVE_CONTEXT_BLOCKS;
         this.tokenizer = tokenizer == null ? new DefaultTokenizer() : tokenizer;
-        this.toolRegistry = toolRegistry;
+        this.toolRegistrySupplier = toolRegistrySupplier;
         this.sectionRegistry = contextSectionRegistry == null
                 ? ContextSectionRegistry.defaults() : contextSectionRegistry;
         this.conversationTranscriptSink = conversationTranscriptSink;
@@ -395,9 +401,19 @@ public class DefaultConversationManager implements ConversationManager {
 
     /** Everything this round's dynamic sections render from, built once per round. */
     private ContextSectionSources sourcesOf(AgentRequest agentRequest, McpToolScope scope) {
+        ToolRegistry registry = toolRegistrySupplier == null ? null : toolRegistrySupplier.get();
         return new ContextSectionSources(agentRequest.getContextSpec(), scope,
                 loadSkill(agentRequest.getSkillConfig()), agentRequest.getWorkspaceOptions(),
-                agentRequest.getToolSpec(), toolRegistry);
+                agentRequest.getToolSpec(), registry);
+    }
+
+    /** Custom builder hooks alongside Lombok's generated methods. */
+    public static class DefaultConversationManagerBuilder {
+        /** Convenience overload when the caller already holds a constructed {@link ToolRegistry}. */
+        public DefaultConversationManagerBuilder toolRegistry(ToolRegistry toolRegistry) {
+            this.toolRegistrySupplier = toolRegistry == null ? null : () -> toolRegistry;
+            return this;
+        }
     }
 
     private List<SkillResume> loadSkill(SkillConfig skillConfig) {

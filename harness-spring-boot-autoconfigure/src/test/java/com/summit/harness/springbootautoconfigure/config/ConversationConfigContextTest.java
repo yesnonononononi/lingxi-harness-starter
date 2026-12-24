@@ -5,19 +5,24 @@ import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.CompactSummaryApplier;
-import com.summit.core.conf.ModelConfig;
+import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.Message;
 import com.summit.core.conversation.message.UserMessageEntity;
+import com.summit.core.mcp.McpToolScope;
 import com.summit.core.model.ModelGateway;
 import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.loop.ExecutionRepository;
+import com.summit.core.tool.ConcurrentPolicy;
+import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolDefinition;
+import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecutor;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.harness.springbootautoconfigure.properties.agent.AgentLoopProperties;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
+import com.summit.runtime.compact.DefaultModelCompacter;
 import com.summit.runtime.model.DefaultModelGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -36,14 +41,15 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Guards the construction order of the context-usage reporter and the tool registry.
+ * Guards the construction order of {@link ContextUsageReporter}, {@link ConversationManager} and
+ * {@link ToolRegistry}.
  *
  * <p>The registry is assembled from the tool definitions, and one of them is the context-compaction
- * tool whose compacter needs the reporter. A reporter that resolves the registry while it is being
- * created therefore closes a cycle; the application context then fails to start and every
- * {@code @SpringBootTest} in a host application turns into {@code Failed to load ApplicationContext}.
- * The first test loads the real wiring with exactly that shape, so the cycle cannot come back
- * unnoticed; the second proves the reporter still works when an application publishes no tools.</p>
+ * tool whose {@link DefaultModelCompacter} needs both the reporter and the conversation manager.
+ * If either component resolves the registry while it is being created, it closes a cycle and the
+ * application context fails to start. These tests load the real wiring in the cycle-triggering
+ * order so that regression fails here instead of in a host application, and confirm that deferred
+ * lookup still resolves tool descriptions once the context is up.</p>
  */
 class ConversationConfigContextTest {
 
@@ -138,6 +144,96 @@ class ConversationConfigContextTest {
         @Bean
         ModelGateway modelGateway() {
             return DefaultModelGateway.withBuiltInBindings(List.of());
+        }
+    }
+
+    /**
+     * Guards the full four-bean cycle:
+     * {@code toolRegistry -> contextCompactToolDefinition -> modelCompacter -> conversationManager -> toolRegistry}.
+     * Also proves the lazy supplier still resolves the registry when rendering deferred tools at runtime.
+     */
+    @Test
+    void contextLoadsWhenTheToolRegistryCollectsACompactionToolDependingOnModelCompacter() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            // Registered first so the registry is created before the conversation manager, matching
+            // the host startup order that triggers an eager ObjectProvider#getIfAvailable cycle.
+            context.register(CompactionToolRegistryConfiguration.class);
+            context.register(Collaborators.class, ConversationConfig.class);
+
+            context.refresh();
+
+            ToolRegistry registry = context.getBean(ToolRegistry.class);
+            assertNotNull(registry.getTool(KernelTools.COMPACT_CONTEXT));
+            assertNotNull(registry.getTool("demo_deferred"));
+
+            ConversationManager manager = context.getBean(ConversationManager.class);
+            Execution execution = executionWithDeferredTool("demo_deferred");
+            manager.startConversation(execution, null, McpToolScope.EMPTY, ignored -> {});
+
+            String dynamicText = execution.getMessages().stream()
+                    .filter(UserMessageEntity.class::isInstance)
+                    .map(UserMessageEntity.class::cast)
+                    .map(UserMessageEntity::text)
+                    .filter(text -> text != null && text.contains("## Deferred Tools"))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("expected a ## Deferred Tools section in dynamic context"));
+            assertTrue(dynamicText.contains("demo_deferred - Deferred sample tool description"),
+                    "deferred tool description must be resolved lazily from ToolRegistry: " + dynamicText);
+        }
+    }
+
+    private static Execution executionWithDeferredTool(String deferredToolName) {
+        AgentRequest request = AgentRequest.builder()
+                .contextSpec(ContextSpec.builder()
+                        .context(List.of(UserMessageEntity.from("hello")))
+                        .build())
+                .toolSpec(com.summit.core.agent.ToolSpec.builder()
+                        .toolList(List.of("demo"))
+                        .deferredTools(List.of(deferredToolName))
+                        .build())
+                .build();
+        return Execution.builder().id("execution-deferred").agentRequest(request)
+                .messages(new ArrayList<>(request.getContextSpec().getContext())).build();
+    }
+
+    /** Mirrors CommonToolAutoConfiguration + ContextCompactToolAutoConfiguration + a deferred tool. */
+    @Configuration(proxyBeanMethods = false)
+    static class CompactionToolRegistryConfiguration {
+
+        @Bean
+        ToolRegistry toolRegistry(List<ToolDefinition<? extends ToolExecutor>> definitions) {
+            return new ToolRegistry(definitions);
+        }
+
+        @Bean
+        ToolDefinition<DefaultModelCompacter> contextCompactToolDefinition(DefaultModelCompacter compacter) {
+            String name = KernelTools.COMPACT_CONTEXT;
+            return ToolDefinition.<DefaultModelCompacter>builder()
+                    .executor(compacter)
+                    .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                    .hasSideEffects(true)
+                    .id(name)
+                    .name(name)
+                    .description("Context compression tool")
+                    .parametersJsonSchema("{\"type\":\"object\"}")
+                    .maxOutput(500)
+                    .timeout(30_000L)
+                    .build();
+        }
+
+        @Bean
+        ToolDefinition<ToolExecutor> deferredSampleTool() {
+            return ToolDefinition.<ToolExecutor>builder()
+                    .executor(ignored -> ToolExecuteResult.success("ok"))
+                    .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
+                    .hasSideEffects(false)
+                    .id("demo_deferred")
+                    .name("demo_deferred")
+                    .description("Deferred sample tool description")
+                    .parametersJsonSchema("{\"type\":\"object\"}")
+                    .maxOutput(500)
+                    .timeout(5_000L)
+                    .build();
         }
     }
 
