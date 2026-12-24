@@ -64,7 +64,7 @@ class CompactionHeadersPassThroughTest {
                 .headers(Map.of("X-Primary-Static", "1"))
                 .compactModel(new CompactModelConfig(
                         "https://compact.example/v1/chat/completions", "k2", "m2", false,
-                        Map.of("X-Compact-Static", "2")))
+                        Map.of("X-Compact-Static", "2"), null))
                 .build();
 
         AgentRequest request = AgentRequest.builder()

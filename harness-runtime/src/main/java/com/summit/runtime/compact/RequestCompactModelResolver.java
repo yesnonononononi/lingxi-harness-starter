@@ -5,6 +5,7 @@ import com.summit.core.conf.CompactModelConfig;
 import com.summit.core.conf.ModelBehavior;
 import com.summit.core.conf.ModelConfig;
 import com.summit.core.conf.ModelRetryConfig;
+import com.summit.core.conf.ReasoningEffortPlan;
 import com.summit.core.conf.SensitiveDataProvider;
 import com.summit.core.conf.SensitiveDataSpec;
 import com.summit.core.conf.TextModelConfig;
@@ -21,7 +22,10 @@ import java.util.Objects;
  * borrowing a model from a properties file the caller never mentioned.</p>
  *
  * <p>Call semantics come from {@link ModelBehavior#COMPACT}: a summary must not inherit the chat
- * request's effort or thinking flags, or it spends its own output budget reasoning.</p>
+ * request's effort or thinking flags, or it spends its own output budget reasoning. A dedicated
+ * compact model may state a strength of its own ({@link CompactModelConfig#reasoningEffort}); that
+ * strength is judged here and applied through {@link ModelBehavior#compact(String)}, while a reused
+ * chat connection has none and keeps the plain profile.</p>
  *
  * <p>Resolution stops at the configuration. Building the model and running the attempt belongs to the
  * gateway, so this class never fakes a model to carry a retry policy.</p>
@@ -79,11 +83,19 @@ public final class RequestCompactModelResolver {
                 throw new IllegalArgumentException("Compact model baseUrl, apiKey and modelName must all be non-blank");
             }
 
+            // A strength the compact connection names is judged here, once, against that model and
+            // the summary output budget: the adapter must never receive a value it cannot send.
+            String effortRefusal = ReasoningEffortPlan.invalidReason(config.getProtocol(), compact.modelName(),
+                    compact.reasoningEffort(), ModelBehavior.COMPACT.maxTokens());
+            if (effortRefusal != null) {
+                throw new IllegalArgumentException(effortRefusal);
+            }
+
             // The compact call speaks the same protocol as the request it serves: a dotted suffix in a
             // model name says nothing about the wire format. The endpoint switch travels with it for the
             // same reason: a base URL that still needs its operation path appended is stated once, by the
             // request, and the summary reaches the same endpoint its caller does.
-            selected = ModelBehavior.COMPACT.applyTo(TextModelConfig.builder()
+            selected = ModelBehavior.compact(compact.reasoningEffort()).applyTo(TextModelConfig.builder()
                     .baseUrl(compact.baseUrl())
                     .apiKey(compact.apiKey())
                     .modelName(compact.modelName())

@@ -59,8 +59,9 @@ class ModelHeadersTest {
         assertEquals(Map.of("Command-Session-id", "compact-sess-1"), restored.compactRequestHeadersOrEmpty());
 
         CompactModelConfig compact = new CompactModelConfig(
-                "https://compact.example/v1", "k", "m", true, Map.of("X-Compact", "yes"));
+                "https://compact.example/v1", "k", "m", true, Map.of("X-Compact", "yes"), "minimal");
         CompactModelConfig restoredCompact = mapper.readValue(mapper.writeValueAsString(compact), CompactModelConfig.class);
         assertEquals(Map.of("X-Compact", "yes"), restoredCompact.headers());
+        assertEquals("minimal", restoredCompact.reasoningEffort(), "a stated strength survives the round trip");
     }
 }

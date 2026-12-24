@@ -9,7 +9,9 @@ import java.util.Objects;
  * look like "reuse this configuration": context compaction inherited the chat reasoning effort and
  * thinking flags and spent the summary's output budget on thinking. Call semantics live here so a
  * caller can keep a connection and swap only the behavior — see
- * {@code RequestCompactModelResolver}, which applies the compact profile to the chat connection.</p>
+ * {@code RequestCompactModelResolver}, which applies the compact profile to the chat connection.
+ * {@link #COMPACT} states no strength of its own; {@link #compact(String)} is the same profile with a
+ * strength the caller asked for.</p>
  */
 public record ModelBehavior(
         Integer maxTokens,
@@ -30,6 +32,21 @@ public record ModelBehavior(
     public static final ModelBehavior COMPACT = new ModelBehavior(
             32768, null, false, false,
             new AnthropicOptions("disabled", null, true, null, false));
+
+    /**
+     * Call semantics of a summary that states its own thinking strength.
+     *
+     * <p>The strength travels as stated — preset or custom — while the summary keeps the rest of the
+     * compact profile: the summary output budget, no thinking handed back or replayed, and a cached
+     * prefix. Anthropic derives its thinking mode from that strength, so the profile leaves the mode
+     * open here instead of forcing thinking off; a disabled block would contradict the strength the
+     * caller named. An unstated strength reads as {@link #COMPACT}.</p>
+     */
+    public static ModelBehavior compact(String reasoningEffort) {
+        if (reasoningEffort == null) return COMPACT;
+        return new ModelBehavior(COMPACT.maxTokens, reasoningEffort, false, false,
+                new AnthropicOptions(null, null, true, null, false));
+    }
 
     /** The call semantics a configuration currently carries. */
     public static ModelBehavior of(TextModelConfig config) {

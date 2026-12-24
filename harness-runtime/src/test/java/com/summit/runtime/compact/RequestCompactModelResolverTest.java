@@ -152,6 +152,65 @@ class RequestCompactModelResolverTest {
     }
 
     @Test
+    void anIndependentConnectionMayStateItsOwnSummaryStrength() {
+        TextModelConfig preset = current("main", ModelProtocol.OPENAI).toBuilder()
+                .reuseModelForCompaction(false)
+                .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key",
+                        "summary-model", null, null, "minimal"))
+                .build();
+        TextModelConfig summary = resolver((id, version) -> preset).resolve(request(1, 1)).config();
+
+        // 强度按调用方声明的透传，摘要的其余语义仍是压缩档
+        assertEquals("minimal", summary.getReasoningEffort());
+        assertEquals(COMPACT_BEHAVIOR.maxTokens(), summary.getMaxTokens());
+        assertFalse(summary.isReturnThinking());
+        assertFalse(summary.isSendThinking());
+
+        // 自定义强度原样透传，不按预设白名单改写
+        TextModelConfig custom = current("main", ModelProtocol.OPENAI).toBuilder()
+                .reuseModelForCompaction(false)
+                .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key",
+                        "summary-model", null, null, "ultra"))
+                .build();
+        assertEquals("ultra", resolver((id, version) -> custom).resolve(request(2, 1)).config().getReasoningEffort());
+
+        // 没声明强度的连接仍落在框架缺省的摘要语义上
+        TextModelConfig plain = current("main", ModelProtocol.OPENAI).toBuilder()
+                .reuseModelForCompaction(false)
+                .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key", "summary-model"))
+                .build();
+        TextModelConfig plainSummary = resolver((id, version) -> plain).resolve(request(3, 1)).config();
+        assertNull(plainSummary.getReasoningEffort());
+        assertEquals(COMPACT_BEHAVIOR.anthropicOptions(), plainSummary.getAnthropicOptions());
+    }
+
+    @Test
+    void anAnthropicSummaryInfersThinkingFromItsStrengthAndUnusableStrengthsAreRefused() {
+        TextModelConfig anthropic = current("main", ModelProtocol.ANTHROPIC).toBuilder()
+                .reuseModelForCompaction(false)
+                .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key",
+                        "claude-sonnet-4-5", null, null, "high"))
+                .build();
+        TextModelConfig summary = resolver((id, version) -> anthropic).resolve(request(1, 1)).config();
+
+        assertEquals("high", summary.getReasoningEffort());
+        // 思考模式留给 Anthropic 按强度推，不再钉成 disabled；前缀缓存仍开着
+        assertNull(summary.getAnthropicOptions().thinkingType());
+        assertTrue(summary.getAnthropicOptions().promptCache());
+
+        // 形态不合法与手动预算模型上的自定义强度都在解析时就被拒
+        for (String unusable : List.of("two words", "ultra")) {
+            TextModelConfig broken = current("main", ModelProtocol.ANTHROPIC).toBuilder()
+                    .reuseModelForCompaction(false)
+                    .compactModel(new CompactModelConfig("https://compact.example/v1", "compact-key",
+                            "claude-sonnet-4-5", null, null, unusable))
+                    .build();
+            assertThrows(IllegalArgumentException.class,
+                    () -> resolver((id, version) -> broken).resolve(request(2, 1)));
+        }
+    }
+
+    @Test
     void partialIndependentConfigurationAndUnavailableRevisionsNeverFallBack() {
         for (CompactModelConfig partial : List.of(
                 new CompactModelConfig(null, "key", "summary"),

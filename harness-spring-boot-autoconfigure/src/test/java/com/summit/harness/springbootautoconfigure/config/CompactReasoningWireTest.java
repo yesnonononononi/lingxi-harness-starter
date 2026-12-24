@@ -90,6 +90,59 @@ class CompactReasoningWireTest {
         }
     }
 
+    @Test
+    void aCompactModelThatStatesAStrengthSendsItOnTheWire() throws Exception {
+        try (Endpoint endpoint = new Endpoint(); HttpClient client = HttpClient.newHttpClient()) {
+            TextModelConfig main = connection(endpoint, "gpt-test", ModelProtocol.OPENAI)
+                    .toBuilder()
+                    .reuseModelForCompaction(false)
+                    .compactModel(new CompactModelConfig(endpoint.baseUrl(), "test-key", "gpt-test",
+                            null, null, "minimal"))
+                    .build();
+            ModelProviderConfig config = new ModelProviderConfig();
+            ModelGateway gateway = DefaultModelGateway.withBuiltInBindings(
+                    List.of(config.openAiChatModelProvider(client, config.netModelChatResolver())));
+            RequestCompactModelResolver.CompactionModel compaction =
+                    new RequestCompactModelResolver((id, version) -> main).resolve(AgentRequest.builder()
+                            .modelConfigSpec(SensitiveDataSpec.builder().id(1L).version(1).build()).build());
+
+            gateway.invoke(compaction.config(), ModelChatCommand.class,
+                    () -> ModelChatCommand.builder().chatRequest(request)
+                            .retryConfig(compaction.retryConfig()).build());
+
+            JsonNode body = endpoint.next();
+            assertEquals("minimal", body.path("reasoning_effort").asText(),
+                    "摘要声明的强度必须落到线上，而不是又回到不思考");
+            assertEquals(32768, body.path("max_tokens").asInt());
+        }
+    }
+
+    @Test
+    void anAnthropicSummaryThinksAtTheStrengthItWasGiven() throws Exception {
+        try (Endpoint endpoint = new Endpoint(); HttpClient client = HttpClient.newHttpClient()) {
+            TextModelConfig main = connection(endpoint, "claude-sonnet-4-5", ModelProtocol.ANTHROPIC)
+                    .toBuilder().baseUrl(endpoint.baseUrl() + "/messages")
+                    .reuseModelForCompaction(false)
+                    .compactModel(new CompactModelConfig(endpoint.baseUrl() + "/messages", "test-key",
+                            "claude-sonnet-4-5", null, null, "high"))
+                    .build();
+            ModelGateway gateway = DefaultModelGateway.withBuiltInBindings(
+                    List.of(new ModelProviderConfig().anthropicChatModelProvider(client)));
+            RequestCompactModelResolver.CompactionModel compaction =
+                    new RequestCompactModelResolver((id, version) -> main).resolve(AgentRequest.builder()
+                            .modelConfigSpec(SensitiveDataSpec.builder().id(1L).version(1).build()).build());
+
+            gateway.invoke(compaction.config(), ModelChatCommand.class,
+                    () -> ModelChatCommand.builder().chatRequest(request)
+                            .retryConfig(compaction.retryConfig()).build());
+
+            JsonNode body = endpoint.next();
+            assertEquals("enabled", body.path("thinking").path("type").asText(),
+                    "声明了强度就不能再钉成 disabled");
+            assertEquals(8192, body.path("thinking").path("budget_tokens").asInt());
+        }
+    }
+
     private TextModelConfig connection(Endpoint endpoint, String model, ModelProtocol protocol) {
         return TextModelConfig.builder().protocol(protocol).baseUrl(endpoint.baseUrl())
                 .apiKey("test-key").modelName(model).timeout(Duration.ofSeconds(5))
