@@ -140,8 +140,7 @@ public class DefaultToolExecutionManager implements ToolExecutionManager, AutoCl
         // is their only cancellation point. The result still needs an end event and a call
         // identity: skipping them leaves the card stuck in "calling" and the conversation unable
         // to answer the tool call it already announced.
-        ExecutionControlSignal signal = toolExecuteCommand.signal();
-        if (signal != null && signal.isCancelRequired()) {
+        if (isCancelRequired(toolExecuteCommand.signal())) {
             return publishEndEvent(toolExecuteCommand, request, toolDef,
                     identified(ToolExecuteResult.err("tool execution cancelled"),
                             request.id(), toolDef, request.requestIndex(), ToolCallStatus.CANCELLED));
