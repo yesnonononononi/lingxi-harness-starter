@@ -1,10 +1,7 @@
 package com.summit.core.agent;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.summit.core.conf.ModelRetryConfig;
-import com.summit.core.conf.ReasoningEffortPreset;
-import com.summit.core.conf.SensitiveDataSpec;
-import com.summit.core.conf.SkillConfig;
+import com.summit.core.conf.*;
 import com.summit.core.model.ModalityOptions;
 import com.summit.core.workspace.WorkspaceOptions;
 import com.summit.core.workspace.WorkspaceSpec;
@@ -14,6 +11,7 @@ import lombok.NonNull;
 import lombok.experimental.SuperBuilder;
 import lombok.extern.jackson.Jacksonized;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @SuperBuilder
@@ -94,58 +92,30 @@ public class AgentRequest {
 
     /**
      * Per-execution dynamic HTTP headers for the primary model connection (e.g. session affinity
-     * headers like {@code Command-Session-id}), kept out of {@link #modelConfigSpec} so dynamic
+     * headers , kept out of {@link #modelConfigSpec} so dynamic
      * values do not churn frozen configuration revisions.
      */
-    private java.util.Map<String, String> requestHeaders = java.util.Map.of();
+    private Map<String, String> requestHeaders;
 
     /**
      * Per-execution dynamic HTTP headers for a dedicated compaction connection when
      * {@code reuseModelForCompaction} is {@code false}.
      */
-    private java.util.Map<String, String> compactRequestHeaders = java.util.Map.of();
+    private Map<String, String> compactRequestHeaders;
 
-    public void setRequestHeaders(java.util.Map<String, String> requestHeaders) {
-        this.requestHeaders = com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
+    public void setRequestHeaders(Map<String, String> requestHeaders) {
+        this.requestHeaders = ModelHeaders.normalize(requestHeaders);
     }
 
-    public void setCompactRequestHeaders(java.util.Map<String, String> compactRequestHeaders) {
-        this.compactRequestHeaders = com.summit.core.conf.ModelHeaders.normalize(compactRequestHeaders);
+
+    public Map<String, String> requestHeadersOrEmpty() {
+        return ModelHeaders.normalize(requestHeaders);
     }
 
-    public java.util.Map<String, String> requestHeadersOrEmpty() {
-        return com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
+    public Map<String, String> compactRequestHeadersOrEmpty() {
+        return ModelHeaders.normalize(compactRequestHeaders);
     }
 
-    public java.util.Map<String, String> compactRequestHeadersOrEmpty() {
-        return com.summit.core.conf.ModelHeaders.normalize(compactRequestHeaders);
-    }
-
-    public abstract static class AgentRequestBuilder<C extends AgentRequest, B extends AgentRequestBuilder<C, B>> {
-        private java.util.Map<String, String> requestHeaders = java.util.Map.of();
-        private java.util.Map<String, String> compactRequestHeaders = java.util.Map.of();
-        private String reasoningEffort;
-
-        public B requestHeaders(java.util.Map<String, String> requestHeaders) {
-            this.requestHeaders = com.summit.core.conf.ModelHeaders.normalize(requestHeaders);
-            return self();
-        }
-
-        public B compactRequestHeaders(java.util.Map<String, String> compactRequestHeaders) {
-            this.compactRequestHeaders = com.summit.core.conf.ModelHeaders.normalize(compactRequestHeaders);
-            return self();
-        }
-
-        public B reasoningEffort(String reasoningEffort) {
-            this.reasoningEffort = reasoningEffort;
-            return self();
-        }
-
-        /** States the strength as a preset; {@code null} states none, exactly as leaving the field unset. */
-        public B reasoningEffort(ReasoningEffortPreset preset) {
-            return reasoningEffort(preset == null ? null : (String) preset.value());
-        }
-    }
 
     public AgentRuntimeParameters runtimeParametersOrDefault() {
         return runtimeParameters != null ? runtimeParameters : AgentRuntimeParameters.builder().build();

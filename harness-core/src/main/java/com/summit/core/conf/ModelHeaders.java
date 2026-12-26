@@ -78,6 +78,16 @@ public final class ModelHeaders {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("HTTP header name must not be blank");
         }
+        String trimmed = getTrimmed(name, value);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '\r' || c == '\n' || c == 0) {
+                throw new IllegalArgumentException("HTTP header value contains illegal control character: " + trimmed);
+            }
+        }
+    }
+
+    private static String getTrimmed(String name, String value) {
         String trimmed = name.trim();
         for (int i = 0; i < trimmed.length(); i++) {
             if (!isTokenChar(trimmed.charAt(i))) {
@@ -90,12 +100,7 @@ public final class ModelHeaders {
         if (value == null) {
             throw new IllegalArgumentException("HTTP header value must not be null: " + trimmed);
         }
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '\r' || c == '\n' || c == 0) {
-                throw new IllegalArgumentException("HTTP header value contains illegal control character: " + trimmed);
-            }
-        }
+        return trimmed;
     }
 
     private static void putAll(Map<String, Entry> target, Map<String, String> source) {
