@@ -1,9 +1,11 @@
-package com.summit.kernel.tools.search;
+package com.summit.harness.springbootautoconfigure.config.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.*;
+import com.summit.harness.springbootautoconfigure.properties.tool.SearchToolProperties;
+import com.summit.kernel.tools.search.SearchToolExecutor;
+import com.summit.runtime.tool.ToolArgumentContractInterceptor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -14,6 +16,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -86,8 +90,8 @@ class SearchToolAutoConfigurationTest {
     }
 
     @Test
-    @DisplayName("默认值：15 条 / 12000 字符 / 10 秒，且 schema 暴露 keyword、keywords 与 scope")
-    void defaultsMatchThePropertyFieldDefaults() throws Exception {
+    @DisplayName("默认值：15 条 / 12000 字符 / 10 秒，且 schema 与运行时契约拦截器对 scope 数组要求一致")
+    void defaultsMatchThePropertyFieldDefaultsAndContractInterceptor() throws Exception {
         SearchToolProperties properties = new SearchToolProperties();
 
         ToolDefinition<SearchToolExecutor> definition = new SearchToolAutoConfiguration()
@@ -110,6 +114,18 @@ class SearchToolAutoConfigurationTest {
         assertEquals("array", props.get("scope").get("type").asText(),
                 "scope 只声明成字符串列表：服务名是动态的，写进 enum 会每轮换前缀");
         assertEquals("string", props.get("scope").get("items").get("type").asText());
+
+        ToolArgumentContractInterceptor interceptor = new ToolArgumentContractInterceptor();
+        assertNull(interceptor.onBeforeToolExecution(execution("{\"scope\":[\"local\",\"mcp:github\"]}", definition)),
+                "提示词给出的数组示例必须通过契约拦截器");
+        ToolExecuteResult singleString = interceptor.onBeforeToolExecution(
+                execution("{\"scope\":\"local\"}", definition));
+        assertNotNull(singleString);
+        assertFalse(singleString.isSuccess());
+        assertTrue(singleString.getToolOutput().contains("scope must be of type array"),
+                singleString.getToolOutput());
+        assertEquals(List.of("scope[1] must be of type string"),
+                definition.argumentViolations("{\"scope\":[\"local\",123]}"));
     }
 
     // --- helpers ---------------------------------------------------------------------------
@@ -156,9 +172,14 @@ class SearchToolAutoConfigurationTest {
     }
 
     private static ToolExecution execution(String args) {
+        return execution(args, null);
+    }
+
+    private static ToolExecution execution(String args, ToolDefinition<? extends ToolExecutor> definition) {
         return ToolExecution.builder()
                 .executionId("execution-1")
                 .args(args)
+                .toolDefinition(definition)
                 .accessScope(ToolAccessScope.UNRESTRICTED)
                 .build();
     }

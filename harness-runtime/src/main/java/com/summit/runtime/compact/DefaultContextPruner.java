@@ -10,7 +10,7 @@ import com.summit.core.conversation.api.ToolCallRequest;
 import com.summit.core.conversation.event.ContextUpdateEvent;
 import com.summit.core.conversation.message.*;
 import com.summit.core.exception.TokenBudgetExceededException;
-import com.summit.core.runtime.loop.ContextUsageReporter;
+import com.summit.runtime.loop.ContextUsageReporter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;

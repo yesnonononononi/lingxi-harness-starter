@@ -20,7 +20,7 @@ import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.UserMessageEntity;
 import com.summit.core.exception.TokenBudgetExceededException;
 import com.summit.core.json.ExecutionJson;
-import com.summit.core.runtime.loop.ContextUsageReporter;
+import com.summit.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.runtime.context.RuntimeContext;
 import com.summit.runtime.conversation.DefaultConversationManager;

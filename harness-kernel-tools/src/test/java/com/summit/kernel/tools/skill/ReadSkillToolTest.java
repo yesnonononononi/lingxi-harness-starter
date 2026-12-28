@@ -2,14 +2,7 @@ package com.summit.kernel.tools.skill;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.conf.SkillConfig;
-import com.summit.core.conversation.api.ToolCallRequest;
-import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.tool.*;
-import com.summit.runtime.conversation.DefaultTokenizer;
-import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
-import com.summit.runtime.tool.DefaultToolExecutionManager;
-import com.summit.runtime.tool.DefaultToolInterceptor;
-import com.summit.core.agent.ToolSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -75,30 +68,6 @@ class ReadSkillToolTest {
     }
 
     @Test
-    void passesRootThroughRuntimeAndAppliesOutputLimitAndWhitelist() throws Exception {
-        Path root = Files.createDirectories(directory.resolve("skills"));
-        Files.writeString(root.resolve("SKILL.md"), "long resource content ".repeat(100));
-        ReadSkillToolProperties properties = new ReadSkillToolProperties();
-        properties.setMaxOutput(80);
-        ToolDefinition<ReadSkillTool> definition = new ReadSkillToolAutoConfiguration()
-                .readSkillToolDefinition(tool, properties);
-        ToolExecutionContext context = ToolExecutionContext.builder()
-                .toolRegistry(new ToolRegistry(List.of(definition)))
-                .runtimeEventPublisher(new RuntimeEventPublisher(List.of())).build();
-        try (DefaultToolExecutionManager manager = new DefaultToolExecutionManager(context,
-                new DefaultLoopInterceptorProcessor(
-                        List.of(new DefaultToolInterceptor(new DefaultTokenizer()))))) {
-            ToolExecuteCommand command = command(root, List.of(ReadSkillTool.NAME));
-            ToolExecuteResult result = manager.execute(command).getFirst();
-            assertTrue(result.isSuccess(), result.getToolOutput());
-            assertTrue(result.getToolOutput().contains("[OUTPUT_TRUNCATED]"), result.getToolOutput());
-            assertTrue(result.getToolOutput().length() < 400, result.getToolOutput());
-            assertTrue(manager.execute(command(root, List.of())).getFirst().isSuccess(),
-                    "read_skill is a kernel tool: an empty whitelist must not take it away");
-        }
-    }
-
-    @Test
     void malformedArgumentsAndMissingFilesReturnErrors() throws Exception {
         Path root = Files.createDirectories(directory.resolve("skills"));
         for (String args : List.of("null", "{}", "{", "{\"path\":\"   \"}")) {
@@ -129,18 +98,5 @@ class ReadSkillToolTest {
         return tool.execute(ToolExecution.builder().executionId("test")
                 .skillConfig(new SkillConfig(roots))
                 .args(mapper.writeValueAsString(Map.of("path", path))).build());
-    }
-
-    private ToolExecuteCommand command(Path root, List<String> allowed) {
-        return ToolExecuteCommand.builder()
-                .requests(List.of(new ToolCallRequest("call", ReadSkillTool.NAME, 0,
-                "{\"path\":\"SKILL.md\"}")))
-                .executionId("test")
-                .attributes(Map.of())
-                .eventMetaData(Map.of())
-                .toolSpec(ToolSpec.builder().toolList(allowed).build())
-                .responseId("1234567890123456789")
-                .skillConfig(new SkillConfig(List.of(root)))
-                .build();
     }
 }

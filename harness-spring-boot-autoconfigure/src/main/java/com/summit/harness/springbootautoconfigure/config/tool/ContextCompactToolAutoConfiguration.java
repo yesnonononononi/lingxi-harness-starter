@@ -1,8 +1,9 @@
-package com.summit.kernel.tools.compact;
+package com.summit.harness.springbootautoconfigure.config.tool;
 
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolDefinition;
+import com.summit.harness.springbootautoconfigure.properties.tool.ContextCompactToolProperties;
 import com.summit.runtime.compact.DefaultModelCompacter;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;

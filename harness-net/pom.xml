@@ -71,19 +71,19 @@
                 </dependencies>
                 <configuration>
                     <targetClasses>
-                        <param>mcp.McpBackoff</param>
-                        <param>mcp.McpToolOptions</param>
-                        <param>mcp.McpToolConverter</param>
-                        <param>mcp.McpServerValidator</param>
-                        <param>mcp.McpToolInvoker</param>
-                        <param>mcp.transport.WindowsCommandResolver</param>
+                        <param>com.summit.harness.net.mcp.McpBackoff</param>
+                        <param>com.summit.harness.net.mcp.McpToolOptions</param>
+                        <param>com.summit.harness.net.mcp.McpToolConverter</param>
+                        <param>com.summit.harness.net.mcp.McpServerValidator</param>
+                        <param>com.summit.harness.net.mcp.McpToolInvoker</param>
+                        <param>com.summit.harness.net.mcp.transport.WindowsCommandResolver</param>
                     </targetClasses>
                     <excludedClasses>
-                        <param>mcp.transport.*</param>
+                        <param>com.summit.harness.net.mcp.transport.*</param>
                     </excludedClasses>
                     <excludedTestClasses>
-                        <param>mcp.McpHttpEndToEndTest</param>
-                        <param>mcp.McpStdioEndToEndTest</param>
+                        <param>com.summit.harness.net.mcp.McpHttpEndToEndTest</param>
+                        <param>com.summit.harness.net.mcp.McpStdioEndToEndTest</param>
                     </excludedTestClasses>
                     <timeoutConstant>10000</timeoutConstant>
                     <outputFormats>

@@ -21,6 +21,7 @@ import com.summit.core.transaction.RuntimeTransactionalSupport;
 import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
 import com.summit.runtime.agent.AgentConfig;
+import com.summit.runtime.loop.ContextUsageReporter;
 import lombok.Getter;
 import lombok.experimental.SuperBuilder;
 

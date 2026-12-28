@@ -8,7 +8,7 @@ import com.summit.core.model.command.ModelChatCommand;
 import com.summit.core.model.command.ModelCommand;
 import com.summit.core.model.ModelInvocationUsage;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
-import com.summit.core.utils.RetryUtil;
+import com.summit.runtime.util.RetryUtil;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolVisibility;
 import com.summit.runtime.context.RuntimeContext;

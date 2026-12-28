@@ -4,6 +4,11 @@ com.summit.harness.springbootautoconfigure.config.ModelConfiguration
 com.summit.harness.springbootautoconfigure.config.ModelProviderConfig
 com.summit.harness.springbootautoconfigure.config.json.JsonConfig
 com.summit.harness.springbootautoconfigure.config.tool.CommonToolAutoConfiguration
+com.summit.harness.springbootautoconfigure.config.tool.SearchToolAutoConfiguration
+com.summit.harness.springbootautoconfigure.config.tool.ListMcpToolsAutoConfiguration
+com.summit.harness.springbootautoconfigure.config.tool.CallToolAutoConfiguration
+com.summit.harness.springbootautoconfigure.config.tool.ContextCompactToolAutoConfiguration
+com.summit.harness.springbootautoconfigure.config.tool.ReadSkillToolAutoConfiguration
 com.summit.harness.springbootautoconfigure.config.mcp.McpAutoConfiguration
 com.summit.harness.springbootautoconfigure.config.ConversationConfig
 com.summit.harness.springbootautoconfigure.config.execution.ExecutionRuntimeConfig

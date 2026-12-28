@@ -14,7 +14,7 @@ import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.*;
 import com.summit.core.model.chat.ChatModel;
 import com.summit.core.runtime.RuntimeListener;
-import com.summit.core.runtime.loop.ContextUsageReporter;
+import com.summit.runtime.loop.ContextUsageReporter;
 import com.summit.core.tool.ToolExecution;
 import com.summit.core.tool.ToolResultType;
 import com.summit.runtime.conversation.DefaultConversationManager;

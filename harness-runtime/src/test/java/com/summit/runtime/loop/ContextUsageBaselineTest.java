@@ -15,7 +15,7 @@ import com.summit.core.conversation.event.ContextUpdateEvent;
 import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.conversation.message.*;
 import com.summit.core.exception.TokenBudgetExceededException;
-import com.summit.core.runtime.loop.ContextUsageReporter;
+import com.summit.runtime.loop.ContextUsageReporter;
 import com.summit.core.tool.*;
 import com.summit.runtime.compact.DefaultCompactSummaryApplier;
 import com.summit.runtime.compact.DefaultContextPruner;

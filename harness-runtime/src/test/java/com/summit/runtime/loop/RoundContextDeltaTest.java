@@ -23,7 +23,7 @@ import com.summit.core.conversation.message.content.ImageContent;
 import com.summit.core.conversation.message.content.TextContent;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.model.chat.ChatModel;
-import com.summit.core.runtime.loop.ContextUsageReporter;
+import com.summit.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionControlSignal;
 import com.summit.core.runtime.loop.InterceptorResult;
 import com.summit.core.runtime.loop.LoopContext;

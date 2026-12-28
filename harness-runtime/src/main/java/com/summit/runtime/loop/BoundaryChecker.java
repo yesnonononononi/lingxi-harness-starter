@@ -8,7 +8,6 @@ import com.summit.core.conversation.ConversationManager;
 import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.exception.MaxStepsExceededException;
 import com.summit.core.runtime.loop.CheckPointResult;
-import com.summit.core.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.RuntimeBoundaryChecker;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.runtime.compact.DefaultContextPruner;

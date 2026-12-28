@@ -26,13 +26,27 @@ class ConfigurationMetadataTest {
             // publishes an application-level property any more.
             assertFalse(metadata.contains("lingxi.agent.loop.max-tokens"));
             assertFalse(metadata.contains("lingxi.agent.runtime.image-window.max-images"));
-            // The kernel tools moved to harness-kernel-tools and publish their own metadata; their
-            // keys are asserted there, by the module that owns them.
-            assertTrue(!metadata.contains("lingxi.agent.runtime.tool.context-compact.enabled"));
-            assertTrue(!metadata.contains("lingxi.agent.runtime.tool.search-tool.enabled"));
-            assertTrue(!metadata.contains("lingxi.agent.execution.distributed-enabled"));
-            assertTrue(!metadata.contains("lingxi.agent.runtime.tool.read-file.enabled"));
-            assertTrue(!metadata.contains("lingxi.agent.runtime.tool.terminal.enabled"));
+            // Kernel tool auto-configurations live here so Spring configuration metadata has one home.
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.search-tool.enabled"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.search-tool.max-matches"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.search-tool.max-output"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.search-tool.timeout"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.list-mcp-tools.enabled"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.list-mcp-tools.default-window"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.list-mcp-tools.max-window"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.read-skill.enabled"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.read-skill.max-output"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.read-skill.timeout"));
+            assertTrue(metadata.contains("lingxi.agent.runtime.tool.context-compact.enabled"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.execution-finish"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.model-threshold"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.prune-target-ratio"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.full-segment-count"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.full-tool-output-cap"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.context-compact.max-summary-attempts"));
+            assertFalse(metadata.contains("lingxi.agent.execution.distributed-enabled"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.read-file.enabled"));
+            assertFalse(metadata.contains("lingxi.agent.runtime.tool.terminal.enabled"));
         }
     }
 }

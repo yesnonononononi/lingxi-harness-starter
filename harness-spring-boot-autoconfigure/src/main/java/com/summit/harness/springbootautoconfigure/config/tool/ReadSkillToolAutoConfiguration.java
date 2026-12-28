@@ -1,8 +1,10 @@
-package com.summit.kernel.tools.skill;
+package com.summit.harness.springbootautoconfigure.config.tool;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.ToolDefinition;
+import com.summit.harness.springbootautoconfigure.properties.tool.ReadSkillToolProperties;
+import com.summit.kernel.tools.skill.ReadSkillTool;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,7 +26,7 @@ public class ReadSkillToolAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(name = "readSkillToolDefinition")
     public ToolDefinition<ReadSkillTool> readSkillToolDefinition(ReadSkillTool executor,
-                                                               ReadSkillToolProperties properties) {
+                                                                 ReadSkillToolProperties properties) {
         if (properties.getMaxOutput() <= 0 || properties.getTimeout() == null
                 || properties.getTimeout().isNegative() || properties.getTimeout().isZero()) {
             throw new IllegalArgumentException("Skill tool output limit and timeout must be positive");

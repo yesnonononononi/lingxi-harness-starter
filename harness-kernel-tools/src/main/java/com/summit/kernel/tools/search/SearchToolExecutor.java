@@ -42,7 +42,7 @@ public class SearchToolExecutor implements ToolExecutor {
     public static final String NAME = KernelTools.SEARCH;
 
     /** Maximum number of distinct keywords accepted in a single batch lookup. */
-    static final int MAX_KEYWORDS = 10;
+    public static final int MAX_KEYWORDS = 10;
 
     /** {@code scope} entry selecting this run's own tools. */
     private static final String SCOPE_LOCAL = "local";
@@ -86,7 +86,7 @@ public class SearchToolExecutor implements ToolExecutor {
             return response(query, List.of(), 0, servers);
         }
 
-        Set<String> remote = remoteNames(toolExecution);
+        Set<String> remote = query.scopes().wantsAnyServer() ? remoteNames(toolExecution) : Set.of();
         List<ToolDefinition<?>> matched = callableTools(toolExecution, query.scopes()).values().stream()
                 .map(tool -> new RankedTool(tool, matchRank(tool, query.terms())))
                 .filter(entry -> entry.rank() != RANK_NO_MATCH)
@@ -156,21 +156,23 @@ public class SearchToolExecutor implements ToolExecutor {
             });
         }
 
-        Set<String> scopedServers = scopes.servers();
-        McpToolScope scope = access.requireMcpToolScope();
-        scope.getTools().forEach(tool -> {
-            if (!scopes.wantsEveryServer() && !scopedServers.contains(scope.serverOf(tool.name()))) {
-                return;
-            }
-            // The static registry wins a name collision: even when the static one is blocked this
-            // round, a same-named remote tool must not slip in as its replacement.
-            if (registry != null && registry.getTool(tool.name()) != null) {
-                return;
-            }
-            if (isRemoteToolCallable(tool, toolSpec, accessMode)) {
-                tools.putIfAbsent(tool.name(), tool);
-            }
-        });
+        if (scopes.wantsAnyServer()) {
+            Set<String> scopedServers = scopes.servers();
+            McpToolScope scope = access.requireMcpToolScope();
+            scope.getTools().forEach(tool -> {
+                if (!scopes.wantsEveryServer() && !scopedServers.contains(scope.serverOf(tool.name()))) {
+                    return;
+                }
+                // The static registry wins a name collision: even when the static one is blocked this
+                // round, a same-named remote tool must not slip in as its replacement.
+                if (registry != null && registry.getTool(tool.name()) != null) {
+                    return;
+                }
+                if (isRemoteToolCallable(tool, toolSpec, accessMode)) {
+                    tools.putIfAbsent(tool.name(), tool);
+                }
+            });
+        }
 
         return tools;
     }
@@ -403,7 +405,7 @@ public class SearchToolExecutor implements ToolExecutor {
         private static final ScopeSelection NONE = new ScopeSelection(List.of(), null, List.of());
 
         private boolean narrowed() {
-            return !scopes.isEmpty();
+            return !scopes.isEmpty() || !rejected.isEmpty();
         }
 
         private boolean wantsLocal() {
@@ -412,6 +414,10 @@ public class SearchToolExecutor implements ToolExecutor {
 
         private boolean wantsEveryServer() {
             return !narrowed();
+        }
+
+        private boolean wantsAnyServer() {
+            return wantsEveryServer() || scopes.stream().anyMatch(Scope::mcp);
         }
 
         private Set<String> servers() {

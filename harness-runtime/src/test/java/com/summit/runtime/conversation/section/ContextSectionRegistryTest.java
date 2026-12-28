@@ -85,6 +85,7 @@ class ContextSectionRegistryTest {
         assertTrue(text.contains("\n\n## Deferred Tools\n"), text);
         assertTrue(text.contains("- write_wiki - Write a project wiki page with a whole document"), text);
         assertTrue(text.contains("`search_tool`") && text.contains("`call_tool`"), text);
+        assertTrue(text.contains("`scope: [\"local\"]`"), text);
         assertFalse(text.contains("- delete_wiki"),
                 "a name this round forbids is listed under Forbidden Tools, not here");
         assertFalse(text.contains("\"type\":\"object\""), "the schema stays behind the lookup");

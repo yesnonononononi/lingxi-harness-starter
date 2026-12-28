@@ -20,8 +20,9 @@
             <artifactId>harness-core</artifactId>
         </dependency>
         <!--
-            Declared explicitly rather than relied on transitively: SearchToolExecutor decodes the
-            model's raw argument string and serialises its answer with Jackson directly.
+            Declared explicitly rather than relied on transitively: compaction summary parsing
+            (DefaultModelCompacter, CompactSummaryResolver) and in-memory execution snapshotting
+            (InMemoryActiveExecutionRegistry) use Jackson directly.
         -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
@@ -30,6 +31,7 @@
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.jspecify</groupId>

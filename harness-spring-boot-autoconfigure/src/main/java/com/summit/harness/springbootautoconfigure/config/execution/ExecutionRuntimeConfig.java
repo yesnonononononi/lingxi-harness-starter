@@ -22,6 +22,7 @@ import com.summit.runtime.compact.DefaultModelCompacter;
 import com.summit.runtime.conversation.DefaultRuntimeFactory;
 import com.summit.runtime.conversation.SnowflakeResponseIdGenerator;
 import com.summit.runtime.loop.BoundaryChecker;
+import com.summit.runtime.loop.ContextUsageReporter;
 import com.summit.runtime.loop.DefaultLoopInterceptorProcessor;
 import com.summit.runtime.loop.DefaultRuntimeLifecycleManager;
 import com.summit.runtime.loop.LoopInterceptorFactory;
@@ -54,7 +55,7 @@ public class ExecutionRuntimeConfig {
     public RuntimeFactory defaultRuntimeFactory(RuntimeEventPublisher defaultRuntimeListener,
                                                 ConversationManager conversationManager,
                                                 ToolExecutionManager defaultToolExecutionManager,
-                                                AgentConfig agentConfig, com.summit.core.runtime.loop.ContextUsageReporter usage,
+                                                AgentConfig agentConfig, ContextUsageReporter usage,
                                                 Tokenizer tokenizer,
                                                 ExecutionRepository executionRepository,
                                                 ExecutionControl executionControl,

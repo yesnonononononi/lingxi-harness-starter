@@ -39,7 +39,7 @@ public class DefaultRuntimeFactory implements RuntimeFactory {
     private final ConversationManager conversationManager;
     private final CompactSummaryApplier compactSummaryApplier;
     private final Tokenizer tokenizer;
-    private final com.summit.core.runtime.loop.ContextUsageReporter usage;
+    private final com.summit.runtime.loop.ContextUsageReporter usage;
     private final AgentConfig agentConfig;
     private final RuntimeLifecycleManager runtimeLifecycleManager;
     private final List<ExecutionFailureObserver> failureObservers;

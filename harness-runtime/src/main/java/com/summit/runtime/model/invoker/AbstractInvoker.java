@@ -4,7 +4,7 @@ import com.summit.core.conversation.message.TokenUsageEntity;
 import com.summit.core.model.command.ModelCommand;
 import com.summit.core.model.ModelInvoker;
 import com.summit.core.runtime.loop.suspension.ExecutionInterruptedException;
-import com.summit.core.utils.RetryUtil;
+import com.summit.runtime.util.RetryUtil;
 import com.summit.runtime.model.ModelRequestFactory;
 import com.summit.runtime.model.ModelRetryPolicy;
 

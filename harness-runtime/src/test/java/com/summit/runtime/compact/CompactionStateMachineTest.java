@@ -23,7 +23,7 @@ import com.summit.core.conversation.message.ToolMessageEntity;
 import com.summit.core.conversation.message.content.ImageContent;
 import com.summit.core.exception.MaxStepsExceededException;
 import com.summit.core.model.chat.ChatModel;
-import com.summit.core.runtime.loop.ContextUsageReporter;
+import com.summit.runtime.loop.ContextUsageReporter;
 import com.summit.runtime.conversation.DefaultConversationManager;
 import com.summit.runtime.loop.BoundaryChecker;
 import org.junit.jupiter.api.Test;

@@ -20,6 +20,7 @@
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.github.yesnonononononi</groupId>
@@ -30,8 +31,14 @@
             <artifactId>harness-net</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
+            <groupId>io.github.yesnonononononi</groupId>
+            <artifactId>harness-kernel-tools</artifactId>
+        </dependency>
+        <!-- Only TransactionTemplate (used optionally in ExecutionRuntimeConfig) is needed;
+             avoid pulling spring-boot-starter-jdbc, HikariCP and DataSourceAutoConfiguration. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-tx</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -40,6 +47,7 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

@@ -14,29 +14,22 @@
 
     <dependencies>
         <!--
-            The kernel tools live beside the runtime rather than inside it: they are the framework's
-            own tools, they ship with their own auto-configuration, and a consumer that replaces one
-            should not have to fork the loop runtime to do it.
+            Pure kernel tool executors: no Spring Boot and no loop runtime dependency.
+            Spring auto-configuration and configuration properties live in
+            harness-spring-boot-autoconfigure so non-Spring consumers can reuse these tools directly.
         -->
         <dependency>
             <groupId>io.github.yesnonononononi</groupId>
-            <artifactId>harness-runtime</artifactId>
+            <artifactId>harness-core</artifactId>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-autoconfigure</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-configuration-processor</artifactId>
-        </dependency>
-        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

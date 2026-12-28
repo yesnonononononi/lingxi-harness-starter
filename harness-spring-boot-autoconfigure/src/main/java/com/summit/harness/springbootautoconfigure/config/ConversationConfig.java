@@ -17,7 +17,7 @@ import com.summit.core.conversation.event.RuntimeEventPublisher;
 import com.summit.core.runtime.AgentStreamListener;
 import com.summit.core.model.ModelGateway;
 import com.summit.core.prompt.PromptAssembler;
-import com.summit.core.runtime.loop.ContextUsageReporter;
+import com.summit.runtime.loop.ContextUsageReporter;
 import com.summit.core.runtime.loop.ExecutionRepository;
 import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResolver;

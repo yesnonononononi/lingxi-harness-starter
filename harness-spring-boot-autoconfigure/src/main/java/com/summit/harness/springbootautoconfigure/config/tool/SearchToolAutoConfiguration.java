@@ -1,9 +1,11 @@
-package com.summit.kernel.tools.search;
+package com.summit.harness.springbootautoconfigure.config.tool;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolRegistry;
+import com.summit.harness.springbootautoconfigure.properties.tool.SearchToolProperties;
+import com.summit.kernel.tools.search.SearchToolExecutor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -59,17 +61,17 @@ public class SearchToolAutoConfiguration {
                         search for one or more here to get their schemas, then call them through call_tool with
                         those exact names. Pass `keyword` for a single lookup or `keywords` (up to %d terms) to
                         batch-fetch multiple tools in one call; hits are deduplicated and ranked by name
-                        relevance. Pass `scope` to search only part of the sources: `local` for this run's own
-                        tools, `mcp:<serverName>` for one connected server, several entries to search them
-                        together. Omitting keyword, keywords and scope lists every callable tool; each hit
-                        carries `gateway` when it must be called through that entry, and omits it when the
-                        tool is declared and callable directly.
+                        relevance. Pass `scope` as an array to search only part of the sources: `"local"` for
+                        this run's own tools, `"mcp:<serverName>"` for one connected server, several entries
+                        to search them together. Omitting keyword, keywords and scope lists every callable
+                        tool; each hit carries `gateway` when it must be called through that entry, and omits
+                        it when the tool is declared and callable directly.
                         """.formatted(SearchToolExecutor.MAX_KEYWORDS))
                 .parametersJsonSchema("""
                         {
                           "type": "object",
                           "properties": {
-                            "keyword": {"type": "string", "description": "Single fuzzy keyword matched against tool name and description. Optional; omit both keyword and keywords to list all callable tools."},
+                            "keyword": {"type": "string", "description": "Single fuzzy keyword matched against tool name and description. Optional; omit both keyword and keywords to list all callable tools in scope."},
                             "keywords": {
                               "type": "array",
                               "items": {"type": "string"},

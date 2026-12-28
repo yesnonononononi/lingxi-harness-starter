@@ -1,4 +1,4 @@
-package com.summit.core.prompt;
+package com.summit.runtime.conversation.section;
 
 import java.util.List;
 import java.util.Locale;

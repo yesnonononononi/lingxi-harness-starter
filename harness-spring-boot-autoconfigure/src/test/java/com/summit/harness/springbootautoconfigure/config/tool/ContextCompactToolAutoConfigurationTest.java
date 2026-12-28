@@ -1,5 +1,6 @@
-package com.summit.kernel.tools.compact;
+package com.summit.harness.springbootautoconfigure.config.tool;
 
+import com.summit.harness.springbootautoconfigure.properties.tool.ContextCompactToolProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -16,11 +17,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The compaction tool is the only setting this module owns.
+ * The compaction tool is the only setting this auto-configuration owns.
  *
  * <p>The context window that decides when the runtime compacts moved onto the request, so nothing
- * here may publish a threshold again: a property bound into this module would be a second source
- * of truth the checkpoints never read.</p>
+ * here may publish a threshold again: a property bound here would be a second source of truth the
+ * checkpoints never read.</p>
  */
 class ContextCompactToolAutoConfigurationTest {
 

@@ -1,4 +1,4 @@
-package com.summit.kernel.tools.compact;
+package com.summit.harness.springbootautoconfigure.properties.tool;
 
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;

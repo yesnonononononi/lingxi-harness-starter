@@ -1,7 +1,6 @@
 package com.summit.runtime.conversation.section;
 
 import com.summit.core.conversation.message.ContextSectionKind;
-import com.summit.core.prompt.EnvironmentFormatter;
 import com.summit.core.workspace.WorkspaceOptions;
 
 /**

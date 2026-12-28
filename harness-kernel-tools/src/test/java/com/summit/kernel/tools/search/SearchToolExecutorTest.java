@@ -532,18 +532,85 @@ class SearchToolExecutorTest {
     }
 
     @Test
+    @DisplayName("混合有效与无效 scope 条目时整批拒绝，不静默漏掉拼错的来源")
+    void mixedValidAndInvalidScopeEntriesRejectTheWholeLookup() throws Exception {
+        McpToolScope scope = McpToolScope.of(List.of(
+                session("github", mcpTool("mcp_github_get_me")),
+                session("browser", mcpTool("mcp_browser_click"))));
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        for (String args : List.of(
+                "{\"scope\":[\"local\",\"mcp:nope\"]}",
+                "{\"scope\":[\"mcp:github\",\"browser\"]}")) {
+            JsonNode body = objectMapper.readTree(executor.execute(execution(args, scope)).getToolOutput());
+
+            assertEquals(0, body.get("total").asInt(), "args=[" + args + "] 含无效条目时应整批拒绝");
+            assertEquals(0, body.get("returned").asInt());
+            assertEquals(List.of("browser", "github"), stringList(body.get("servers")));
+        }
+    }
+
+    @Test
+    @DisplayName("scope 前缀大小写不敏感且去重规范化回显，服务名保持精确大小写")
+    void scopePrefixIsCaseInsensitiveWhileServerNameIsExactAndEchoDeduplicates() throws Exception {
+        McpToolScope scope = McpToolScope.of(List.of(session("github", mcpTool("mcp_github_get_me"))));
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        JsonNode normalized = objectMapper.readTree(executor.execute(execution(
+                "{\"scope\":[\"LOCAL\",\" local \",\"MCP: github \",\"mcp:github\"]}", scope)).getToolOutput());
+
+        assertEquals(List.of("mcp_github_get_me", "read_file"), names(normalized));
+        assertEquals(List.of("local", "mcp:github"), stringList(normalized.get("scope")),
+                "前缀与 local 规范化为小写并保序去重");
+        assertNull(normalized.get("servers"));
+
+        JsonNode wrongCase = objectMapper.readTree(executor.execute(execution(
+                "{\"scope\":[\"mcp:GitHub\"]}", scope)).getToolOutput());
+
+        assertEquals(0, wrongCase.get("total").asInt(), "服务名大小写不匹配不得放行");
+        assertEquals(List.of("mcp:GitHub"), stringList(wrongCase.get("scope")));
+        assertEquals(List.of("github"), stringList(wrongCase.get("servers")));
+    }
+
+    @Test
+    @DisplayName("无任何已连接 MCP 服务时指定 mcp:<server> 返回空命中与空 servers 列表")
+    void unknownScopeWithNoConnectedServersReturnsEmptyServersList() throws Exception {
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        JsonNode body = objectMapper.readTree(executor.execute(execution(
+                "{\"scope\":[\"mcp:github\"]}", McpToolScope.EMPTY)).getToolOutput());
+
+        assertEquals(0, body.get("total").asInt());
+        assertEquals(0, body.get("returned").asInt());
+        assertEquals(List.of(), stringList(body.get("servers")),
+                "未连接任何 MCP 服务时也明确返回空列表，而非省略字段");
+    }
+
+    @Test
     @DisplayName("scope 指向的服务里被遮蔽、被禁用或被工作区档位挡下的工具照旧不放行，也不误报未知服务")
     void scopeKeepsShadowingAndPolicyGates() throws Exception {
+        ToolDefinition<?> remoteWrite = ToolDefinition.builder()
+                .id("mcp_github_push").name("mcp_github_push").maxOutput(1000).timeout(10L)
+                .description("remote push")
+                .concurrentPolicy(ConcurrentPolicy.SERIAL)
+                .hasSideEffects(true)
+                .executor(e -> ToolExecuteResult.success("ok"))
+                .build();
         McpToolScope scope = McpToolScope.of(List.of(
-                session("github", mcpTool("read_file"), mcpTool("mcp_github_delete"))));
+                session("github", mcpTool("read_file"), mcpTool("mcp_github_delete"), remoteWrite)));
         SearchToolExecutor executor = new SearchToolExecutor(objectMapper,
                 () -> registryOf(staticTool("read_file")), MAX_MATCHES);
         ToolSpec spec = ToolSpec.builder().forbiddenTools(List.of("mcp_github_delete")).build();
+        ToolExecution readOnlyExec = ToolExecution.builder()
+                .executionId("execution-1")
+                .args("{\"scope\":[\"mcp:github\"]}")
+                .accessScope(new ToolAccessScope(spec, scope,
+                        WorkspaceOptions.builder().accessMode(WorkspaceAccessMode.READ_ONLY).build()))
+                .build();
 
-        JsonNode body = objectMapper.readTree(executor.execute(
-                execution("{\"scope\":[\"mcp:github\"]}", scope, spec)).getToolOutput());
+        JsonNode body = objectMapper.readTree(executor.execute(readOnlyExec).getToolOutput());
 
-        assertEquals(0, body.get("total").asInt(), "同名静态工具遮蔽与黑名单不因 scope 而失效");
+        assertEquals(0, body.get("total").asInt(), "同名静态遮蔽、黑名单与 READ_ONLY 门禁不因 scope 而失效");
         assertNull(body.get("servers"), "服务存在，只是没有可用工具，不能报成未知服务");
     }
 

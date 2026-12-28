@@ -1,8 +1,9 @@
-package com.summit.kernel.tools.gateway;
+package com.summit.harness.springbootautoconfigure.config.tool;
 
 import com.summit.core.tool.ConcurrentPolicy;
 import com.summit.core.tool.ToolDefinition;
 import com.summit.core.tool.ToolRegistry;
+import com.summit.kernel.tools.gateway.CallToolExecutor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;

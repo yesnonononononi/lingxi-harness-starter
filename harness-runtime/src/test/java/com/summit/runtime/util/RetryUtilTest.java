@@ -1,4 +1,4 @@
-package com.summit.core.utils;
+package com.summit.runtime.util;
 
 import com.summit.core.exception.NonRetriableModelException;
 import org.junit.jupiter.api.Test;

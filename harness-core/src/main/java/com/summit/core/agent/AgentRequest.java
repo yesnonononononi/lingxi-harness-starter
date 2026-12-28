@@ -63,7 +63,7 @@ public class AgentRequest {
     private SensitiveDataSpec modelConfigSpec;
 
     /**
-     * Thinking strength of this execution, stated as a {@link ReasoningEffortPreset} or as a custom
+     * Thinking strength of this execution, stated as a {@link ReasoningEffortPreset#value()} or as a custom
      * strength the endpoint takes verbatim; absent leaves the effort its model configuration revision
      * states.
      *
