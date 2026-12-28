@@ -24,8 +24,9 @@ public final class DeferredToolsSectionProvider implements ContextSectionProvide
     private static final String INTRO = """
             The tools below are callable in this run but are not declared as tools of their own, and their
             parameter schemas are deliberately left out of this prompt: look one up with `search_tool` to get
-            its schema, then call it through `call_tool` with that exact name and its arguments. The line
-            after each name says what the tool is for — do not guess arguments you have not looked up.
+            its schema, passing `scope` with `local` so remote servers stay out of the hits, then call it
+            through `call_tool` with that exact name and its arguments. The line after each name says what
+            the tool is for — do not guess arguments you have not looked up.
             """;
 
     @Override

@@ -59,9 +59,11 @@ public class SearchToolAutoConfiguration {
                         search for one or more here to get their schemas, then call them through call_tool with
                         those exact names. Pass `keyword` for a single lookup or `keywords` (up to %d terms) to
                         batch-fetch multiple tools in one call; hits are deduplicated and ranked by name
-                        relevance. Omitting both lists every callable tool; each hit carries `gateway` when it
-                        must be called through that entry, and omits it when the tool is declared and callable
-                        directly.
+                        relevance. Pass `scope` to search only part of the sources: `local` for this run's own
+                        tools, `mcp:<serverName>` for one connected server, several entries to search them
+                        together. Omitting keyword, keywords and scope lists every callable tool; each hit
+                        carries `gateway` when it must be called through that entry, and omits it when the
+                        tool is declared and callable directly.
                         """.formatted(SearchToolExecutor.MAX_KEYWORDS))
                 .parametersJsonSchema("""
                         {
@@ -73,6 +75,11 @@ public class SearchToolAutoConfiguration {
                               "items": {"type": "string"},
                               "maxItems": %d,
                               "description": "Batch of up to %d fuzzy keywords to look up multiple tools in one call. Results are merged, deduplicated, and ranked by name relevance."
+                            },
+                            "scope": {
+                              "type": "array",
+                              "items": {"type": "string"},
+                              "description": "Sources to search instead of every one: `local` for this run's own tools, including the ones disclosed on demand, or `mcp:<serverName>` for one connected MCP server. Several entries search their union. An entry naming no such source returns no hits together with the names that exist in `servers`."
                             }
                           }
                         }

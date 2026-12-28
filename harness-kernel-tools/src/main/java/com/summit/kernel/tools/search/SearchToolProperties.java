@@ -28,7 +28,7 @@ public class SearchToolProperties {
      * total is still reported, so the model knows to narrow the keyword instead of assuming it saw
      * everything.</p>
      */
-    private int maxMatches = 30;
+    private int maxMatches = 15;
 
     /**
      * Maximum serialized character budget for one search response.

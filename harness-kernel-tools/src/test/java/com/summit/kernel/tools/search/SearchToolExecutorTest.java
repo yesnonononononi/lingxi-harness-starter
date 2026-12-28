@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SearchToolExecutorTest {
 
     /** 与 {@code SearchToolProperties.maxMatches} 的默认值一致。 */
-    private static final int MAX_MATCHES = 30;
+    private static final int MAX_MATCHES = 15;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -456,6 +456,118 @@ class SearchToolExecutorTest {
         ), names(body));
     }
 
+    // --- scope：按来源收窄候选集 --------------------------------------------------------
+
+    @Test
+    @DisplayName("scope=mcp:<server> 只搜指定服务，total 按该服务计算，并回显 scope")
+    void scopeNarrowsToTheNamedServerOnly() throws Exception {
+        McpToolScope scope = McpToolScope.of(List.of(
+                session("github", mcpTool("mcp_github_get_me")),
+                session("browser", mcpTool("mcp_browser_click"))));
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        JsonNode body = objectMapper.readTree(executor.execute(execution(
+                "{\"keyword\":\"get_me\",\"scope\":[\"mcp:github\"]}", scope)).getToolOutput());
+
+        assertEquals(List.of("mcp_github_get_me"), names(body));
+        assertEquals(1, body.get("total").asInt(), "total 是 scope 内的命中数，不是全局总数");
+        assertEquals(List.of("mcp:github"), stringList(body.get("scope")));
+        assertNull(body.get("servers"), "服务认得时不输出 servers 提示");
+    }
+
+    @Test
+    @DisplayName("scope=local 只列本次运行自己的工具（含按需披露），远端服务不入结果")
+    void localScopeLeavesRemoteServersOut() throws Exception {
+        ToolSpec spec = ToolSpec.builder()
+                .toolList(List.of("read_file"))
+                .deferredTools(List.of("write_wiki"))
+                .build();
+        McpToolScope scope = McpToolScope.of(List.of(session("github", mcpTool("mcp_github_get_me"))));
+        SearchToolExecutor executor = new SearchToolExecutor(objectMapper,
+                () -> registryOf(staticTool("read_file"), writableStaticTool("write_wiki")), MAX_MATCHES);
+
+        JsonNode body = objectMapper.readTree(executor.execute(
+                execution("{\"scope\":[\"local\"]}", scope, spec)).getToolOutput());
+
+        assertEquals(List.of("read_file", "write_wiki"), names(body));
+        assertEquals(ToolGateway.NAME, firstOf(body, "write_wiki").get("gateway").asText(),
+                "按需披露的工具命中仍要指明网关");
+        assertNull(body.get("servers"));
+    }
+
+    @Test
+    @DisplayName("多个 scope 条目取并集：local 与指定服务一起搜，未点名的服务仍被排除")
+    void scopeEntriesSearchTheirUnion() throws Exception {
+        McpToolScope scope = McpToolScope.of(List.of(
+                session("github", mcpTool("mcp_github_get_me")),
+                session("browser", mcpTool("mcp_browser_click"))));
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        JsonNode body = objectMapper.readTree(executor.execute(execution(
+                "{\"scope\":[\"local\",\"mcp:github\"]}", scope)).getToolOutput());
+
+        assertEquals(List.of("mcp_github_get_me", "read_file"), names(body));
+        assertEquals(2, body.get("total").asInt(), "browser 的工具不在 scope 内，不参与计数");
+    }
+
+    @Test
+    @DisplayName("scope 指不到任何来源时不回退全局：返回空命中与服务名清单")
+    void unusableScopeSearchesNothingAndNamesTheServers() throws Exception {
+        McpToolScope scope = McpToolScope.of(List.of(
+                session("github", mcpTool("mcp_github_get_me")),
+                session("browser", mcpTool("mcp_browser_click"))));
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        for (String entry : List.of("mcp:nope", "github", "mcp:")) {
+            JsonNode body = objectMapper.readTree(executor.execute(
+                    execution("{\"keyword\":\"get_me\",\"scope\":[\"" + entry + "\"]}", scope))
+                    .getToolOutput());
+
+            assertEquals(0, body.get("total").asInt(), "scope=[" + entry + "] 不得回退成全局搜索");
+            assertEquals(0, body.get("returned").asInt());
+            assertEquals(List.of(entry), stringList(body.get("scope")), "原样回显写入的条目");
+            assertEquals(List.of("browser", "github"), stringList(body.get("servers")),
+                    "提示词里真实存在的服务名就是模型重试的候选");
+        }
+    }
+
+    @Test
+    @DisplayName("scope 指向的服务里被遮蔽、被禁用或被工作区档位挡下的工具照旧不放行，也不误报未知服务")
+    void scopeKeepsShadowingAndPolicyGates() throws Exception {
+        McpToolScope scope = McpToolScope.of(List.of(
+                session("github", mcpTool("read_file"), mcpTool("mcp_github_delete"))));
+        SearchToolExecutor executor = new SearchToolExecutor(objectMapper,
+                () -> registryOf(staticTool("read_file")), MAX_MATCHES);
+        ToolSpec spec = ToolSpec.builder().forbiddenTools(List.of("mcp_github_delete")).build();
+
+        JsonNode body = objectMapper.readTree(executor.execute(
+                execution("{\"scope\":[\"mcp:github\"]}", scope, spec)).getToolOutput());
+
+        assertEquals(0, body.get("total").asInt(), "同名静态工具遮蔽与黑名单不因 scope 而失效");
+        assertNull(body.get("servers"), "服务存在，只是没有可用工具，不能报成未知服务");
+    }
+
+    @Test
+    @DisplayName("scope 形状不合法时按未指定处理：单值写法宽容，空数组/数字/对象回退全量且不回显 scope")
+    void scopeShapeToleranceMatchesTheKeywordContract() throws Exception {
+        McpToolScope scope = McpToolScope.of(List.of(session("github", mcpTool("mcp_github_get_me"))));
+        SearchToolExecutor executor = executorWith(List.of(staticTool("read_file")));
+
+        for (String args : List.of("{\"scope\":[]}", "{\"scope\":\"  \"}",
+                "{\"scope\":123}", "{\"scope\":{\"server\":\"github\"}}")) {
+            JsonNode body = objectMapper.readTree(executor.execute(execution(args, scope)).getToolOutput());
+
+            assertEquals(2, body.get("total").asInt(), "args=[" + args + "] 应回落为全量");
+            assertNull(body.get("scope"), "未指定范围时不回显 scope 字段");
+        }
+
+        JsonNode single = objectMapper.readTree(executor.execute(
+                execution("{\"scope\":\"local\"}", scope)).getToolOutput());
+
+        assertEquals(List.of("read_file"), names(single), "单字符串写法等价于单元素数组");
+        assertEquals(List.of("local"), stringList(single.get("scope")));
+    }
+
     // --- helpers ---------------------------------------------------------------------------
 
     private ToolExecuteResult search(String keyword, ToolDefinition<?>... tools) {
@@ -507,22 +619,26 @@ class SearchToolExecutorTest {
         if (scoped.length == 0) {
             return McpToolScope.EMPTY;
         }
-        List<ToolDefinition<? extends ToolExecutor>> tools = List.of(scoped);
-        return McpToolScope.of(List.of(new McpSession() {
+        return McpToolScope.of(List.of(session("test-server", scoped)));
+    }
+
+    private static McpSession session(String name, ToolDefinition<?>... tools) {
+        List<ToolDefinition<? extends ToolExecutor>> declared = List.of(tools);
+        return new McpSession() {
             @Override
             public String name() {
-                return "test-server";
+                return name;
             }
 
             @Override
             public List<ToolDefinition<? extends ToolExecutor>> tools() {
-                return tools;
+                return declared;
             }
 
             @Override
             public void close() {
             }
-        }));
+        };
     }
 
     private ToolExecution execution(String args, McpToolScope scope) {

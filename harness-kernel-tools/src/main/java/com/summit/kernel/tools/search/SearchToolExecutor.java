@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.agent.ToolSpec;
+import com.summit.core.mcp.McpResume;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.tool.*;
 import com.summit.core.utils.TextUtil;
@@ -29,6 +30,11 @@ import java.util.function.Supplier;
  * <p>A lookup changes nothing: remote tools are never declared on their own and on-demand tools stay
  * undeclared, so the model-facing tool list stays the same however much is looked up. Each hit names
  * the gateway to call it through when it is not declared, which is how the model knows the path.</p>
+ *
+ * <p>{@code scope} narrows the candidate set before ranking: {@code local} keeps this run's own tools,
+ * {@code mcp:<serverName>} keeps the tools of one connected MCP server, and several entries keep their
+ * union. An entry that names nothing is never widened to every source — the answer says so and lists
+ * the servers that do exist.</p>
  */
 public class SearchToolExecutor implements ToolExecutor {
 
@@ -37,6 +43,12 @@ public class SearchToolExecutor implements ToolExecutor {
 
     /** Maximum number of distinct keywords accepted in a single batch lookup. */
     static final int MAX_KEYWORDS = 10;
+
+    /** {@code scope} entry selecting this run's own tools. */
+    private static final String SCOPE_LOCAL = "local";
+
+    /** Prefix of a {@code scope} entry selecting one connected MCP server. */
+    private static final String SCOPE_MCP = "mcp:";
 
     private static final int MIN_MATCHES = 1;
     private static final int RANK_EXACT_OR_SUFFIX_NAME = 0;
@@ -66,9 +78,16 @@ public class SearchToolExecutor implements ToolExecutor {
 
     private ToolExecuteResult search(ToolExecution toolExecution) throws JsonProcessingException {
         SearchQuery query = queryOf(toolExecution);
+        List<String> servers = serverNames(toolExecution);
+
+        if (query.scopes().unresolvedIn(servers)) {
+            // An unusable scope is never widened to a global search: the model asked for one source, so
+            // it gets nothing plus the names that exist instead of an answer to another question.
+            return response(query, List.of(), 0, servers);
+        }
 
         Set<String> remote = remoteNames(toolExecution);
-        List<ToolDefinition<?>> matched = callableTools(toolExecution).values().stream()
+        List<ToolDefinition<?>> matched = callableTools(toolExecution, query.scopes()).values().stream()
                 .map(tool -> new RankedTool(tool, matchRank(tool, query.terms())))
                 .filter(entry -> entry.rank() != RANK_NO_MATCH)
                 .sorted(Comparator.comparingInt(RankedTool::rank)
@@ -83,13 +102,30 @@ public class SearchToolExecutor implements ToolExecutor {
                         gatewayOf(tool, remote, toolExecution)))
                 .toList();
 
+        return response(query, tools, matched.size(), null);
+    }
+
+    private ToolExecuteResult response(SearchQuery query, List<SearchedTool> tools, int total,
+                                       List<String> servers) throws JsonProcessingException {
         SearchToolResult result = new SearchToolResult(
                 query.keyword(),
                 query.echoedKeywords(),
-                matched.size(),
+                query.scopes().echoed(),
+                total,
                 tools.size(),
-                tools);
+                tools,
+                servers);
         return ToolExecuteResult.success(objectMapper.writeValueAsString(result));
+    }
+
+    /**
+     * The servers this request publishes — the same list the prompt shows the model, so a scope that
+     * names a server with no tools to contribute is unusable for exactly the reason the model can see.
+     */
+    private static List<String> serverNames(ToolExecution toolExecution) {
+        return toolExecution.requireAccessScope().requireMcpToolScope().resumes().stream()
+                .map(McpResume::name)
+                .toList();
     }
 
     /**
@@ -99,9 +135,11 @@ public class SearchToolExecutor implements ToolExecutor {
      * <p>The callable set is further narrowed by this round's {@link ToolSpec} (whitelist plus
      * blacklist) and by {@link ToolDefinition#executableUnderWorkspace(WorkspaceAccessMode)}, the same rule
      * the execution-time policy enforces — a restricted run is never shown a tool it cannot run,
-     * and is never hidden a tool it could.
+     * and is never hidden a tool it could. The {@code scope} of the lookup narrows the two sources
+     * here, before any ranking, so a narrower lookup reports its own total and spends its own
+     * {@code maxMatches} budget.
      */
-    private Map<String, ToolDefinition<?>> callableTools(ToolExecution toolExecution) {
+    private Map<String, ToolDefinition<?>> callableTools(ToolExecution toolExecution, ScopeSelection scopes) {
         Map<String, ToolDefinition<?>> tools = new LinkedHashMap<>();
         ToolAccessScope access = toolExecution.requireAccessScope();
         ToolSpec toolSpec = access.toolSpec();
@@ -110,7 +148,7 @@ public class SearchToolExecutor implements ToolExecutor {
         // The registry is optional: a run without one falls back to its own MCP scope instead of
         // failing, which is also how the visibility test exercises the MCP layer alone.
         ToolRegistry registry = toolRegistry.get();
-        if (registry != null && registry.getTools() != null) {
+        if (scopes.wantsLocal() && registry != null && registry.getTools() != null) {
             registry.getTools().forEach((name, tool) -> {
                 if (isStaticToolCallable(tool, toolSpec, accessMode)) {
                     tools.put(name, tool);
@@ -118,8 +156,12 @@ public class SearchToolExecutor implements ToolExecutor {
             });
         }
 
+        Set<String> scopedServers = scopes.servers();
         McpToolScope scope = access.requireMcpToolScope();
         scope.getTools().forEach(tool -> {
+            if (!scopes.wantsEveryServer() && !scopedServers.contains(scope.serverOf(tool.name()))) {
+                return;
+            }
             // The static registry wins a name collision: even when the static one is blocked this
             // round, a same-named remote tool must not slip in as its replacement.
             if (registry != null && registry.getTool(tool.name()) != null) {
@@ -267,7 +309,68 @@ public class SearchToolExecutor implements ToolExecutor {
 
         List<String> effectiveTerms = List.copyOf(terms);
         List<String> echoedKeywords = fromKeywordsArray ? effectiveTerms : null;
-        return new SearchQuery(keyword, effectiveTerms, echoedKeywords);
+        return new SearchQuery(keyword, effectiveTerms, echoedKeywords, scopesOf(argument.get("scope")));
+    }
+
+    /**
+     * Parses {@code scope}: one string or a list of them, each {@code local} or {@code mcp:<serverName>}.
+     *
+     * <p>A value of the wrong shape — a number, an object, an empty or all-blank list — carries no
+     * source and degrades to "every source", the way a malformed keyword degrades to listing
+     * everything. Well-formed entries naming neither form are kept as rejected instead of dropped:
+     * answering with every tool after the model asked for one source would answer a question it did
+     * not ask. Entries are not capped the way keywords are — narrowing costs nothing extra.</p>
+     */
+    private static ScopeSelection scopesOf(JsonNode node) {
+        List<String> entries = scopeEntries(node);
+        if (entries.isEmpty()) {
+            return ScopeSelection.NONE;
+        }
+        Set<Scope> scopes = new LinkedHashSet<>();
+        Set<String> echoed = new LinkedHashSet<>();
+        Set<String> rejected = new LinkedHashSet<>();
+        for (String entry : entries) {
+            if (SCOPE_LOCAL.equalsIgnoreCase(entry)) {
+                scopes.add(Scope.LOCAL);
+                echoed.add(SCOPE_LOCAL);
+                continue;
+            }
+            String server = entry.regionMatches(true, 0, SCOPE_MCP, 0, SCOPE_MCP.length())
+                    ? entry.substring(SCOPE_MCP.length()).strip()
+                    : "";
+            if (server.isEmpty()) {
+                rejected.add(entry);
+                echoed.add(entry);
+                continue;
+            }
+            scopes.add(new Scope(true, server));
+            echoed.add(SCOPE_MCP + server);
+        }
+        return new ScopeSelection(List.copyOf(scopes), List.copyOf(echoed), List.copyOf(rejected));
+    }
+
+    /** The non-blank text entries of the argument, whether it arrived as one string or a list. */
+    private static List<String> scopeEntries(JsonNode node) {
+        List<String> entries = new ArrayList<>();
+        if (node == null || node.isNull()) {
+            return entries;
+        }
+        if (node.isArray()) {
+            node.forEach(item -> collectScopeEntry(entries, item));
+        } else {
+            collectScopeEntry(entries, node);
+        }
+        return entries;
+    }
+
+    private static void collectScopeEntry(List<String> entries, JsonNode node) {
+        if (node == null || !node.isTextual()) {
+            return;
+        }
+        String entry = node.asText("").strip();
+        if (!entry.isEmpty()) {
+            entries.add(entry);
+        }
     }
 
     private static String normalizeKeyword(JsonNode node) {
@@ -277,8 +380,51 @@ public class SearchToolExecutor implements ToolExecutor {
         return node.asText("").toLowerCase(Locale.ROOT).strip();
     }
 
-    private record SearchQuery(String keyword, List<String> terms, List<String> echoedKeywords) {
-        private static final SearchQuery EMPTY = new SearchQuery("", List.of(), null);
+    private record SearchQuery(String keyword, List<String> terms, List<String> echoedKeywords,
+                               ScopeSelection scopes) {
+        private static final SearchQuery EMPTY = new SearchQuery("", List.of(), null, ScopeSelection.NONE);
+    }
+
+    /**
+     * One usable {@code scope} entry. The record keeps the two vocabularies apart instead of letting a
+     * parser infer them from the text: a server name is only ever read out of the {@code mcp:} form,
+     * so no server name can displace the {@code local} keyword.
+     */
+    private record Scope(boolean mcp, String body) {
+        private static final Scope LOCAL = new Scope(false, "");
+    }
+
+    /**
+     * The parsed {@code scope} argument: the sources a lookup is narrowed to, the entries echoed back
+     * to the caller, and the entries naming no source at all.
+     */
+    private record ScopeSelection(List<Scope> scopes, List<String> echoed, List<String> rejected) {
+
+        private static final ScopeSelection NONE = new ScopeSelection(List.of(), null, List.of());
+
+        private boolean narrowed() {
+            return !scopes.isEmpty();
+        }
+
+        private boolean wantsLocal() {
+            return !narrowed() || scopes.contains(Scope.LOCAL);
+        }
+
+        private boolean wantsEveryServer() {
+            return !narrowed();
+        }
+
+        private Set<String> servers() {
+            Set<String> names = new LinkedHashSet<>();
+            scopes.stream().filter(Scope::mcp).forEach(scope -> names.add(scope.body()));
+            return names;
+        }
+
+        /** Whether an entry names nothing usable: neither {@code local} nor a published server. */
+        private boolean unresolvedIn(Collection<String> knownServers) {
+            return !rejected.isEmpty()
+                    || servers().stream().anyMatch(server -> !knownServers.contains(server));
+        }
     }
 
     private record RankedTool(ToolDefinition<?> tool, int rank) {
@@ -286,14 +432,18 @@ public class SearchToolExecutor implements ToolExecutor {
 
     /**
      * Body of one search. {@code keyword} is always echoed for backward compatibility;
-     * {@code keywords} is included only when a batch {@code keywords} query was supplied.
+     * {@code keywords} is included only when a batch {@code keywords} query was supplied, {@code scope}
+     * only when the lookup narrowed by source, and {@code servers} only when a scope entry named no
+     * published server — nothing was searched then, and the list is what the model retries with.
      */
     private record SearchToolResult(
             String keyword,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<String> keywords,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> scope,
             int total,
             int returned,
-            List<SearchedTool> tools
+            List<SearchedTool> tools,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> servers
     ) {
     }
 

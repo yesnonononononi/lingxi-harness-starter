@@ -86,14 +86,14 @@ class SearchToolAutoConfigurationTest {
     }
 
     @Test
-    @DisplayName("默认值：30 条 / 12000 字符 / 10 秒，且 schema 暴露 keyword 与 keywords")
+    @DisplayName("默认值：15 条 / 12000 字符 / 10 秒，且 schema 暴露 keyword、keywords 与 scope")
     void defaultsMatchThePropertyFieldDefaults() throws Exception {
         SearchToolProperties properties = new SearchToolProperties();
 
         ToolDefinition<SearchToolExecutor> definition = new SearchToolAutoConfiguration()
                 .searchToolDefinition(objectMapper, provider(registryOf(40)), properties);
 
-        assertEquals(30, properties.getMaxMatches());
+        assertEquals(15, properties.getMaxMatches());
         assertEquals(12_000, properties.getMaxOutput());
         assertEquals(12_000, definition.maxOutput());
         assertEquals(10_000L, definition.timeout());
@@ -107,6 +107,9 @@ class SearchToolAutoConfigurationTest {
         assertEquals("string", props.get("keyword").get("type").asText());
         assertEquals("array", props.get("keywords").get("type").asText());
         assertEquals(SearchToolExecutor.MAX_KEYWORDS, props.get("keywords").get("maxItems").asInt());
+        assertEquals("array", props.get("scope").get("type").asText(),
+                "scope 只声明成字符串列表：服务名是动态的，写进 enum 会每轮换前缀");
+        assertEquals("string", props.get("scope").get("items").get("type").asText());
     }
 
     // --- helpers ---------------------------------------------------------------------------
