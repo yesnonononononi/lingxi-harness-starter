@@ -88,7 +88,7 @@ class ChatAgentModelRoutingTest {
                 .modelConfigSensitiveDataProvider((id, version) -> config).build();
 
         TextModelConfig preset = agent.invocationConfig(AgentRequest.builder().modelConfigSpec(spec())
-                .reasoningEffort(ReasoningEffortPreset.HIGH).build());
+                .reasoningEffort(ReasoningEffortPreset.HIGH.value()).build());
         assertEquals("high", preset.getReasoningEffort());
         TextModelConfig custom = agent.invocationConfig(AgentRequest.builder().modelConfigSpec(spec())
                 .reasoningEffort("ultra").build());
