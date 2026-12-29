@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -22,7 +23,9 @@ import java.util.Objects;
  *       {@link Long#MAX_VALUE} keeps everything, {@code 0} keeps nothing and reports truncation,
  *       negatives are rejected;</li>
  *   <li>{@link #workDir()} is {@code null} when the child inherits the caller's working directory;</li>
- *   <li>{@link #stdin()} is written in full and then closed, so an empty array still delivers EOF.</li>
+ *   <li>{@link #stdin()} is written in full and then closed, so an empty array still delivers EOF;</li>
+ *   <li>{@link #environment()} is layered over the environment the child would inherit: a key it names
+ *       replaces the inherited value of that name, and every other variable is left untouched.</li>
  * </ul>
  *
  * <p>Instances are immutable and validated on construction: a {@code ProcessCommand} that exists can
@@ -36,6 +39,7 @@ public final class ProcessCommand {
     private final List<String> argv;
     private final String workDir;
     private final Charset charset;
+    private final Map<String, String> environment;
     private final byte[] stdin;
     private final Duration timeout;
     private final OutputBudget outputBudget;
@@ -59,6 +63,7 @@ public final class ProcessCommand {
         this.argv = List.copyOf(arguments);
         this.workDir = builder.workDir;
         this.charset = builder.charset;
+        this.environment = builder.environment == null ? Map.of() : Map.copyOf(builder.environment);
         this.stdin = builder.stdin == null ? new byte[0] : builder.stdin;
         this.timeout = builder.timeout;
         this.outputBudget = builder.outputBudget == null ? OutputBudget.UNLIMITED : builder.outputBudget;
@@ -107,6 +112,18 @@ public final class ProcessCommand {
         return stdin;
     }
 
+    /**
+     * Returns the variables layered over the inherited environment.
+     *
+     * <p>The map is a set of overrides, not the child's whole environment: an empty map means the child
+     * inherits the caller's environment unchanged.</p>
+     *
+     * @return the override variables; never {@code null} and never mutated
+     */
+    public Map<String, String> environment() {
+        return environment;
+    }
+
     /** @return the execution deadline, or {@code null} when the command may run until it exits */
     public Duration timeout() {
         return timeout;
@@ -138,6 +155,7 @@ public final class ProcessCommand {
         private final List<String> argv;
         private String workDir;
         private Charset charset = StandardCharsets.UTF_8;
+        private Map<String, String> environment = Map.of();
         private byte[] stdin = new byte[0];
         private Duration timeout;
         private OutputBudget outputBudget = OutputBudget.UNLIMITED;
@@ -163,6 +181,16 @@ public final class ProcessCommand {
          */
         public Builder charset(Charset charset) {
             this.charset = charset;
+            return this;
+        }
+
+        /**
+         * @param environment variables layered over the inherited environment, or {@code null} to inherit
+         *                    it unchanged
+         * @return this builder
+         */
+        public Builder environment(Map<String, String> environment) {
+            this.environment = environment;
             return this;
         }
 

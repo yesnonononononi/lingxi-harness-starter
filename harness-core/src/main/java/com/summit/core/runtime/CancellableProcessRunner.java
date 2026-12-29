@@ -72,6 +72,9 @@ public final class CancellableProcessRunner {
         if (command.workDir() != null) {
             builder.directory(Path.of(command.workDir()).toFile());
         }
+        // Overrides are layered on the inherited environment: anything the command does not name keeps
+        // the value this process already had.
+        builder.environment().putAll(command.environment());
 
         ProcessResult result = new ProcessResult(builder.start());
         active = result;

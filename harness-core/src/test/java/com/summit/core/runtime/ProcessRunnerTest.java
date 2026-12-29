@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -620,6 +621,22 @@ class ProcessRunnerTest {
         }
     }
 
+    @Test
+    void environmentIsLayeredOverTheInheritedEnvironment() throws Exception {
+        CommandResult added = ProcessRunner.run(command(Duration.ofSeconds(15), "env", "LX_RUNNER_TEST")
+                .environment(Map.of("LX_RUNNER_TEST", "injected"))
+                .build());
+        assertEquals("injected", added.output());
+
+        CommandResult inherited = ProcessRunner.run(command(Duration.ofSeconds(15), "env", "LX_RUNNER_TEST").build());
+        assertEquals("null", inherited.output(), "an override must not leak into commands that do not ask for it");
+
+        CommandResult overridden = ProcessRunner.run(command(Duration.ofSeconds(15), "env", "PATH")
+                .environment(Map.of("PATH", "lx-override-path"))
+                .build());
+        assertEquals("lx-override-path", overridden.output());
+    }
+
     private static void awaitFile(Path file) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while ((!Files.isRegularFile(file) || Files.size(file) == 0) && System.nanoTime() < deadline) {
@@ -698,6 +715,7 @@ class ProcessRunnerTest {
                         rawOut.write(arguments[2].getBytes(Charset.forName(arguments[1])));
                     }
                 }
+                case "env" -> System.out.print(String.valueOf(System.getenv(arguments[1])));
                 case "cwd-stdin" -> System.out.print(System.getProperty("user.dir") + "|"
                         + Base64.getEncoder().encodeToString(System.in.readAllBytes()));
                 case "duplex" -> {
