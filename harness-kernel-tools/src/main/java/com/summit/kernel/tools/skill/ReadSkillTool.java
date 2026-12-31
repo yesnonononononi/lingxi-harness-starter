@@ -10,6 +10,7 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -85,17 +86,39 @@ public class ReadSkillTool implements SkillToolExecutor {
         return roots;
     }
 
-    /** The first configured root that resolves the argument to a regular file inside itself. */
-    private Path locate(String pathStr, List<Path> roots, int maxDepth) throws Exception {
+    /**
+     * The first configured root that resolves the argument to a regular file inside itself or inside
+     * a Skill it mounts.
+     *
+     * <p>The roots are consulted twice on purpose. The O(1) "does it resolve inside this root" test
+     * runs over every root before any Skill directory is scanned: a file of a root that sits late in
+     * the list (the bundled catalogue, typically) would otherwise walk the whole tree of each root in
+     * front of it just to reject it. Only when no root claims the file directly does the mounted-Skill
+     * check run, and it keeps the root order.</p>
+     */
+    private Path locate(String pathStr, List<Path> roots, int maxDepth) throws IOException {
         Path requested = Path.of(pathStr);
+        List<Path> resolved = new ArrayList<>(roots.size());
         for (Path root : roots) {
-            Path candidate = (requested.isAbsolute() ? requested : root.resolve(requested)).normalize();
-            if (!Files.exists(candidate)) continue;
-            Path file = candidate.toRealPath();
-            if (!Files.isRegularFile(file)) continue;
-            if (file.startsWith(root) || isInDiscoveredSkillDirectory(file, root, maxDepth)) return file;
+            resolved.add(resolveFile(requested, root));
+        }
+        for (int index = 0; index < roots.size(); index++) {
+            Path file = resolved.get(index);
+            if (file != null && file.startsWith(roots.get(index))) return file;
+        }
+        for (int index = 0; index < roots.size(); index++) {
+            Path file = resolved.get(index);
+            if (file != null && isInDiscoveredSkillDirectory(file, roots.get(index), maxDepth)) return file;
         }
         return null;
+    }
+
+    /** The regular file a root resolves the argument to, or {@code null} when there is none. */
+    private static Path resolveFile(Path requested, Path root) throws IOException {
+        Path candidate = (requested.isAbsolute() ? requested : root.resolve(requested)).normalize();
+        if (!Files.exists(candidate)) return null;
+        Path file = candidate.toRealPath();
+        return Files.isRegularFile(file) ? file : null;
     }
 
     /** Whether the path lies in the real directory of a Skill the scan finds below this root. */
