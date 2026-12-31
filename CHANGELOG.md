@@ -54,6 +54,20 @@ release that has any.
 
 ### Breaking changes
 
+- **The skill catalog is budgeted by the frozen context window and lists names, not entry paths.**
+  `SkillCatalogSectionProvider` may spend one percent of the execution's frozen window
+  (`Execution.frozenContextInputTokens()`: latched at the first loop round and kept in the snapshot,
+  so a mid-run window revision cannot re-cut a cached body) on its whole section. The intro and the
+  names are paid for first, an entry whose name no longer fits is left out rather than cut, and what
+  is left is split evenly across the listed descriptions as their token ceiling — additionally capped
+  at 250 characters. The per-entry `Entry path` line is gone; `read_skill` resolves the skill by the
+  name the catalog prints (`name` alone is enough, `path` stays for referenced resources), matched
+  against the `name` the entry declares in its front matter under the same roots and precedence.
+  `ContextSectionSources` gained the `SectionTokenBudget` component (the six-argument constructor
+  still works and takes the window the request carries), and `DefaultConversationManager` reads the
+  frozen budget from the execution. Covered by `SkillCatalogBudgetTest`, `SkillConversationTest`,
+  `ReadSkillToolTest` and the new `ExecutionJsonTest` case.
+
 - **The gateway is `call_tool` now, not `call_mcp_tool`.** One kernel tool serves both undeclared
   sources, so the old name was a lie wherever a local tool went through it: `KernelTools.CALL_TOOL`,
   `CallToolExecutor` (moved to `com.summit.kernel.tools.gateway`) and the

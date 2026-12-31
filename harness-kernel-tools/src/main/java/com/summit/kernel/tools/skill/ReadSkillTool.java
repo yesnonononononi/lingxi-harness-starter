@@ -10,6 +10,7 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,10 @@ import java.util.List;
  * real path lies outside the root. That directory is the resource directory this tool reports and
  * the only place such a Skill keeps its referenced files, so accepting it adds nothing beyond the
  * Skill itself — a path outside every Skill directory is still refused.</p>
+ *
+ * <p>An entry is addressed either by path or by the name the catalog published for it: the catalog
+ * prints names only, and the name is what the Skill declares in its own front matter, so a lookup
+ * by name scans the same roots the catalog was built from instead of guessing a directory layout.
  */
 @RequiredArgsConstructor
 @Slf4j
@@ -45,8 +50,12 @@ public class ReadSkillTool implements SkillToolExecutor {
             if (argument == null) return ToolExecuteResult.err("Skill arguments must be an object");
 
             String pathStr = argument.getPath();
+            String name = argument.getName();
 
-            if(pathStr == null || pathStr.isBlank())return ToolExecuteResult.err("Path is null or empty");
+            boolean hasPath = pathStr != null && !pathStr.isBlank();
+            if (!hasPath && (name == null || name.isBlank())) {
+                return ToolExecuteResult.err("Either a Skill name or a path is required");
+            }
 
             if (toolExecution.getSkillConfig() == null || toolExecution.getSkillConfig().getPaths() == null
                     || toolExecution.getSkillConfig().getPaths().isEmpty()) {
@@ -56,8 +65,15 @@ public class ReadSkillTool implements SkillToolExecutor {
             List<Path> roots = existingRoots(toolExecution.getSkillConfig().getPaths());
             if (roots.isEmpty()) return ToolExecuteResult.err("Skill root is not a directory");
 
-            Path file = locate(pathStr, roots, toolExecution.getSkillConfig().getMaxDepth());
-            if (file == null) return ToolExecuteResult.err("Path is outside the configured Skill directories or not a file");
+            int maxDepth = toolExecution.getSkillConfig().getMaxDepth();
+            Path file = hasPath
+                    ? locate(pathStr, roots, maxDepth)
+                    : locateByName(name.strip(), roots, maxDepth);
+            if (file == null) {
+                return ToolExecuteResult.err(hasPath
+                        ? "Path is outside the configured Skill directories or not a file"
+                        : "No Skill named " + name.strip() + " is declared under the configured Skill directories");
+            }
 
             String content = Files.readString(file);
 
@@ -73,6 +89,53 @@ public class ReadSkillTool implements SkillToolExecutor {
         }catch (Exception e){
             return ToolExecuteResult.err("Failed to read skill:"+e.getMessage());
         }
+    }
+
+    /**
+     * The entry of the Skill the catalog published under {@code name}, or {@code null} when no root
+     * declares it.
+     *
+     * <p>The catalog prints the name a Skill declares in the front matter of its {@code SKILL.md},
+     * so the lookup matches exactly that and never the directory the entry happens to sit in. Roots
+     * are consulted in the order the catalog was built from, which is the precedence the model was
+     * shown.</p>
+     */
+    private Path locateByName(String name, List<Path> roots, int maxDepth) throws IOException {
+        SkillEntryScanner scanner = new SkillEntryScanner(maxDepth);
+        for (Path root : roots) {
+            for (Path entry : scanner.findEntries(root)) {
+                if (name.equals(declaredName(entry))) {
+                    return entry.toRealPath();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The name a Skill declares in the front matter of its {@code SKILL.md}, or {@code null} when it declares none. */
+    private static String declaredName(Path entry) throws IOException {
+        try (BufferedReader reader = Files.newBufferedReader(entry)) {
+            String first = reader.readLine();
+            if (first == null || !"---".equals(first.strip())) {
+                return null;
+            }
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                if ("---".equals(line.strip())) {
+                    return null;
+                }
+                if (line.startsWith("name:")) {
+                    return unquote(line.substring("name:".length()).strip());
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A front-matter scalar without its surrounding quotes: YAML quotes it, the catalog prints it bare. */
+    private static String unquote(String value) {
+        boolean quoted = value.length() >= 2
+                && (value.startsWith("\"") && value.endsWith("\"") || value.startsWith("'") && value.endsWith("'"));
+        return quoted ? value.substring(1, value.length() - 1) : value;
     }
 
     /** Real paths of the configured roots that still exist as directories. */

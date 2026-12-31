@@ -97,6 +97,25 @@ class ReadSkillToolTest {
     }
 
     @Test
+    void resolvesASkillByNameFromItsDeclaredFrontMatter() throws Exception {
+        Path root = Files.createDirectories(directory.resolve("skills"));
+        Path entry = root.resolve("review-dir/SKILL.md");
+        Files.createDirectories(entry.getParent());
+        Files.writeString(entry, "---\nname: \"code-review\"\ndescription: Review source\n---\nReview checklist");
+
+        ToolExecuteResult byName = readByName(List.of(root), "code-review");
+        assertTrue(byName.isSuccess(), byName.getToolOutput());
+        assertTrue(byName.getToolOutput().contains("Review checklist"));
+
+        assertFalse(readByName(List.of(root), "review-dir").isSuccess(),
+                "the directory name is not the published name");
+        assertFalse(readByName(List.of(root), "absent").isSuccess());
+        assertFalse(tool.execute(ToolExecution.builder().executionId("test")
+                .skillConfig(new SkillConfig(List.of(root))).args("{}").build()).isSuccess(),
+                "neither a name nor a path is an error");
+    }
+
+    @Test
     void malformedArgumentsAndMissingFilesReturnErrors() throws Exception {
         Path root = Files.createDirectories(directory.resolve("skills"));
         for (String args : List.of("null", "{}", "{", "{\"path\":\"   \"}")) {
@@ -127,6 +146,12 @@ class ReadSkillToolTest {
         return tool.execute(ToolExecution.builder().executionId("test")
                 .skillConfig(new SkillConfig(roots))
                 .args(mapper.writeValueAsString(Map.of("path", path))).build());
+    }
+
+    private ToolExecuteResult readByName(List<Path> roots, String name) throws Exception {
+        return tool.execute(ToolExecution.builder().executionId("test")
+                .skillConfig(new SkillConfig(roots))
+                .args(mapper.writeValueAsString(Map.of("name", name))).build());
     }
 
     /** A directory link: a symbolic link where the platform allows it, a Windows junction otherwise. */

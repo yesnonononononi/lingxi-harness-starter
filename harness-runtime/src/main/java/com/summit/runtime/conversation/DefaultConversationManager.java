@@ -23,7 +23,8 @@ import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResume;
 import com.summit.core.tool.ToolRegistry;
 import com.summit.runtime.conversation.section.ContextSectionRegistry;
-import com.summit.runtime.conversation.section.ContextSectionSources;
+import com.summit.runtime.conversation.section.ContextSectionSources;import com.summit.runtime.conversation.section.ContextSectionSources;
+import com.summit.runtime.conversation.section.SectionTokenBudget;
 import com.summit.runtime.prompt.SystemPromptAssembler;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
@@ -165,7 +166,7 @@ public class DefaultConversationManager implements ConversationManager {
         // Everything that varies per round goes behind the cached prefix, right before the user
         // turn. When it has not changed, history is left untouched so the prefix keeps hitting.
         ContextChangeDiscover.Layout layout = ContextChangeDiscover.layout(
-                rebuilt, sourcesOf(agentRequest, scope), sectionRegistry);
+                rebuilt, sourcesOf(execution, scope), sectionRegistry);
 
         Map<ContextSectionKind, ChangedDiff> changedInfo = layout.changedKindByLocation();
 
@@ -399,12 +400,20 @@ public class DefaultConversationManager implements ConversationManager {
     }
 
 
-    /** Everything this round's dynamic sections render from, built once per round. */
-    private ContextSectionSources sourcesOf(AgentRequest agentRequest, McpToolScope scope) {
+    /**
+     * Everything this round's dynamic sections render from, built once per round.
+     *
+     * <p>The token budget comes from the execution, not from the request: a budgeted section has to
+     * stay byte-identical while the run lives, so a window an application revises mid-run cannot
+     * re-cut it.</p>
+     */
+    private ContextSectionSources sourcesOf(Execution execution, McpToolScope scope) {
+        AgentRequest agentRequest = execution.getAgentRequest();
         ToolRegistry registry = toolRegistrySupplier == null ? null : toolRegistrySupplier.get();
         return new ContextSectionSources(agentRequest.getContextSpec(), scope,
                 loadSkill(agentRequest.getSkillConfig()), agentRequest.getWorkspaceOptions(),
-                agentRequest.getToolSpec(), registry);
+                agentRequest.getToolSpec(), registry,
+                new SectionTokenBudget(execution.frozenContextInputTokens(), tokenizer));
     }
 
     /** Custom builder hooks alongside Lombok's generated methods. */

@@ -41,15 +41,14 @@ class ContextDynamicAssemblerSectionsTest {
 
     private static final String MCP_SECTION_BODY = MCP_BODY + "\n- github - GitHub remote tools - 1 tools";
 
-    private static final String SKILL_BODY =
-            "If the user names a skill, or the task clearly matches a skill's description, call `read_skill` with that skill's exact entry path before taking any task action. "
+    private static final String SKILL_INTRO =
+            "If the user names a skill, or the task clearly matches a skill's description, call `read_skill` with that skill's name before taking any task action. "
                     + "Load every applicable skill first, then follow its instructions in full. "
                     + "The catalog below carries summaries only: never infer or act on a skill's instructions until you have loaded it. "
                     + "If a skill's full text is already present in this conversation (for example, because the user invoked it directly), follow it and do not load it again. "
-                    + "Paths refer to the host-side Skill resources, independently of the execution workspace. "
-                    + "Read referenced files with the same tool, resolving references against the directory of the file that contains them.\n"
-                    + "\n- demo: Demo skill"
-                    + "\n  Entry path: /skills/demo/SKILL.md";
+                    + "Read referenced files with the same tool, resolving references against the directory of the file that contains them.\n";
+
+    private static final String SKILL_BODY = SKILL_INTRO + "\n- demo: Demo skill";
 
     @Test
     void rendersTheLegendAndSectionsInRenderOrder() {
@@ -124,7 +123,7 @@ class ContextDynamicAssemblerSectionsTest {
                 .build();
 
         assertNotNull(message);
-        assertTrue(message.text().contains("\n- demo: \n  Entry path: /skills/demo/SKILL.md"));
+        assertTrue(message.text().contains("\n- demo\n"), "an entry with nothing to summarise prints its name alone");
     }
 
     @Test
@@ -139,10 +138,11 @@ class ContextDynamicAssemblerSectionsTest {
         }
 
         assertNotNull(message);
-        String expectedDesc = "a".repeat(295) + " " + "b".repeat(4);
-        assertEquals(300, expectedDesc.length());
-        assertTrue(message.text().contains("\n- demo: " + expectedDesc + "\n"));
-        assertTrue(message.text().contains("\n- github - " + expectedDesc + " - 1 tools"));
+        String expectedMcpDesc = "a".repeat(295) + " " + "b".repeat(4);
+        assertEquals(300, expectedMcpDesc.length());
+        assertTrue(message.text().contains("\n- demo: " + "a".repeat(250) + "\n"),
+                "a skill summary stops at the catalog's character ceiling");
+        assertTrue(message.text().contains("\n- github - " + expectedMcpDesc + " - 1 tools"));
     }
 
     private static String bodyOf(UserMessageEntity message, ContextSectionMark mark) {

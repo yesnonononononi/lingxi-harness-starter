@@ -66,6 +66,26 @@ class ExecutionJsonTest {
     }
 
     @Test
+    void freezesTheWindowBudgetAtTheFirstReadAndKeepsItInTheSnapshot() throws Exception {
+        ContextSpec spec = ContextSpec.builder()
+                .context(List.of(UserMessageEntity.from("task")))
+                .contextWindow(ContextWindow.builder().inputTokens(8_000).build())
+                .build();
+        Execution original = Execution.builder().id("frozen")
+                .agentRequest(AgentRequest.builder().contextSpec(spec).build()).build();
+
+        assertEquals(8_000, original.frozenContextInputTokens());
+        spec.setContextWindow(ContextWindow.builder().inputTokens(2_000).build());
+        assertEquals(8_000, original.frozenContextInputTokens(),
+                "a mid-run window revision does not re-cut a budgeted section");
+        assertEquals(2_000, original.contextWindow().inputTokens(),
+                "compaction still judges by the live window");
+
+        Execution restored = mapper.readValue(mapper.writeValueAsString(original), Execution.class);
+        assertEquals(8_000, restored.frozenContextInputTokens(), "a resumed run keeps the frozen budget");
+    }
+
+    @Test
     void restoresSnapshotsWrittenBeforeTheWindowsMovedOntoTheRequest() throws Exception {
         Execution restored = mapper.readValue(
                 "{\"id\":\"legacy\",\"agentRequest\":{\"contextSpec\":{\"systemPrompt\":\"role\"}},"

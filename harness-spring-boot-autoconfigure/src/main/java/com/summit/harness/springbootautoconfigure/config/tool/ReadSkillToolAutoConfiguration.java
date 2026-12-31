@@ -38,20 +38,19 @@ public class ReadSkillToolAutoConfiguration {
                 .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
                 .hasSideEffects(false)
                 .description("""
-                        Read a Skill entry or one of its referenced text resources. Use the entry path
-                        published in the Skill prompt. Resolve references against the resourceDirectory
-                        returned for the containing file. Absolute paths refer to host-side Skill
-                        resources; relative paths start at this request's configured Skill root.
-                        This tool does not execute scripts.
+                        Read a Skill entry or one of its referenced text resources. Address the Skill by the name
+                        published in the Skill prompt, or by an entry or resource path when you already have one.
+                        Resolve references against the resourceDirectory returned for the containing file.
+                        Absolute paths refer to host-side Skill resources; relative paths start at this request's
+                        configured Skill root. This tool does not execute scripts.
                         """)
                 .parametersJsonSchema("""
                         {
                           "type": "object",
                           "properties": {
-                            "name": {"type": "string", "description": "Optional Skill name for the returned label."},
+                            "name": {"type": "string", "description": "Skill name as published in the Skill prompt. Looks the entry up under the configured Skill roots; also labels the result when a path is given."},
                             "path": {"type": "string", "description": "Entry or resource path. Absolute host path, or relative to the configured Skill root."}
                           },
-                          "required": ["path"],
                           "additionalProperties": false
                         }
                         """)

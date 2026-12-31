@@ -87,9 +87,13 @@ AgentRequest.builder()
         .build();
 ```
 
-The system prompt lists entry paths and explains how to load them. `read_skill` accepts a required
-`path` and optional `name`, reads the entry or referenced text files, and returns their containing
-directory for resolving further references. Relative paths start at the first Skill root that has
+The system prompt lists skill names with summaries and explains how to load them. The catalog
+section is budgeted by token, not by entry count: it may spend one percent of the execution's
+frozen context window on its whole body, names are paid for first and the remainder becomes the
+per-description ceiling, so a wider window lists more skills and a narrower one lists less.
+`read_skill` accepts the published `name` (or an entry/resource `path`), reads the entry or
+referenced text files, and returns their containing directory for resolving further references.
+Relative paths start at the first Skill root that has
 the file. The default reader uses the host filesystem independently of the execution workspace and
 accepts a path that resolves inside a configured root or inside a Skill directory the scan found
 below one of them — the directory of a Skill mounted through a link — and rejects everything else,

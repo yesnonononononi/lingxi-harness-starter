@@ -24,7 +24,7 @@ class SkillConversationTest {
     @TempDir Path root;
 
     @Test
-    void promptContainsLoadInstructionsAndEntryPathWhileIgnoringInvalidEntry() throws Exception {
+    void promptListsNamesWithSummariesAndNeverPaths() throws Exception {
         Path entry = root.resolve("review/SKILL.md");
         Files.createDirectories(entry.getParent());
         Files.writeString(entry, "---\nname: review\ndescription: Review source\n---\nRead references/check.md");
@@ -33,7 +33,8 @@ class SkillConversationTest {
         Files.writeString(invalid, "# No metadata");
         String prompt = start(new FileSystemSkillLoader(new DefaultSkillResolver()), new SkillConfig(List.of(root)));
         assertTrue(prompt.contains("review: Review source"));
-        assertTrue(prompt.contains(entry.toAbsolutePath().toString()));
+        assertFalse(prompt.contains(entry.toAbsolutePath().toString()),
+                "the catalog publishes names; the entry is addressed by name");
         assertTrue(prompt.contains("`read_skill`"));
         assertFalse(prompt.contains("No metadata"));
     }

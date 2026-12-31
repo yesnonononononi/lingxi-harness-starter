@@ -273,6 +273,32 @@ public class Execution {
         return spec == null ? ContextWindow.DEFAULT : spec.effectiveContextWindow();
     }
 
+    /**
+     * Input-token budget of this execution's context window as of the first loop round.
+     *
+     * <p>Latched once and kept in the snapshot, unlike the live window: a section that sizes
+     * itself by the window — the skill catalog — must stay byte-identical for the execution's whole
+     * life, or every window revision would render a different body, append another context block
+     * and pay for the cached prefix again. A snapshot written before this field existed carries
+     * none and latches on its first read.</p>
+     */
+    private Integer frozenContextInputTokens;
+
+    /**
+     * The frozen context-window budget of this execution, latched on first read.
+     *
+     * @return the input-token budget this execution's window had at its first loop round
+     */
+    @JsonIgnore
+    public int frozenContextInputTokens() {
+        Integer frozen = this.frozenContextInputTokens;
+        if (frozen == null) {
+            frozen = contextWindow().inputTokens();
+            this.frozenContextInputTokens = frozen;
+        }
+        return frozen;
+    }
+
     /** The inline image window in force for this execution; never {@code null}. */
     @JsonIgnore
     public ImageWindow imageWindow() {

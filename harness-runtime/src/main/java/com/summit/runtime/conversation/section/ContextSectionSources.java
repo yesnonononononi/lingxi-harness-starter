@@ -1,6 +1,7 @@
 package com.summit.runtime.conversation.section;
 
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.ToolSpec;
 import com.summit.core.mcp.McpToolScope;
 import com.summit.core.skill.SkillResume;
@@ -24,16 +25,38 @@ import java.util.List;
  *                         when absent
  * @param toolRegistry     the process-wide static tools; {@code null} when the caller has none, in
  *                         which case a section that wants a tool's description prints the name alone
+ * @param budget           the token ceiling a budgeted section may spend; never {@code null}. A
+ *                         caller that states none gets the window its request carries, which is the
+ *                         right ceiling for a block rendered outside a running execution
  */
 public record ContextSectionSources(ContextSpec contextSpec,
                                     McpToolScope scope,
                                     List<SkillResume> skills,
                                     WorkspaceOptions workspaceOptions,
                                     ToolSpec toolSpec,
-                                    ToolRegistry toolRegistry) {
+                                    ToolRegistry toolRegistry,
+                                    SectionTokenBudget budget) {
 
     public ContextSectionSources {
         scope = scope == null ? McpToolScope.EMPTY : scope;
         skills = skills == null ? List.of() : List.copyOf(skills);
+        budget = budget == null ? budgetOf(contextSpec) : budget;
+    }
+
+    /** The six-component form: the window the request states decides the budget. */
+    public ContextSectionSources(ContextSpec contextSpec,
+                                 McpToolScope scope,
+                                 List<SkillResume> skills,
+                                 WorkspaceOptions workspaceOptions,
+                                 ToolSpec toolSpec,
+                                 ToolRegistry toolRegistry) {
+        this(contextSpec, scope, skills, workspaceOptions, toolSpec, toolRegistry, null);
+    }
+
+    /** The budget an execution that stated none gets: the window of the request it renders for. */
+    private static SectionTokenBudget budgetOf(ContextSpec contextSpec) {
+        int window = contextSpec == null
+                ? ContextWindow.DEFAULT.inputTokens() : contextSpec.effectiveContextWindow().inputTokens();
+        return new SectionTokenBudget(window, null);
     }
 }
