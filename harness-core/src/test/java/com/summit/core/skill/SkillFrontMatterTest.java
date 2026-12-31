@@ -95,6 +95,22 @@ class SkillFrontMatterTest {
     }
 
     @Test
+    void keepsReadingListItemsUntilIndentedContentEndsThem() {
+        assertEquals("first item", SkillFrontMatter.parse(
+                "---\nname: listed\ndescription:\n   \n  - first item\n---").description(),
+                "a blank line — even one carrying spaces — does not end the list");
+        assertEquals("first item", SkillFrontMatter.parse(
+                "---\nname: listed\ndescription:\n# a comment\n  - first item\n---").description(),
+                "only indented non-list content ends the list, as in a nested mapping");
+    }
+
+    @Test
+    void anEmptyBlockScalarDeclaresNoSummary() {
+        assertNull(SkillFrontMatter.parse("---\nname: block\ndescription: |\n---").description(),
+                "a block scalar with no lines declares nothing, not an empty string");
+    }
+
+    @Test
     void keepsTheValueWrittenLastForARepeatedKey() {
         assertEquals("second", SkillFrontMatter.parse("---\nname: first\nname: second\n---").name());
     }
@@ -119,5 +135,8 @@ class SkillFrontMatterTest {
 
         assertEquals("unclosed", fields.name());
         assertEquals("still here", fields.description(), "the field written without a closing marker still counts");
+        assertEquals("line one\nline two", SkillFrontMatter.parse(
+                "---\nname: block\ndescription: |\n  line one\n  line two").description(),
+                "a block scalar that never meets its closing marker still answers with what it read");
     }
 }
