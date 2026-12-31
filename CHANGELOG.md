@@ -9,6 +9,22 @@ release that has any.
 
 ### Added
 
+- **Skills mounted through a link are discovered and readable; the scan depth is configurable.**
+  `SkillEntryScanner` replaces the unbounded `Files.find` walk: it walks each root with
+  `Files.walkFileTree(..., FOLLOW_LINKS)` up to `SkillConfig.maxDepth` levels (default `8`), records
+  the real directories it scanned so a link cycle ends and two links to one directory are read once,
+  and logs-and-skips a dead or unreadable link rather than failing the whole root. Entries are
+  ordered by path, so the catalog section renders the same text for the same directory tree and the
+  dynamic block is not re-appended because a directory listing changed order. One traversal serves
+  both sides: `FileSystemSkillLoader` builds the catalog from it and `ReadSkillTool` takes its
+  containment boundary from it — a path now passes when it resolves inside a configured root or
+  inside a Skill directory discovered below one of them, which is the directory a Skill mounted
+  through a symbolic link or directory junction really lives in. Anything else, a `../../` escape
+  or a link pointing at a host file, is still refused. The exemption is the discovered directory,
+  not a hard-coded host path, so an application keeps owning which roots it configures. Covered by
+  `SkillEntryScannerTest`, `ReadSkillToolTest`, `SkillConversationTest` and
+  `SkillConfigJsonTest`.
+
 - **Dynamic-context sections are registered providers, and preloaded skill texts have a section of
   their own.** `ContextSectionProvider` owns a section end to end (`kind()`, `heading()`, `render(sources)`)
   and `ContextSectionRegistry` collects them: the built-in seven are the default list, a provider bean the

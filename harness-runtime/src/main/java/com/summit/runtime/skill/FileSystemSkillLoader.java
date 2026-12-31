@@ -1,6 +1,7 @@
 package com.summit.runtime.skill;
 
 import com.summit.core.conf.SkillConfig;
+import com.summit.core.skill.SkillEntryScanner;
 import com.summit.core.skill.SkillLoader;
 import com.summit.core.skill.SkillResolver;
 import com.summit.core.skill.SkillResume;
@@ -12,19 +13,20 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 /**
  * the skill loader for file system.It is valid in the local environment.
  * <p>You <strong>must</strong> manually implement the {@link SkillLoader}</p> if you want to deploy the system in the production environment
  * <p>Every configured root is scanned. The first root declaring a Skill name owns it, later roots
  * only add the names still missing, so precedence is the order of {@link SkillConfig#getPaths()}.
+ * <p>The scan is {@link SkillEntryScanner}: it follows links up to
+ * {@link SkillConfig#getMaxDepth()} levels, so a Skill mounted into a root is found while a cycle or
+ * a dead link costs that one path instead of the whole root.
  */
 @Slf4j
 @RequiredArgsConstructor
 public class FileSystemSkillLoader implements SkillLoader {
     private final SkillResolver skillResolver;
-    private final String SKILL_MD = "SKILL.md";
 
     @Override
     public SkillResolver provideSkillResolver() {
@@ -37,10 +39,11 @@ public class FileSystemSkillLoader implements SkillLoader {
             throw new IllegalStateException("No SkillResolver available; add CommonMark or provide a custom SkillResolver/SkillLoader");
         }
         List<Path> roots = requireRoots(skillConfig);
+        SkillEntryScanner scanner = new SkillEntryScanner(skillConfig.getMaxDepth());
 
         Map<String, SkillResume> byName = new LinkedHashMap<>();
         for (Path root : roots) {
-            for (Path entry : findSkillEntries(root)) {
+            for (Path entry : scanner.findEntries(root)) {
                 SkillResume resume = skillResolver.resolve(entry);
                 if (resume != null) {
                     byName.putIfAbsent(resume.name(), resume);
@@ -59,17 +62,6 @@ public class FileSystemSkillLoader implements SkillLoader {
         roots.forEach(this::ensurePathIsValid);
         return roots;
     }
-
-    private List<Path> findSkillEntries(Path root) {
-        try(Stream<Path> stream = Files.find(root, Integer.MAX_VALUE, (filePath, attrs) -> attrs.isRegularFile()
-                && filePath.getFileName().toString().equals(SKILL_MD))){
-            return stream.toList();
-        }catch (Exception e){
-            throw new RuntimeException(e);
-        }
-    }
-
-
 
     private void ensurePathIsValid(Path path){
         if(path == null)throw new IllegalArgumentException("The path cannot be null");

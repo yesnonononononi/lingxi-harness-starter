@@ -47,7 +47,7 @@ public record ToolExecuteCommand(List<ToolCallRequest> requests,
     private static SkillConfig snapshotSkillConfig(SkillConfig source) {
         if (source == null) return null;
         List<Path> paths = source.getPaths();
-        return new SkillConfig(paths == null ? null : List.copyOf(paths));
+        return new SkillConfig(paths == null ? null : List.copyOf(paths), source.getMaxDepth());
     }
 
     /**

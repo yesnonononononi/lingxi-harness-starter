@@ -446,7 +446,7 @@ Suspension preserves the MCP scope of that execution, and resuming the same exec
 
 ### Skills
 
-`SkillConfig` carries one or more host Skills directories, in precedence order; the default loader scans `SKILL.md` metadata under every root and adds it to the prompt, while the actual content is read on demand by `read_skill`. The first root declaring a Skill name owns it and later roots only fill the names still missing, so a bundled catalogue can be overridden entry by entry.
+`SkillConfig` carries one or more host Skills directories, in precedence order; the default loader scans `SKILL.md` metadata under every root and adds it to the prompt, while the actual content is read on demand by `read_skill`. The first root declaring a Skill name owns it and later roots only fill the names still missing, so a bundled catalogue can be overridden entry by entry. Each root is walked up to `maxDepth` levels below it (default `8`), following symbolic links and directory junctions, so a Skill mounted into a root is discovered; a link cycle, a dead link or a directory already scanned through another link is skipped instead of taking the rest of the root down with it.
 
 ```java
 import com.summit.core.conf.SkillConfig;
@@ -462,7 +462,7 @@ AgentRequest request = AgentRequest.builder()
 
 `read_skill` is a kernel tool: it is declared and admitted without an entry in `toolList`. It is enabled by default in the kernel tools module and can be disabled via `lingxi.agent.runtime.tool.read-skill.enabled`.
 
-The default `SkillResolver` depends on CommonMark; when that parsing dependency is missing, ordinary requests can still start, while Skills requests need a custom resolver/loader or the dependency added. `read_skill` is enabled by default in the kernel tools module and can be disabled via `lingxi.agent.runtime.tool.read-skill.enabled`. The default reader accesses the Skills host directories independently of the request workspace and does not execute Skill scripts automatically; a requested path has to resolve inside one of the configured roots.
+The default `SkillResolver` depends on CommonMark; when that parsing dependency is missing, ordinary requests can still start, while Skills requests need a custom resolver/loader or the dependency added. `read_skill` is enabled by default in the kernel tools module and can be disabled via `lingxi.agent.runtime.tool.read-skill.enabled`. The default reader accesses the Skills host directories independently of the request workspace and does not execute Skill scripts automatically; a requested path has to resolve inside one of the configured roots or inside a Skill directory discovered below one of them — the directory a Skill mounted through a link really lives in — and anything else, such as a `../../` escape or a link pointing at a host file, is rejected.
 
 ### Tool images
 

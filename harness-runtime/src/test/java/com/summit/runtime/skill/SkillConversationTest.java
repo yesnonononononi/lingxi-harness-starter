@@ -71,6 +71,17 @@ class SkillConversationTest {
     }
 
     @Test
+    void aSkillDeeperThanTheConfiguredDepthStaysOutOfTheCatalog() throws Exception {
+        Path skillsRoot = Files.createDirectories(root.resolve("depth"));
+        writeEntry(skillsRoot.resolve("one/nested/deep/SKILL.md"), "deep", "Deep skill");
+
+        assertFalse(start(new FileSystemSkillLoader(new DefaultSkillResolver()),
+                new SkillConfig(List.of(skillsRoot), 3)).contains("deep: Deep skill"));
+        assertTrue(start(new FileSystemSkillLoader(new DefaultSkillResolver()),
+                new SkillConfig(List.of(skillsRoot), 4)).contains("deep: Deep skill"));
+    }
+
+    @Test
     void missingParserIsAllowedForPlainRequestsButReportedForSkillRequests() {
         FileSystemSkillLoader loader = new FileSystemSkillLoader(null);
         assertFalse(start(loader, null).contains("Skill Prompt"));
@@ -80,7 +91,10 @@ class SkillConversationTest {
     }
 
     private void writeSkill(Path root, String name, String description) throws Exception {
-        Path entry = root.resolve(name).resolve("SKILL.md");
+        writeEntry(root.resolve(name).resolve("SKILL.md"), name, description);
+    }
+
+    private void writeEntry(Path entry, String name, String description) throws Exception {
         Files.createDirectories(entry.getParent());
         Files.writeString(entry, "---\nname: " + name + "\ndescription: " + description + "\n---\nbody");
     }

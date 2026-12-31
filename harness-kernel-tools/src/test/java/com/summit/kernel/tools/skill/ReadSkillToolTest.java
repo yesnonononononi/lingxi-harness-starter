@@ -68,6 +68,35 @@ class ReadSkillToolTest {
     }
 
     @Test
+    void readsASkillMountedIntoARootThroughALinkWithoutOpeningTheRestOfTheHost() throws Exception {
+        Path root = Files.createDirectories(directory.resolve("skills"));
+        Path library = Files.createDirectories(directory.resolve("library/ego-browser"));
+        Files.writeString(library.resolve("SKILL.md"), "ego content");
+        Path reference = library.resolve("references/mcp.md");
+        Files.createDirectories(reference.getParent());
+        Files.writeString(reference, "mcp signature");
+        Path siblings = directory.resolve("library/secret.md");
+        Files.writeString(siblings, "host secret");
+        Path outside = directory.resolve("outside.md");
+        Files.writeString(outside, "outside content");
+        linkDirectory(root.resolve("ego-browser"), library);
+
+        ToolExecuteResult entry = read(List.of(root), root.resolve("ego-browser/SKILL.md").toString());
+        assertTrue(entry.isSuccess(), entry.getToolOutput());
+        assertTrue(entry.getToolOutput().contains("ego content"));
+        assertTrue(entry.getToolOutput().contains(library.toRealPath().toString()),
+                "返回的资源目录是真实目录，正文里的引用就是按它解析的");
+        assertTrue(read(List.of(root), reference.toRealPath().toString()).isSuccess(),
+                "按资源目录真实路径读引用文件必须放行");
+        assertTrue(read(List.of(root), "ego-browser/references/mcp.md").isSuccess());
+        assertFalse(read(List.of(root), siblings.toRealPath().toString()).isSuccess(),
+                "技能目录之外的宿主机文件不能因为根下有链接就读得到");
+        assertFalse(read(List.of(root), outside.toRealPath().toString()).isSuccess());
+        assertFalse(read(List.of(root), root.resolve("ego-browser/../../outside.md").toString()).isSuccess(),
+                "沿技能目录往上爬到根外仍要拒绝");
+    }
+
+    @Test
     void malformedArgumentsAndMissingFilesReturnErrors() throws Exception {
         Path root = Files.createDirectories(directory.resolve("skills"));
         for (String args : List.of("null", "{}", "{", "{\"path\":\"   \"}")) {
@@ -98,5 +127,17 @@ class ReadSkillToolTest {
         return tool.execute(ToolExecution.builder().executionId("test")
                 .skillConfig(new SkillConfig(roots))
                 .args(mapper.writeValueAsString(Map.of("path", path))).build());
+    }
+
+    /** A directory link: a symbolic link where the platform allows it, a Windows junction otherwise. */
+    private static void linkDirectory(Path link, Path target) throws Exception {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+            Process process = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+                    .redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes());
+            assertTrue(process.waitFor() == 0, "Directory links unavailable: " + output);
+        }
     }
 }

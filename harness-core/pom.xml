@@ -68,6 +68,8 @@
                         <param>com.summit.core.agent.CompactionState</param>
                         <param>com.summit.core.conf.ReasoningEffortPlan</param>
                         <param>com.summit.core.conf.ReasoningEffortPreset</param>
+                        <param>com.summit.core.skill.SkillEntryScanner</param>
+                        <param>com.summit.core.skill.SkillEntryScanner$*</param>
                     </targetClasses>
                     <targetTests>
                         <param>com.summit.core.runtime.workspace.WorkspaceFilesWalkTest</param>
@@ -76,6 +78,7 @@
                         <param>com.summit.core.agent.CompactionStateTest</param>
                         <param>com.summit.core.json.ExecutionJsonTest</param>
                         <param>com.summit.core.conf.ReasoningEffortPlanTest</param>
+                        <param>com.summit.core.skill.SkillEntryScannerTest</param>
                     </targetTests>
                 </configuration>
             </plugin>

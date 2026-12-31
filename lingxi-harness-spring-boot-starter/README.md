@@ -73,7 +73,10 @@ Tool timeout, output limits, execution boundary and system prompt all have defau
 
 The default Skill loader scans one or more host-side directories for `SKILL.md` entries with `name`
 and `description` in YAML frontmatter. Set the directories on each request, in precedence order —
-the first root declaring a name owns it and later roots only fill the rest. `read_skill` is a kernel
+the first root declaring a name owns it and later roots only fill the rest. Each root is walked up to
+`SkillConfig.maxDepth` levels (default `8`), following symbolic links and directory junctions, so a
+Skill mounted into a root is found while a link cycle or dead link costs only that one path.
+`read_skill` is a kernel
 tool and needs no entry in the tool whitelist:
 
 ```java
@@ -88,8 +91,9 @@ The system prompt lists entry paths and explains how to load them. `read_skill` 
 `path` and optional `name`, reads the entry or referenced text files, and returns their containing
 directory for resolving further references. Relative paths start at the first Skill root that has
 the file. The default reader uses the host filesystem independently of the execution workspace and
-rejects resources outside the configured roots, including symbolic links that escape them. It does
-not execute scripts.
+accepts a path that resolves inside a configured root or inside a Skill directory the scan found
+below one of them — the directory of a Skill mounted through a link — and rejects everything else,
+including symbolic links that escape. It does not execute scripts.
 
 ```yaml
 lingxi:

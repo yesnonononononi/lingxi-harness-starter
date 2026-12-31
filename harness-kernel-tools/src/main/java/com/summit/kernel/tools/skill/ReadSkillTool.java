@@ -1,11 +1,11 @@
 package com.summit.kernel.tools.skill;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.summit.core.skill.SkillEntryScanner;
 import com.summit.core.skill.SkillToolExecutor;
 import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolExecuteResult;
 import com.summit.core.tool.ToolExecution;
-import com.summit.core.tool.ToolExecutor;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,8 +17,14 @@ import java.util.List;
 
 /**
  * Reads a Skill file on demand. The requested path has to resolve inside one of the configured
- * Skill roots, so a Skill document referencing {@code ../../secret} is rejected instead of
- * reading the host's files.
+ * Skill roots, or inside a Skill directory discovered under one of them, so a Skill document
+ * referencing {@code ../../secret} is rejected instead of reading the host's files.
+ *
+ * <p>The discovered Skill directory is the second allowed boundary, and it exists for mounted
+ * Skills: a root may hold an entry reached through a symbolic link or a directory junction, whose
+ * real path lies outside the root. That directory is the resource directory this tool reports and
+ * the only place such a Skill keeps its referenced files, so accepting it adds nothing beyond the
+ * Skill itself — a path outside every Skill directory is still refused.</p>
  */
 @RequiredArgsConstructor
 @Slf4j
@@ -49,7 +55,7 @@ public class ReadSkillTool implements SkillToolExecutor {
             List<Path> roots = existingRoots(toolExecution.getSkillConfig().getPaths());
             if (roots.isEmpty()) return ToolExecuteResult.err("Skill root is not a directory");
 
-            Path file = locate(pathStr, roots);
+            Path file = locate(pathStr, roots, toolExecution.getSkillConfig().getMaxDepth());
             if (file == null) return ToolExecuteResult.err("Path is outside the configured Skill directories or not a file");
 
             String content = Files.readString(file);
@@ -80,14 +86,23 @@ public class ReadSkillTool implements SkillToolExecutor {
     }
 
     /** The first configured root that resolves the argument to a regular file inside itself. */
-    private Path locate(String pathStr, List<Path> roots) throws Exception {
+    private Path locate(String pathStr, List<Path> roots, int maxDepth) throws Exception {
         Path requested = Path.of(pathStr);
         for (Path root : roots) {
             Path candidate = (requested.isAbsolute() ? requested : root.resolve(requested)).normalize();
             if (!Files.exists(candidate)) continue;
             Path file = candidate.toRealPath();
-            if (file.startsWith(root) && Files.isRegularFile(file)) return file;
+            if (!Files.isRegularFile(file)) continue;
+            if (file.startsWith(root) || isInDiscoveredSkillDirectory(file, root, maxDepth)) return file;
         }
         return null;
+    }
+
+    /** Whether the path lies in the real directory of a Skill the scan finds below this root. */
+    private boolean isInDiscoveredSkillDirectory(Path file, Path root, int maxDepth) {
+        for (Path directory : new SkillEntryScanner(maxDepth).skillDirectories(root)) {
+            if (file.startsWith(directory)) return true;
+        }
+        return false;
     }
 }
