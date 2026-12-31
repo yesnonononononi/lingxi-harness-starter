@@ -29,10 +29,16 @@ class SkillFrontMatterTest {
     }
 
     @Test
-    void acceptsFieldsIndentedUpToThreeSpaces() {
-        assertEquals("indented", SkillFrontMatter.parse("---\n   name: indented\n---").name());
-        assertNull(SkillFrontMatter.parse("---\n    name: too-deep\n---").name(),
-                "four spaces is not a field: the block declares no name then");
+    void ignoresIndentedKeysInsideNestedMappings() {
+        SkillFrontMatter.Fields nested = SkillFrontMatter.parse(
+                "---\nname: my-skill\ndescription: top summary\nmetadata:\n  name: acme-team\n  description: nested\n---");
+
+        assertEquals("my-skill", nested.name(), "a nested metadata.name must not overwrite the top-level name");
+        assertEquals("top summary", nested.description(), "a nested description must not overwrite the top-level one");
+        assertNull(SkillFrontMatter.parse("---\n  name: indented\n---").name(),
+                "only column-zero keys declare top-level fields");
+        assertNull(SkillFrontMatter.parse("---\nmetadata:\n  name: nested-only\n---").name(),
+                "a nested name alone does not declare a Skill name");
     }
 
     @Test
@@ -40,14 +46,44 @@ class SkillFrontMatterTest {
         assertEquals("it's quoted", SkillFrontMatter.parse("---\nname: 'it''s quoted'\n---").name());
         assertEquals("say \"hi\" \\ bye",
                 SkillFrontMatter.parse("---\nname: \"say \\\"hi\\\" \\\\ bye\"\n---").name());
+        assertEquals("spaced   ", SkillFrontMatter.parse("---\nname: \"spaced   \"   \n---").name());
+        assertEquals("trimmed", SkillFrontMatter.parse("---\nname: trimmed   \n---").name());
     }
 
     @Test
-    void joinsABlockValueIntoTheOneValueItDeclared() {
-        SkillFrontMatter.Fields fields = SkillFrontMatter.parse(
-                "---\nname: block\ndescription: |\n  first line\n   second line\n---");
+    void unquotesAnEmptyQuotedScalarToAnEmptyValue() {
+        assertEquals("", SkillFrontMatter.parse("---\nname: ''\n---").name());
+        assertEquals("", SkillFrontMatter.parse("---\nname: \"\"\n---").name());
+    }
 
-        assertEquals("first line\nsecond line", fields.description());
+    @Test
+    void joinsLiteralBlockScalarsAndKeepsIndentedColonLinesInsideTheBlock() {
+        SkillFrontMatter.Fields literal = SkillFrontMatter.parse(
+                "---\nname: block\ndescription: |\n  first line\n  Example: \"make a deck\"\n\n  second paragraph\nlicense: MIT\n---");
+
+        assertEquals("block", literal.name());
+        assertEquals("first line\nExample: \"make a deck\"\n\nsecond paragraph", literal.description(),
+                "indented key-like lines and blank lines inside a literal block belong to the description");
+
+        assertEquals("line one\nline two", SkillFrontMatter.parse(
+                "---\nname: strip\ndescription: |-\n  line one\n  line two\n\n---").description());
+        assertEquals("line one\nline two", SkillFrontMatter.parse(
+                "---\nname: keep\ndescription: |+\n  line one\n  line two\n---").description());
+    }
+
+    @Test
+    void foldsFoldedBlockScalarsAcrossLinesAndPreservesParagraphBreaks() {
+        SkillFrontMatter.Fields folded = SkillFrontMatter.parse(
+                "---\nname: claude-design\ndescription: >-\n  Produce thoughtful,\n  high-fidelity design.\n  Note: keep colons intact.\n\n  Enforces fact verification.\n---");
+
+        assertEquals("claude-design", folded.name());
+        assertEquals("Produce thoughtful, high-fidelity design. Note: keep colons intact.\nEnforces fact verification.",
+                folded.description());
+
+        assertEquals("plain folded summary", SkillFrontMatter.parse(
+                "---\nname: plain\ndescription: >\n  plain folded\n  summary\n---").description());
+        assertEquals("keep folded summary", SkillFrontMatter.parse(
+                "---\nname: keep-folded\ndescription: >+\n  keep folded\n  summary\n---").description());
     }
 
     @Test
@@ -79,6 +115,9 @@ class SkillFrontMatterTest {
 
     @Test
     void answersWithWhatAnUnclosedBlockDeclared() {
-        assertEquals("unclosed", SkillFrontMatter.parse("---\nname: unclosed\ndescription: still here").name());
+        SkillFrontMatter.Fields fields = SkillFrontMatter.parse("---\nname: unclosed\ndescription: still here");
+
+        assertEquals("unclosed", fields.name());
+        assertEquals("still here", fields.description(), "the field written without a closing marker still counts");
     }
 }

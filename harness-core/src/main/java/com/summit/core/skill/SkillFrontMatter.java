@@ -14,14 +14,17 @@ import java.util.regex.Pattern;
  * both sides go through one parser: two readers of the same file would drift, and a Skill whose
  * name the catalog prints but the reader cannot find is listed yet unreachable.</p>
  *
- * <p>The accepted shape is the YAML subset the CommonMark front-matter extension understands,
- * written out here so the core needs no Markdown dependency: the block opens on the first line
- * when that line is exactly three dashes, closes on {@code ---} or {@code ...}, and every field
- * inside is {@code key: value} indented by up to three spaces. Quoted values follow YAML flow
- * scalars ({@code ''} inside single quotes, {@code \"} and {@code \\} inside double quotes); a
- * {@code |} value collects the lines below it; a list value collects its {@code - } items. A key
- * repeated inside one block keeps the value written last. A byte order mark in front of the
- * opening dashes is skipped rather than read as part of it.</p>
+ * <p>The accepted shape is the YAML front-matter subset used by Skill headers, written out here so
+ * the core needs no Markdown or YAML dependency: the block opens on the first line when that line
+ * is exactly three dashes, closes on {@code ---} or {@code ...}, and only column-zero
+ * {@code key: value} lines declare top-level fields — indented keys inside nested blocks such as
+ * {@code metadata:} are skipped instead of overwriting top-level fields. Quoted values follow YAML
+ * flow scalars ({@code ''} inside single quotes, {@code \"} and {@code \\} inside double quotes);
+ * literal ({@code |}, {@code |-}, {@code |+}) and folded ({@code >}, {@code >-}, {@code >+}) block
+ * scalars collect every following indented or blank line regardless of colons inside the text; a
+ * list value collects its {@code - } items. A key repeated at top level keeps the value written
+ * last. A byte order mark in front of the opening dashes is skipped rather than read as part of
+ * it.</p>
  *
  * <p>A file that declares no such block, or declares it without a name, yields no name — the
  * caller decides what that means (the loader leaves the Skill out of the catalog).</p>
@@ -31,21 +34,29 @@ public final class SkillFrontMatter {
     /** The opening dashes: exactly three, optionally followed by spaces and trailing text. */
     private static final Pattern BEGIN = Pattern.compile("^-{3}(\\s.*)?$");
 
-    /** The closing dashes or dots. */
+    /** The closing dashes or dots at column zero. */
     private static final Pattern END = Pattern.compile("^(-{3}|\\.{3})(\\s.*)?$");
 
-    /** One {@code key: value} line, indented by at most three spaces. */
-    private static final Pattern FIELD = Pattern.compile("^[ ]{0,3}([A-Za-z0-9._-]+):\\s*(.*)$");
+    /** One top-level {@code key: value} line at column zero; indented keys belong to nested blocks. */
+    private static final Pattern TOP_LEVEL_FIELD = Pattern.compile("^([A-Za-z0-9._-]+):\\s*(.*)$");
 
-    /** One item of a list value. */
-    private static final Pattern LIST_ITEM = Pattern.compile("^ +-\\s*(.*)$");
+    /** YAML block scalar header: {@code |} or {@code >}, optional chomping/indent modifiers and comment. */
+    private static final Pattern BLOCK_SCALAR =
+            Pattern.compile("^([|>])(?:[+-][1-9]?|[1-9][+-]?)?(?:\\s+#.*)?\\s*$");
 
-    /** The value that starts a block collecting the lines below it. */
-    private static final String LITERAL_MARK = "|";
+    /** One item of a list value under the current top-level key. */
+    private static final Pattern LIST_ITEM = Pattern.compile("^ *-\\s+(.*)$");
 
     private static final String NAME = "name";
 
     private static final String DESCRIPTION = "description";
+
+    private enum BlockStyle {
+        /** {@code |}: preserves line breaks between content lines. */
+        LITERAL,
+        /** {@code >}: folds adjacent content lines with a single space and keeps blank lines as breaks. */
+        FOLDED
+    }
 
     private SkillFrontMatter() {
     }
@@ -70,7 +81,7 @@ public final class SkillFrontMatter {
         return new Fields(first(fields.get(NAME)), first(fields.get(DESCRIPTION)));
     }
 
-    /** Every field of the block, keyed by its name; empty when the file declares no block. */
+    /** Every top-level field of the block, keyed by its name; empty when the file declares no block. */
     private static Map<String, List<String>> fieldsOf(String content) {
         Map<String, List<String>> fields = new LinkedHashMap<>();
         if (content == null) {
@@ -82,42 +93,94 @@ public final class SkillFrontMatter {
         }
         String key = null;
         List<String> values = new ArrayList<>();
-        boolean literal = false;
+        BlockStyle blockStyle = null;
+        StringBuilder blockBuffer = null;
+        int pendingBlankLines = 0;
+        boolean acceptListItems = false;
+
         for (int index = 1; index < lines.length; index++) {
             String line = lines[index];
             if (END.matcher(line).matches()) {
+                flushBlock(values, blockBuffer);
                 put(fields, key, values);
                 return fields;
             }
-            Matcher field = FIELD.matcher(line);
+            if (blockStyle != null) {
+                if (line.isBlank()) {
+                    if (blockBuffer.length() > 0) {
+                        pendingBlankLines++;
+                    }
+                    continue;
+                }
+                if (isIndented(line)) {
+                    appendBlockLine(blockBuffer, blockStyle, line.trim(), pendingBlankLines);
+                    pendingBlankLines = 0;
+                    continue;
+                }
+                // A non-blank column-zero line ends the block scalar and is parsed as a top-level line below.
+                flushBlock(values, blockBuffer);
+                blockStyle = null;
+                blockBuffer = null;
+                pendingBlankLines = 0;
+            }
+            Matcher field = TOP_LEVEL_FIELD.matcher(line);
             if (field.matches()) {
                 put(fields, key, values);
                 key = field.group(1);
                 values = new ArrayList<>();
-                literal = LITERAL_MARK.equals(field.group(2));
-                if (!literal && !field.group(2).isEmpty()) {
-                    values.add(scalar(field.group(2)));
-                }
-                continue;
-            }
-            if (literal) {
-                // A block value joins its lines into the one value it started, like YAML does.
-                String text = line.trim();
-                if (values.isEmpty()) {
-                    values.add(text);
+                String raw = field.group(2).stripTrailing();
+                Matcher block = BLOCK_SCALAR.matcher(raw);
+                if (block.matches()) {
+                    blockStyle = "|".equals(block.group(1)) ? BlockStyle.LITERAL : BlockStyle.FOLDED;
+                    blockBuffer = new StringBuilder();
+                    pendingBlankLines = 0;
+                    acceptListItems = false;
+                } else if (!raw.isEmpty()) {
+                    values.add(scalar(raw));
+                    acceptListItems = false;
                 } else {
-                    values.set(0, values.get(0) + "\n" + text);
+                    acceptListItems = true;
                 }
                 continue;
             }
-            Matcher item = LIST_ITEM.matcher(line);
-            if (item.matches()) {
-                values.add(scalar(item.group(1)));
+            if (acceptListItems) {
+                Matcher item = LIST_ITEM.matcher(line);
+                if (item.matches()) {
+                    values.add(scalar(item.group(1).stripTrailing()));
+                } else if (!line.isBlank() && isIndented(line)) {
+                    // Indented non-list content belongs to a nested mapping (e.g. metadata:), not a list.
+                    acceptListItems = false;
+                }
             }
         }
         // A block that never closes still declared what it read, so the fields collected so far stand.
+        flushBlock(values, blockBuffer);
         put(fields, key, values);
         return fields;
+    }
+
+    private static boolean isIndented(String line) {
+        return !line.isEmpty() && (line.charAt(0) == ' ' || line.charAt(0) == '\t');
+    }
+
+    private static void appendBlockLine(StringBuilder buffer, BlockStyle style, String text, int pendingBlankLines) {
+        if (buffer.length() == 0) {
+            buffer.append(text);
+            return;
+        }
+        if (style == BlockStyle.LITERAL) {
+            buffer.append("\n".repeat(pendingBlankLines + 1)).append(text);
+        } else if (pendingBlankLines > 0) {
+            buffer.append("\n".repeat(pendingBlankLines)).append(text);
+        } else {
+            buffer.append(' ').append(text);
+        }
+    }
+
+    private static void flushBlock(List<String> values, StringBuilder blockBuffer) {
+        if (blockBuffer != null && blockBuffer.length() > 0) {
+            values.add(blockBuffer.toString());
+        }
     }
 
     private static void put(Map<String, List<String>> fields, String key, List<String> values) {

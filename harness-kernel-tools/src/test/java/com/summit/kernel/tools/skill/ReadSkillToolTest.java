@@ -189,11 +189,14 @@ class ReadSkillToolTest {
     }
 
     @Test
-    void readsANameOutOfAHeaderClosedWithDotsOrIndented() throws Exception {
+    void readsANameOutOfAHeaderClosedWithDotsAndIgnoresNestedNames() throws Exception {
         Path root = Files.createDirectories(directory.resolve("skills"));
-        writeSkill(root.resolve("dotted/SKILL.md"), "---\n  name: dotted\n...\nname: in-the-body");
+        writeSkill(root.resolve("dotted/SKILL.md"),
+                "---\nname: dotted\nmetadata:\n  name: nested-author\n...\nname: in-the-body");
 
         assertTrue(readByName(List.of(root), "dotted").isSuccess());
+        assertFalse(readByName(List.of(root), "nested-author").isSuccess(),
+                "nested metadata.name must not shadow the top-level Skill name");
         assertFalse(readByName(List.of(root), "in-the-body").isSuccess(),
                 "the closing dots end the header: what follows is body text, not a name");
     }
