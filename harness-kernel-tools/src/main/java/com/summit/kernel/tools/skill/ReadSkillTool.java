@@ -2,6 +2,7 @@ package com.summit.kernel.tools.skill;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.summit.core.skill.SkillEntryScanner;
+import com.summit.core.skill.SkillFrontMatter;
 import com.summit.core.skill.SkillToolExecutor;
 import com.summit.core.tool.KernelTools;
 import com.summit.core.tool.ToolExecuteResult;
@@ -10,7 +11,6 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,8 +29,9 @@ import java.util.List;
  * Skill itself — a path outside every Skill directory is still refused.</p>
  *
  * <p>An entry is addressed either by path or by the name the catalog published for it: the catalog
- * prints names only, and the name is what the Skill declares in its own front matter, so a lookup
- * by name scans the same roots the catalog was built from instead of guessing a directory layout.
+ * prints names only, and the name is what {@link SkillFrontMatter} reads out of the entry's own
+ * front matter, so a lookup by name scans the same roots the catalog was built from instead of
+ * guessing a directory layout.</p>
  */
 @RequiredArgsConstructor
 @Slf4j
@@ -83,7 +84,7 @@ public class ReadSkillTool implements SkillToolExecutor {
                     resourceDirectory: %s
                     content:
                     %s
-                    """,argument.getName() == null ? file.getFileName() : argument.getName(),
+                    """, label(name, file),
                     file, file.getParent(), content));
 
         }catch (Exception e){
@@ -95,9 +96,9 @@ public class ReadSkillTool implements SkillToolExecutor {
      * The entry of the Skill the catalog published under {@code name}, or {@code null} when no root
      * declares it.
      *
-     * <p>The catalog prints the name a Skill declares in the front matter of its {@code SKILL.md},
-     * so the lookup matches exactly that and never the directory the entry happens to sit in. Roots
-     * are consulted in the order the catalog was built from, which is the precedence the model was
+     * <p>The catalog prints the name {@link SkillFrontMatter} reads out of a {@code SKILL.md}, so the
+     * lookup matches exactly that and never the directory the entry happens to sit in. Roots are
+     * consulted in the order the catalog was built from, which is the precedence the model was
      * shown.</p>
      */
     private Path locateByName(String name, List<Path> roots, int maxDepth) throws IOException {
@@ -112,30 +113,27 @@ public class ReadSkillTool implements SkillToolExecutor {
         return null;
     }
 
-    /** The name a Skill declares in the front matter of its {@code SKILL.md}, or {@code null} when it declares none. */
-    private static String declaredName(Path entry) throws IOException {
-        try (BufferedReader reader = Files.newBufferedReader(entry)) {
-            String first = reader.readLine();
-            if (first == null || !"---".equals(first.strip())) {
-                return null;
-            }
-            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
-                if ("---".equals(line.strip())) {
-                    return null;
-                }
-                if (line.startsWith("name:")) {
-                    return unquote(line.substring("name:".length()).strip());
-                }
-            }
-        }
-        return null;
+    /** The name printed above the body: the requested name, or the entry's own file name when none was given. */
+    private static String label(String name, Path file) {
+        return name == null || name.isBlank() ? file.getFileName().toString() : name.strip();
     }
 
-    /** A front-matter scalar without its surrounding quotes: YAML quotes it, the catalog prints it bare. */
-    private static String unquote(String value) {
-        boolean quoted = value.length() >= 2
-                && (value.startsWith("\"") && value.endsWith("\"") || value.startsWith("'") && value.endsWith("'"));
-        return quoted ? value.substring(1, value.length() - 1) : value;
+    /**
+     * The name a {@code SKILL.md} declares, or {@code null} when it declares none or cannot be read.
+     *
+     * <p>One unreadable entry — a link that no longer resolves, a file this process may not open, or
+     * bytes that are not UTF-8 — costs that one entry instead of the whole lookup: a library whose
+     * first entry happens to be broken still answers for every other name in it.</p>
+     */
+    private static String declaredName(Path entry) {
+        String content;
+        try {
+            content = Files.readString(entry);
+        } catch (IOException unreadable) {
+            log.warn("Skipping Skill entry that cannot be read: path={}, reason={}", entry, unreadable.toString());
+            return null;
+        }
+        return SkillFrontMatter.parse(content).name();
     }
 
     /** Real paths of the configured roots that still exist as directories. */

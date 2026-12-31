@@ -282,17 +282,20 @@ public class Execution {
      * and pay for the cached prefix again. A snapshot written before this field existed carries
      * none and latches on its first read.</p>
      */
-    private Integer frozenContextInputTokens;
+    private volatile Integer frozenContextInputTokens;
 
     /**
      * The frozen context-window budget of this execution, latched on first read.
+     *
+     * <p>A snapshot only carries a number once one was latched, and a number that is not positive
+     * cannot size a section: both latch from the window in force instead of failing the run.</p>
      *
      * @return the input-token budget this execution's window had at its first loop round
      */
     @JsonIgnore
     public int frozenContextInputTokens() {
         Integer frozen = this.frozenContextInputTokens;
-        if (frozen == null) {
+        if (frozen == null || frozen <= 0) {
             frozen = contextWindow().inputTokens();
             this.frozenContextInputTokens = frozen;
         }

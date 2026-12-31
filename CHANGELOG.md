@@ -57,16 +57,20 @@ release that has any.
 - **The skill catalog is budgeted by the frozen context window and lists names, not entry paths.**
   `SkillCatalogSectionProvider` may spend one percent of the execution's frozen window
   (`Execution.frozenContextInputTokens()`: latched at the first loop round and kept in the snapshot,
-  so a mid-run window revision cannot re-cut a cached body) on its whole section. The intro and the
-  names are paid for first, an entry whose name no longer fits is left out rather than cut, and what
-  is left is split evenly across the listed descriptions as their token ceiling — additionally capped
-  at 250 characters. The per-entry `Entry path` line is gone; `read_skill` resolves the skill by the
-  name the catalog prints (`name` alone is enough, `path` stays for referenced resources), matched
-  against the `name` the entry declares in its front matter under the same roots and precedence.
-  `ContextSectionSources` gained the `SectionTokenBudget` component (the six-argument constructor
-  still works and takes the window the request carries), and `DefaultConversationManager` reads the
-  frozen budget from the execution. Covered by `SkillCatalogBudgetTest`, `SkillConversationTest`,
-  `ReadSkillToolTest` and the new `ExecutionJsonTest` case.
+  so a mid-run window revision cannot re-cut a cached body) on its whole section. The intro is paid
+  for first; each entry then reserves its name and a readable part of its summary
+  (`MIN_DESCRIPTION_TOKENS`, 16 tokens), and the first entry that cannot pay that reserve ends the
+  list rather than being printed bare. The tokens the names and the short summaries leave over are
+  split by water-filling — a summary costing less than an even split keeps its full text and the
+  longer ones share the ceiling left — additionally capped at 250 characters. A window too narrow
+  for the intro and one entry renders no section at all, since the wording promised a catalog an
+  empty list would contradict. The per-entry `Entry path` line is gone; `read_skill` resolves the
+  skill by the name the catalog prints (`name` alone is enough, `path` stays for referenced
+  resources), read by `SkillFrontMatter` — the one parser both sides use. `ContextSectionSources`
+  gained the `SectionTokenBudget` component (the six-argument constructor still works and takes the
+  window the request carries), and `DefaultConversationManager` reads the frozen budget from the
+  execution. Covered by `SkillCatalogBudgetTest`, `SkillConversationTest`, `ReadSkillToolTest` and
+  the new `ExecutionJsonTest` case.
 
 - **The gateway is `call_tool` now, not `call_mcp_tool`.** One kernel tool serves both undeclared
   sources, so the old name was a lie wherever a local tool went through it: `KernelTools.CALL_TOOL`,
@@ -448,6 +452,13 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
   `argumentViolations(String)`. A record no longer exposes a mutable array, the root-level keywords
   have somewhere to live, and validation now reads the same declaration the model was shown.
 
+- `DefaultSkillResolver` reads front matter with `SkillFrontMatter` in the core module and no
+  longer needs CommonMark at runtime: `commonmark-ext-yaml-front-matter` moved to test scope in
+  `harness-runtime`, where `SkillFrontMatterAgreementTest` keeps the framework parser and the
+  extension in agreement. The `@ConditionalOnClass` gate around the default resolver is gone with
+  it, so a Skills request no longer depends on an optional parsing library being on the classpath.
+  `SkillFrontMatter` also accepts a leading byte order mark, which the extension did not.
+
 - Media modalities are registered as data. `ModelChannels(media, modalityConfigs)` and
   `ModelChannel<T>(providers, invokerFactory)` let `DefaultRequestModelInvokerFactory` look up the
   channel that serves a provider name instead of branching per modality, and `ChatAgent` resolves an
@@ -458,6 +469,17 @@ without its Skills. Covered by `SkillConfigJsonTest`, which fails if the alias i
 
 ### Fixed
 
+- The name lookup of `read_skill` could be taken down by one bad entry, and it read front matter by
+  rules of its own — a `...` end marker, a one-space indent or an escaped quote made a skill the
+  catalog listed unfindable. `SkillFrontMatter` is now the single reader of `SKILL.md` headers, and
+  an entry that cannot be read (a dead link, a file the process may not open, bytes that are not
+  UTF-8) is logged and skipped instead of failing the lookup for every other name. A `path` given
+  together with a blank `name` no longer prints an empty `name:` line.
+- `Execution.frozenContextInputTokens()` latches the window in force again when a snapshot carries a
+  frozen budget of zero or less, which used to reach `SectionTokenBudget` and throw out of the
+  context assembly, and the field is volatile like the request beside it.
+- `SectionTokenBudget.share(ratio)` rejects a share outside (0, 1] instead of quietly computing a
+  nonsense ceiling, and the fallback `DefaultTokenizer` is created once rather than per budget.
 - The "no workspace" tool error named a field that does not exist (`AgentRequest.workspace`); it now
   points at `AgentRequest.workspaceSpec`.
 - `AgentRuntimeParameters` now snapshots `attributes` at construction the same way it already

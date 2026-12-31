@@ -22,6 +22,8 @@ import com.summit.runtime.agent.AgentConfig;
 import com.summit.runtime.loop.control.InMemoryActiveExecutionRegistry;
 import com.summit.runtime.compact.RequestCompactModelResolver;
 import com.summit.runtime.model.DefaultModelGateway;
+import com.summit.runtime.skill.DefaultSkillResolver;
+import com.summit.runtime.skill.FileSystemSkillLoader;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -35,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConversationSkillConfigurationTest {
     @Test
     void compactionResolvesTheTypedRequestRevisionProvider() {
-        try (AnnotationConfigApplicationContext context = context(false)) {
+        try (AnnotationConfigApplicationContext context = context()) {
             context.register(RequestRevisionConfiguration.class);
             context.refresh();
             TextModelConfig compaction = context.getBean(RequestCompactModelResolver.class)
@@ -68,8 +70,18 @@ class ConversationSkillConfigurationTest {
     }
 
     @Test
+    void defaultResolverIsRegisteredWithoutAnyParsingDependency() {
+        try (AnnotationConfigApplicationContext context = context()) {
+            context.refresh();
+            assertInstanceOf(DefaultSkillResolver.class, context.getBean(SkillResolver.class));
+            assertInstanceOf(FileSystemSkillLoader.class, context.getBean(SkillLoader.class));
+            assertNotNull(context.getBean(ConversationManager.class));
+        }
+    }
+
+    @Test
     void customResolverReplacesDefault() {
-        try (AnnotationConfigApplicationContext context = context(false)) {
+        try (AnnotationConfigApplicationContext context = context()) {
             SkillResolver custom = path -> new SkillResume("custom", "custom format", path.toString());
             context.registerBean("customResolver", SkillResolver.class, () -> custom);
             context.refresh();
@@ -79,19 +91,8 @@ class ConversationSkillConfigurationTest {
     }
 
     @Test
-    void missingCommonMarkDoesNotBreakStartupWithoutSkillRequests() {
-        try (AnnotationConfigApplicationContext context = context(true)) {
-            context.refresh();
-            assertTrue(context.getBeansOfType(SkillResolver.class).isEmpty());
-            assertNotNull(context.getBean(ConversationManager.class));
-            assertThrows(IllegalStateException.class,
-                    () -> context.getBean(SkillLoader.class).load(new SkillConfig(List.of(Path.of("skills")))));
-        }
-    }
-
-    @Test
-    void customLoaderDoesNotRequireCommonMark() {
-        try (AnnotationConfigApplicationContext context = context(true)) {
+    void customLoaderReplacesDefault() {
+        try (AnnotationConfigApplicationContext context = context()) {
             SkillLoader custom = new SkillLoader() {
                 public SkillResolver provideSkillResolver() { return null; }
                 public List<SkillResume> load(SkillConfig config) {
@@ -105,15 +106,8 @@ class ConversationSkillConfigurationTest {
         }
     }
 
-    private AnnotationConfigApplicationContext context(boolean hideCommonMark) {
+    private AnnotationConfigApplicationContext context() {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-        if (hideCommonMark) context.setClassLoader(new ClassLoader(getClass().getClassLoader()) {
-            @Override
-            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-                if (name.startsWith("org.commonmark.")) throw new ClassNotFoundException(name);
-                return super.loadClass(name, resolve);
-            }
-        });
         context.registerBean(TokenEstimator.class, () -> new TokenEstimator() {
             public int estimateText(String text) { return 0; }
             public int estimateMessages(List<Message> messages) { return 0; }

@@ -5,6 +5,7 @@ import com.summit.core.conversation.message.ContextSectionKind;
 import com.summit.core.skill.SkillResume;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -17,13 +18,23 @@ import java.util.List;
  *
  * <p><b>How much of the library is listed.</b> The section is budgeted rather than counted: it may
  * spend {@value #BUDGET_RATIO} of the frozen context window ({@link SectionTokenBudget}) on its
- * whole body, so a wider window lists more of the library and a narrower one lists less. The names
- * are paid for first — a name is never cut, so an entry that does not fit is left out and the list
- * ends there — and what the names leave over is split evenly across the listed entries as the
- * per-description token ceiling. A description is additionally cut at
- * {@value #MAX_DESCRIPTION_LENGTH} characters, so a generous window cannot turn a summary into a
- * paragraph. Both ceilings only ever shorten a description; an entry that fits is printed as
+ * whole body, so a wider window lists more of the library and a narrower one lists less. The intro
+ * is paid for first, then the entries in catalog order: each one reserves its name and — when it
+ * declares a summary — {@value #MIN_DESCRIPTION_TOKENS} tokens of that summary, so a listed entry
+ * always arrives with enough of its summary to match the task against. The first entry that cannot
+ * pay that reserve ends the list; a name is never cut.</p>
+ *
+ * <p><b>What the names leave over.</b> The remaining tokens flow to the summaries by
+ * water-filling: a summary that costs less than an even split keeps its full text, and the tokens
+ * it does not use go to the longer ones, which all share the same ceiling. The ceiling is finally
+ * capped by {@value #MAX_DESCRIPTION_LENGTH} characters, so a generous window cannot turn a summary
+ * into a paragraph. Both ceilings only ever shorten a summary; an entry that fits is printed as
  * declared.</p>
+ *
+ * <p><b>When the window is too narrow.</b> A section that cannot afford the intro plus one entry
+ * renders nothing at all: the wording promised a catalog below it, which an empty list would
+ * contradict, and the rules it carries are about entries the model cannot see. The tool itself is
+ * still declared, and a preloaded skill still arrives in the conversation either way.</p>
  */
 public final class SkillCatalogSectionProvider implements ContextSectionProvider {
 
@@ -33,10 +44,19 @@ public final class SkillCatalogSectionProvider implements ContextSectionProvider
     /** Character ceiling of one description, whatever budget is left over. */
     static final int MAX_DESCRIPTION_LENGTH = 250;
 
+    /**
+     * Tokens an entry reserves for its description before it may be listed.
+     *
+     * <p>A summary cut below this reads as neither a sentence nor a keyword, and the model has to
+     * load the full text before acting on a summary anyway: an entry that cannot afford a readable
+     * summary is left out instead of listed bare.</p>
+     */
+    static final int MIN_DESCRIPTION_TOKENS = 16;
+
     /** Between a name and its description; counted in the entry's name cost. */
     private static final String NAME_SEPARATOR = ": ";
 
-    private static final String INTRO = "If the user names a skill, or the task clearly matches a skill's description, call `read_skill` with that skill's name before taking any task action. "
+    static final String INTRO = "If the user names a skill, or the task clearly matches a skill's description, call `read_skill` with that skill's name before taking any task action. "
             + "Load every applicable skill first, then follow its instructions in full. "
             + "The catalog below carries summaries only: never infer or act on a skill's instructions until you have loaded it. "
             + "If a skill's full text is already present in this conversation (for example, because the user invoked it directly), follow it and do not load it again. "
@@ -63,49 +83,82 @@ public final class SkillCatalogSectionProvider implements ContextSectionProvider
         // The intro belongs to the section, so it is paid for before any entry.
         int remaining = budget.share(BUDGET_RATIO) - tokenizer.countText(INTRO);
         if (remaining <= 0) {
-            return INTRO;
+            return null;
         }
-        List<SkillResume> listed = new ArrayList<>();
+        List<Entry> listed = new ArrayList<>();
         int nameTokens = 0;
+        int reservedDescription = 0;
         for (SkillResume skill : skills) {
-            int cost = tokenizer.countText(nameEntry(skill));
-            if (nameTokens + cost > remaining) {
+            Entry entry = Entry.of(skill, tokenizer);
+            int reserve = Math.min(entry.descriptionTokens(), MIN_DESCRIPTION_TOKENS);
+            if (nameTokens + reservedDescription + entry.nameTokens() + reserve > remaining) {
                 break;
             }
-            listed.add(skill);
-            nameTokens += cost;
+            listed.add(entry);
+            nameTokens += entry.nameTokens();
+            reservedDescription += reserve;
         }
         if (listed.isEmpty()) {
-            return INTRO;
+            return null;
         }
-        int descriptionTokens = (remaining - nameTokens) / listed.size();
+        int ceiling = descriptionCeiling(listed, remaining - nameTokens);
         StringBuilder body = new StringBuilder(INTRO);
-        for (SkillResume skill : listed) {
-            String description = descriptionOf(skill, descriptionTokens, tokenizer);
-            body.append(description.isEmpty() ? nameOnly(skill) : nameEntry(skill) + description);
+        for (Entry entry : listed) {
+            body.append(entry.nameOnly());
+            if (entry.description().isEmpty()) {
+                continue;
+            }
+            body.append(NAME_SEPARATOR)
+                    .append(SectionText.truncateToTokens(entry.description(), ceiling, tokenizer).strip());
         }
         return body.toString();
     }
 
-    /** One entry's name alone: the line break, the marker and the name. */
-    private static String nameOnly(SkillResume skill) {
-        return "\n- " + skill.name();
+    /**
+     * The token ceiling shared by the listed descriptions: the most a summary may spend when the
+     * tokens short summaries do not use flow on to the long ones.
+     *
+     * <p>A summary that costs no more than an even split keeps all of it, and only the longer ones
+     * share the ceiling that is left. That way no budget is dropped and no entry is favoured by
+     * being declared earlier. Every entry with a summary keeps at least
+     * {@link #MIN_DESCRIPTION_TOKENS}, because the listing reserved that much for it.</p>
+     *
+     * @param listed the listed entries, in catalog order
+     * @param pool   tokens left for descriptions once the names are paid for
+     * @return the token ceiling of one description, or {@link Integer#MAX_VALUE} when every summary fits
+     */
+    private static int descriptionCeiling(List<Entry> listed, int pool) {
+        List<Integer> costs = new ArrayList<>();
+        for (Entry entry : listed) {
+            if (entry.descriptionTokens() > 0) {
+                costs.add(entry.descriptionTokens());
+            }
+        }
+        Collections.sort(costs);
+        int left = pool;
+        int sharing = costs.size();
+        for (int cost : costs) {
+            int even = left / sharing;
+            if (cost > even) {
+                return even;
+            }
+            left -= cost;
+            sharing--;
+        }
+        return Integer.MAX_VALUE;
     }
 
-    /** What one entry's name costs: the line break, the marker, the name and the separator before a description. */
-    private static String nameEntry(SkillResume skill) {
-        return nameOnly(skill) + NAME_SEPARATOR;
-    }
+    /** One listed Skill, measured once: the name line as printed and the summary cut to its character ceiling. */
+    private record Entry(String nameOnly, String description, int nameTokens, int descriptionTokens) {
 
-    /** One entry's description inside {@code maxTokens}, or an empty string when there is none to print. */
-    private static String descriptionOf(SkillResume skill, int maxTokens, Tokenizer tokenizer) {
-        if (maxTokens <= 0) {
-            return "";
+        static Entry of(SkillResume skill, Tokenizer tokenizer) {
+            String nameOnly = "\n- " + skill.name();
+            String description = SectionText.truncateChars(skill.description(), MAX_DESCRIPTION_LENGTH);
+            if (description.isEmpty()) {
+                return new Entry(nameOnly, "", tokenizer.countText(nameOnly), 0);
+            }
+            return new Entry(nameOnly, description,
+                    tokenizer.countText(nameOnly + NAME_SEPARATOR), tokenizer.countText(description));
         }
-        String description = SectionText.truncateChars(skill.description(), MAX_DESCRIPTION_LENGTH);
-        if (description.isEmpty()) {
-            return "";
-        }
-        return SectionText.truncateToTokens(description, maxTokens, tokenizer).strip();
     }
 }

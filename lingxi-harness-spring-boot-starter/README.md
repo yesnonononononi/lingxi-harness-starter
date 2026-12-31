@@ -89,11 +89,15 @@ AgentRequest.builder()
 
 The system prompt lists skill names with summaries and explains how to load them. The catalog
 section is budgeted by token, not by entry count: it may spend one percent of the execution's
-frozen context window on its whole body, names are paid for first and the remainder becomes the
-per-description ceiling, so a wider window lists more skills and a narrower one lists less.
-`read_skill` accepts the published `name` (or an entry/resource `path`), reads the entry or
-referenced text files, and returns their containing directory for resolving further references.
-Relative paths start at the first Skill root that has
+frozen context window on its whole body. The intro is paid for first, then an entry reserves its
+name and a readable part of its summary, so a listed skill arrives with enough summary to match a
+task against and the first entry that cannot pay that reserve ends the list. What short
+summaries do not use flows to the longer ones, capped at 250 characters; a window too narrow for the
+intro and one entry renders no section at all. `read_skill` accepts the published `name` (or an
+entry/resource `path`), reads the entry or referenced text files, and returns their containing
+directory for resolving further references. The name is read with the same parser that built the
+catalog, so a listed skill stays addressable by it; one unreadable entry is skipped rather than
+failing the lookup. Relative paths start at the first Skill root that has
 the file. The default reader uses the host filesystem independently of the execution workspace and
 accepts a path that resolves inside a configured root or inside a Skill directory the scan found
 below one of them — the directory of a Skill mounted through a link — and rejects everything else,
@@ -112,10 +116,11 @@ lingxi:
 
 These are the defaults. Setting `enabled: false` removes the reader; the application should then
 omit Skill configuration from requests or provide its own reading capability. A custom
-`SkillResolver` or `SkillLoader` bean replaces metadata parsing or discovery. For custom resource
+`SkillResolver` or `SkillLoader` bean replaces metadata parsing or discovery — and with it the names
+the catalog publishes and `read_skill` resolves. The default resolver parses front matter itself and
+needs no Markdown dependency; no other bean is required for Skill requests to work. For custom resource
 storage, provide a `ToolDefinition` bean named `readSkillToolDefinition`, retaining the `read_skill`
-name and `name`/`path` arguments, to replace the reader. Missing CommonMark does not prevent plain
-requests from starting; Skill requests require a custom loader/resolver or that dependency.
+name and `name`/`path` arguments, to replace the reader.
 
 ## MCP: connect, discover and register
 

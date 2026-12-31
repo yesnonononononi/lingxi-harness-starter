@@ -142,6 +142,81 @@ class ReadSkillToolTest {
         assertFalse(read(List.of(user, bundled), "../outside.md").isSuccess());
     }
 
+    @Test
+    void resolvesANameFromTheEarlierRootWhenTwoRootsDeclareIt() throws Exception {
+        Path user = Files.createDirectories(directory.resolve("user"));
+        Path bundled = Files.createDirectories(directory.resolve("bundled"));
+        writeSkill(user.resolve("review/SKILL.md"), "---\nname: review\ndescription: user copy\n---\nuser body");
+        writeSkill(bundled.resolve("review/SKILL.md"), "---\nname: review\ndescription: bundled copy\n---\nbundled body");
+
+        ToolExecuteResult byName = readByName(List.of(user, bundled), "review");
+
+        assertTrue(byName.isSuccess(), byName.getToolOutput());
+        assertTrue(byName.getToolOutput().contains("user body"), byName.getToolOutput());
+        assertFalse(byName.getToolOutput().contains("bundled body"),
+                "the catalog lists the earlier root's Skill, so the lookup has to read that one");
+    }
+
+    @Test
+    void resolvesAMountedSkillByName() throws Exception {
+        Path root = Files.createDirectories(directory.resolve("skills"));
+        Path library = Files.createDirectories(directory.resolve("library/ego-browser"));
+        writeSkill(library.resolve("SKILL.md"), "---\nname: ego-browser\ndescription: mounted copy\n---\nego content");
+        linkDirectory(root.resolve("ego-browser"), library);
+
+        ToolExecuteResult result = readByName(List.of(root), "ego-browser");
+
+        assertTrue(result.isSuccess(), result.getToolOutput());
+        assertTrue(result.getToolOutput().contains("ego content"), result.getToolOutput());
+        assertTrue(result.getToolOutput().contains(library.toRealPath().toString()),
+                "the resource directory is the real directory the mounted entry lives in");
+    }
+
+    @Test
+    void aPathWinsOverANameAndTheNameOnlyLabelsTheResult() throws Exception {
+        Path root = Files.createDirectories(directory.resolve("skills"));
+        Path entry = root.resolve("review/SKILL.md");
+        writeSkill(entry, "---\nname: code-review\ndescription: Review source\n---\nReview checklist");
+
+        ToolExecuteResult result = tool.execute(ToolExecution.builder().executionId("test")
+                .skillConfig(new SkillConfig(List.of(root)))
+                .args(mapper.writeValueAsString(Map.of("path", entry.toString(), "name", "  code-review  ")))
+                .build());
+
+        assertTrue(result.isSuccess(), result.getToolOutput());
+        assertTrue(result.getToolOutput().startsWith("name: code-review\n"), result.getToolOutput());
+        assertTrue(result.getToolOutput().contains("Review checklist"), result.getToolOutput());
+    }
+
+    @Test
+    void readsANameOutOfAHeaderClosedWithDotsOrIndented() throws Exception {
+        Path root = Files.createDirectories(directory.resolve("skills"));
+        writeSkill(root.resolve("dotted/SKILL.md"), "---\n  name: dotted\n...\nname: in-the-body");
+
+        assertTrue(readByName(List.of(root), "dotted").isSuccess());
+        assertFalse(readByName(List.of(root), "in-the-body").isSuccess(),
+                "the closing dots end the header: what follows is body text, not a name");
+    }
+
+    @Test
+    void anUnreadableEntryCostsOnlyItselfAndNotTheNameLookup() throws Exception {
+        Path root = Files.createDirectories(directory.resolve("skills"));
+        Path broken = root.resolve("aaa-broken/SKILL.md");
+        Files.createDirectories(broken.getParent());
+        Files.write(broken, new byte[]{(byte) 0xFF, (byte) 0xFE, (byte) 0xC3});
+        writeSkill(root.resolve("zzz-review/SKILL.md"), "---\nname: review\n---\nReview checklist");
+
+        ToolExecuteResult result = readByName(List.of(root), "review");
+
+        assertTrue(result.isSuccess(), result.getToolOutput());
+        assertTrue(result.getToolOutput().contains("Review checklist"), result.getToolOutput());
+    }
+
+    private static void writeSkill(Path entry, String content) throws Exception {
+        Files.createDirectories(entry.getParent());
+        Files.writeString(entry, content);
+    }
+
     private ToolExecuteResult read(List<Path> roots, String path) throws Exception {
         return tool.execute(ToolExecution.builder().executionId("test")
                 .skillConfig(new SkillConfig(roots))

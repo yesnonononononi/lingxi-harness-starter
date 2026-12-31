@@ -12,12 +12,14 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The catalog is budgeted instead of counted: the section may spend one percent of the frozen
- * context window, the names are paid for first and what they leave over is split evenly across the
- * listed descriptions.
+ * context window, an entry is listed only when its name and a readable part of its summary fit, and
+ * the tokens the short summaries leave over flow on to the long ones.
  */
 class SkillCatalogBudgetTest {
 
@@ -25,10 +27,8 @@ class SkillCatalogBudgetTest {
 
     @Test
     void spendsOnePercentOfTheWindowAndSplitsTheRemainderAcrossTheListedDescriptions() {
-        int introTokens = introOf();
-        int nameCost = "\n- a: ".length();
         int perSkill = 20;
-        int window = 100 * (introTokens + 3 * nameCost + 3 * perSkill);
+        int window = 100 * (introTokens() + 3 * nameCost("a") + 3 * perSkill);
 
         String body = provider.render(sources(
                 List.of(skill("a", "x".repeat(500)), skill("b", "y".repeat(500)), skill("c", "z".repeat(500))), window));
@@ -40,17 +40,39 @@ class SkillCatalogBudgetTest {
     }
 
     @Test
-    void stopsListingAtTheFirstEntryWhoseNameDoesNotFit() {
-        int introTokens = introOf();
-        int nameCost = "\n- a: ".length();
-        int window = 100 * (introTokens + 2 * nameCost + 1);
+    void stopsListingAtTheFirstEntryThatCannotPayForItsNameAndSummary() {
+        int entryCost = nameCost("a") + SkillCatalogSectionProvider.MIN_DESCRIPTION_TOKENS;
+        int window = 100 * (introTokens() + 2 * entryCost);
+
+        String body = provider.render(sources(List.of(
+                skill("a", "x".repeat(400)), skill("b", "y".repeat(400)), skill("c", "z".repeat(400))), window));
+
+        assertTrue(body.contains("\n- a: " + "x".repeat(SkillCatalogSectionProvider.MIN_DESCRIPTION_TOKENS)), body);
+        assertTrue(body.contains("\n- b: " + "y".repeat(SkillCatalogSectionProvider.MIN_DESCRIPTION_TOKENS)), body);
+        assertFalse(body.contains("- c"), "an entry that cannot reserve a readable summary is left out: " + body);
+    }
+
+    @Test
+    void paysAShortSummaryOnlyWhatItDeclares() {
+        int window = 100 * (introTokens() + nameCost("a") + 1);
+
+        String body = provider.render(sources(List.of(skill("a", "x"), skill("b", "y")), window));
+
+        assertTrue(body.contains("\n- a: x"), body);
+        assertFalse(body.contains("- b"), "the reserve is what the summary costs, not the floor: " + body);
+    }
+
+    @Test
+    void flowsTheBudgetAShortSummaryDoesNotUseOnToTheLongerOnes() {
+        int pool = 40;
+        int window = 100 * (introTokens() + 2 * nameCost("a") + pool);
 
         String body = provider.render(sources(
-                List.of(skill("a", "x"), skill("b", "y"), skill("c", "z")), window));
+                List.of(skill("a", "short"), skill("b", "y".repeat(400))), window));
 
-        assertTrue(body.contains("\n- a\n"), body);
-        assertTrue(body.endsWith("\n- b"), body);
-        assertFalse(body.contains("- c"), "an entry that does not fit is left out instead of cut: " + body);
+        assertTrue(body.contains("\n- a: short"), "a short summary keeps its full text: " + body);
+        assertTrue(body.contains("\n- b: " + "y".repeat(35)),
+                "the tokens it did not use go to the longer summary: " + body);
     }
 
     @Test
@@ -62,10 +84,15 @@ class SkillCatalogBudgetTest {
     }
 
     @Test
-    void listsNothingWhenTheWindowCannotHoldTheIntro() {
-        String body = provider.render(sources(List.of(skill("a", "x")), 1_000));
+    void rendersNothingWhenTheWindowCannotHoldTheIntroAndOneEntry() {
+        int tooNarrowForTheIntro = 1_000;
+        int tooNarrowForAnEntry = 100 * (introTokens() + nameCost("a")
+                + SkillCatalogSectionProvider.MIN_DESCRIPTION_TOKENS - 1);
 
-        assertFalse(body.contains("\n- "), "a window too narrow for the section leaves no room for entries");
+        assertNull(provider.render(sources(List.of(skill("a", "x")), tooNarrowForTheIntro)),
+                "a section that cannot afford its intro promises a catalog it never prints");
+        assertNull(provider.render(sources(List.of(skill("a", "x".repeat(400))), tooNarrowForAnEntry)),
+                "no entry can reserve a readable summary, so there is nothing to list");
     }
 
     @Test
@@ -73,9 +100,24 @@ class SkillCatalogBudgetTest {
         assertEquals(2, new SectionTokenBudget(299, null).share(0.01));
     }
 
-    /** The intro alone, read back from a window that has room for nothing else: one token per character here. */
-    private int introOf() {
-        return provider.render(sources(List.of(skill("a", "x")), 1_000)).length();
+    @Test
+    void refusesAShareOutsideTheWindow() {
+        SectionTokenBudget budget = new SectionTokenBudget(1_000, null);
+
+        assertThrows(IllegalArgumentException.class, () -> budget.share(0));
+        assertThrows(IllegalArgumentException.class, () -> budget.share(-0.5));
+        assertThrows(IllegalArgumentException.class, () -> budget.share(1.5));
+        assertThrows(IllegalArgumentException.class, () -> budget.share(Double.NaN));
+    }
+
+    /** The intro the provider pays for before any entry: one token per character in this test. */
+    private int introTokens() {
+        return SkillCatalogSectionProvider.INTRO.length();
+    }
+
+    /** What one entry's printed name costs here: the line break, the marker, the name and the separator. */
+    private static int nameCost(String name) {
+        return ("\n- " + name + ": ").length();
     }
 
     private static SkillResume skill(String name, String description) {

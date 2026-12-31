@@ -2,6 +2,7 @@ package com.summit.runtime.skill;
 
 import com.summit.core.agent.AgentRequest;
 import com.summit.core.agent.ContextSpec;
+import com.summit.core.agent.ContextWindow;
 import com.summit.core.agent.Execution;
 import com.summit.core.compact.ContextAttachmentProvider;
 import com.summit.core.conf.SkillConfig;
@@ -89,6 +90,44 @@ class SkillConversationTest {
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> start(loader, new SkillConfig(List.of(root))));
         assertTrue(failure.getMessage().contains("SkillResolver"));
+    }
+
+    @Test
+    void revisingTheWindowMidRunDoesNotRecutTheCatalog() throws Exception {
+        writeSkill(root, "review", "Review source ".repeat(40));
+        DefaultConversationManager conversations = DefaultConversationManager.builder()
+                .tokenizer(new com.summit.runtime.conversation.DefaultTokenizer())
+                .contextAttachmentProvider(ContextAttachmentProvider.NONE)
+                .promptAssemblerFactory(SystemPromptAssembler::new)
+                .skillLoader(new FileSystemSkillLoader(new DefaultSkillResolver()))
+                .build();
+        ContextSpec spec = ContextSpec.builder()
+                .context(List.of(UserMessageEntity.from("review")))
+                .contextWindow(ContextWindow.builder().inputTokens(200_000).build())
+                .build();
+        Execution execution = Execution.create(AgentRequest.builder()
+                .contextSpec(spec).skillConfig(new SkillConfig(List.of(root))).build(), "test");
+
+        conversations.startConversation(execution, null, McpToolScope.EMPTY, CheckpointSaver.NONE);
+        String block = contextBlockOf(execution);
+        assertTrue(block.contains("review: Review source"), block);
+        int messages = execution.getMessages().size();
+
+        // The application moves the window mid-run: compaction judges by the new value, the catalog must not re-cut.
+        spec.setContextWindow(ContextWindow.builder().inputTokens(4_000).build());
+        conversations.startConversation(execution, null, McpToolScope.EMPTY, CheckpointSaver.NONE);
+
+        assertEquals(messages, execution.getMessages().size(),
+                "a revised window must not append another context block");
+        assertEquals(block, contextBlockOf(execution), "the catalog stays byte-identical for the whole run");
+    }
+
+    private static String contextBlockOf(Execution execution) {
+        return execution.getMessages().stream()
+                .filter(UserMessageEntity.class::isInstance)
+                .map(com.summit.core.conversation.message.Message::text)
+                .filter(text -> text.startsWith(ContextDynamicAssembler.LABEL))
+                .findFirst().orElseThrow();
     }
 
     private void writeSkill(Path root, String name, String description) throws Exception {

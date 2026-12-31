@@ -130,17 +130,15 @@ public class ConversationConfig {
         return new FileSystemSkillLoader(skillResolver.getIfAvailable());
     }
 
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnClass(name = {
-            "org.commonmark.ext.front.matter.YamlFrontMatterVisitor",
-            "org.commonmark.parser.Parser"
-    })
-    static class DefaultSkillResolverConfiguration {
-        @Bean
-        @ConditionalOnMissingBean(SkillResolver.class)
-        SkillResolver skillResolver() {
-            return new DefaultSkillResolver();
-        }
+    /**
+     * The default resolver reads the front matter with the framework's own parser, so it needs no
+     * parsing dependency of its own and never disagrees with {@code read_skill} about a name. An
+     * application that names Skills differently replaces this bean and the reader follows.
+     */
+    @Bean
+    @ConditionalOnMissingBean(SkillResolver.class)
+    SkillResolver skillResolver() {
+        return new DefaultSkillResolver();
     }
 
     @Bean

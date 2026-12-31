@@ -48,9 +48,15 @@
             <artifactId>harness-net</artifactId>
             <scope>test</scope>
         </dependency>
+        <!--
+            Test scope only: the front matter is read by SkillFrontMatter in harness-core, and
+            SkillFrontMatterAgreementTest checks that parser against the CommonMark extension from
+            which its rules were taken. The runtime itself needs no Markdown parser.
+        -->
         <dependency>
             <groupId>org.commonmark</groupId>
             <artifactId>commonmark-ext-yaml-front-matter</artifactId>
+            <scope>test</scope>
         </dependency>
         <!--
             Test-scope logging binding. Without a provider slf4j discards every log line, so a

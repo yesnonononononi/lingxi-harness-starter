@@ -18,22 +18,29 @@ import com.summit.runtime.conversation.DefaultTokenizer;
  */
 public record SectionTokenBudget(int windowTokens, Tokenizer tokenizer) {
 
+    /** The estimator used when the caller has none: it holds no state, so one instance serves every budget. */
+    private static final Tokenizer DEFAULT_TOKENIZER = new DefaultTokenizer();
+
     public SectionTokenBudget {
         if (windowTokens <= 0) {
             throw new IllegalArgumentException(
                     "A section token budget needs a positive window but got " + windowTokens);
         }
-        tokenizer = tokenizer == null ? new DefaultTokenizer() : tokenizer;
+        tokenizer = tokenizer == null ? DEFAULT_TOKENIZER : tokenizer;
     }
 
     /**
      * Whole tokens a section may spend: the given share of the frozen window, rounded down so the
      * ceiling is never exceeded by the rounding itself.
      *
-     * @param ratio share of the window the section claims, e.g. {@code 0.01} for one percent
+     * @param ratio share of the window the section claims, e.g. {@code 0.01} for one percent;
+     *              must be greater than zero and at most one
      * @return the token ceiling of that section
      */
     public int share(double ratio) {
+        if (!(ratio > 0) || ratio > 1) {
+            throw new IllegalArgumentException("A section share must be inside (0, 1] but was " + ratio);
+        }
         return (int) Math.floor(windowTokens * ratio);
     }
 }

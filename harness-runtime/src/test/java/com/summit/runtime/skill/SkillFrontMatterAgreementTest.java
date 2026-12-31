@@ -1,0 +1,69 @@
+package com.summit.runtime.skill;
+
+import com.summit.core.skill.SkillFrontMatter;
+import org.commonmark.ext.front.matter.YamlFrontMatterExtension;
+import org.commonmark.ext.front.matter.YamlFrontMatterVisitor;
+import org.commonmark.parser.Parser;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * {@link SkillFrontMatter} against the CommonMark front-matter extension its rules were written
+ * from.
+ *
+ * <p>The framework reads headers itself so the core carries no Markdown dependency, which leaves
+ * two readers of the same text: this test pins them together. A Skill the catalog offers must stay
+ * addressable by the name it was offered under, and the shape it declares that name in is whatever
+ * the extension accepted before.</p>
+ */
+class SkillFrontMatterAgreementTest {
+
+    /** Every header shape the extension understands, including the ones a Skill rarely writes. */
+    private static final List<String> CORPUS = List.of(
+            "---\nname: review\ndescription: Review source\n---\nbody",
+            "---\nname: \"quoted\"\ndescription: 'single'\n---",
+            "---\nname: \"say \\\"hi\\\" \\\\ done\"\n---",
+            "---\nname: dotted\n...\nname: in-the-body",
+            "---\nname: dotted with text\n... end\nbody",
+            "---\n  name: indented\ndescription: two spaces\n---",
+            "---\n    name: four spaces\n---",
+            "---\nname: block\ndescription: |\n  first line\n   second line\n---",
+            "---\nname: listed\ndescription:\n  - first summary\n  - second summary\n---",
+            "---\nname: first\nname: second\n---",
+            "---\nname:\n---",
+            "# heading\nname: in-the-body",
+            "---\r\nname: crlf\r\ndescription: carried\r\n---\r\n",
+            "---\nname: spaced   \n---",
+            "---\ntitle: a title\nname: named\nlicense: MIT\n---",
+            "--- yaml\nname: flagged opening\n---",
+            "---\nname: closed\n---   \nbody",
+            "---\nname: closed with text\n--- trailing\n",
+            "---\nname: block with a field after it\ndescription: |\n  note: a field ends the block\nname: second\n---",
+            "---\ndescription: no name declared\n---");
+
+    @Test
+    void readsTheSameNameAndSummaryAsTheCommonMarkExtension() {
+        for (String content : CORPUS) {
+            Map<String, List<String>> expected = commonMarkFields(content);
+            SkillFrontMatter.Fields actual = SkillFrontMatter.parse(content);
+
+            assertEquals(first(expected.get("name")), actual.name(), "name of: " + content);
+            assertEquals(first(expected.get("description")), actual.description(), "description of: " + content);
+        }
+    }
+
+    private static Map<String, List<String>> commonMarkFields(String content) {
+        YamlFrontMatterVisitor visitor = new YamlFrontMatterVisitor();
+        Parser.builder().extensions(List.of(YamlFrontMatterExtension.create())).build()
+                .parse(content).accept(visitor);
+        return visitor.getData();
+    }
+
+    private static String first(List<String> values) {
+        return values == null || values.isEmpty() ? null : values.getFirst();
+    }
+}

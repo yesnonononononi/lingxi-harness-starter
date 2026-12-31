@@ -86,6 +86,18 @@ class ExecutionJsonTest {
     }
 
     @Test
+    void aStoredBudgetThatCannotSizeASectionIsReplacedByTheWindowInForce() throws Exception {
+        Execution restored = mapper.readValue(
+                "{\"id\":\"non-positive\",\"frozenContextInputTokens\":0,"
+                        + "\"agentRequest\":{\"contextSpec\":{\"systemPrompt\":\"role\","
+                        + "\"contextWindow\":{\"inputTokens\":8000}}}}",
+                Execution.class);
+
+        assertEquals(8_000, restored.frozenContextInputTokens(),
+                "a frozen budget of zero or less cannot size a section, so the window in force latches instead");
+    }
+
+    @Test
     void restoresSnapshotsWrittenBeforeTheWindowsMovedOntoTheRequest() throws Exception {
         Execution restored = mapper.readValue(
                 "{\"id\":\"legacy\",\"agentRequest\":{\"contextSpec\":{\"systemPrompt\":\"role\"}},"
