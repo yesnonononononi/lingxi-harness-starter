@@ -143,9 +143,20 @@ public class UserMessageEntity implements Message{
         return this.type;
     }
 
+    /**
+     * A user turn carrying text and images.
+     *
+     * <p>A blank text adds no {@link TextContent}: the block says nothing to the model, and the two
+     * protocol adapters disagree about it — the Anthropic one drops blank text blocks while the
+     * OpenAI one would send {@code {"type":"text","text":""}} as written. A turn with neither
+     * text nor image still keeps its single text block, so this factory never returns an empty
+     * content list.</p>
+     */
     public static UserMessageEntity from(@NonNull String text, @NonNull List<Image> images){
-        List<Content> contents = new ArrayList<>();
-        contents.add(TextContent.from(text));
+        List<Content> contents = new ArrayList<>(images.size() + 1);
+        if (images.isEmpty() || !text.isBlank()) {
+            contents.add(TextContent.from(text));
+        }
         contents.addAll(images.stream().map(ImageContent::from).toList());
         return UserMessageEntity.builder()
                 .content(contents)

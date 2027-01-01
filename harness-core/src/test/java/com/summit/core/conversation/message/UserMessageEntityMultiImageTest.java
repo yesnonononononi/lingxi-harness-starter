@@ -45,6 +45,21 @@ class UserMessageEntityMultiImageTest {
     }
 
     @Test
+    void blankTextAddsNoTextBlockOnceImagesArePresent() {
+        Image png = Image.from("cG5n", "image/png");
+        Image jpeg = Image.from("anBlZw==", "image/jpeg");
+
+        UserMessageEntity message = UserMessageEntity.from("   ", List.of(png, jpeg));
+
+        assertEquals(2, message.getContent().size());
+        assertSame(png, assertInstanceOf(ImageContent.class, message.getContent().get(0)).getImage());
+        assertSame(jpeg, assertInstanceOf(ImageContent.class, message.getContent().get(1)).getImage());
+        assertEquals("", message.text());
+        assertEquals(1, UserMessageEntity.from("   ", List.of()).getContent().size(),
+                "a blank text still owns its block when no image can stand for the turn");
+    }
+
+    @Test
     void rejectsNullImageList() {
         assertThrows(NullPointerException.class, () -> UserMessageEntity.from("text", (List<Image>) null));
     }
