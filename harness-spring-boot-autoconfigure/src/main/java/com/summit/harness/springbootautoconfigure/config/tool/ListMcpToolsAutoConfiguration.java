@@ -39,21 +39,18 @@ public class ListMcpToolsAutoConfiguration {
                 .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
                 .hasSideEffects(false)
                 .description("""
-                        List the tools a connected MCP server contributed to this run, by name and description.
-                        The system prompt shows one line per MCP server with how many tools it has; call this with
-                        that server's name to see which tools they are. A server with more tools than one window can
-                        hold is listed in successive windows: pass start and end to read a later one, and keep calling
-                        while the result's hasMore is true. Returns no parameter schema: use search_tool for
-                        the schema of a tool you have picked, then call_tool to call it. Omitting the name
-                        lists the tools of every connected server.
+                        List the tools a connected MCP server contributed to this run, by name and description. A
+                        server with more tools than one window can hold is listed in successive windows: pass
+                        start and end and keep calling while the result's hasMore is true. No parameter schemas
+                        here: use search_tool for a picked tool's schema, then call_tool to call it.
                         """)
                 .parametersJsonSchema("""
                         {
                           "type": "object",
                           "properties": {
-                            "mcpName": {"type": "string", "description": "Name of the MCP server to list, as shown in the system prompt's MCP section. Optional; omit to list every connected server."},
-                            "start": {"type": "integer", "minimum": 0, "description": "First tool index to read, zero-based, in name order. Optional; defaults to 0. Use it to read past the first window."},
-                            "end": {"type": "integer", "minimum": 0, "description": "Index one past the last tool to read; the range [start, end) is returned. Optional; defaults to start plus the default window size. A range wider than the cap is narrowed to it."}
+                            "mcpName": {"type": "string", "description": "MCP server to list, as named in the system prompt's MCP section. Omit to list every connected server."},
+                            "start": {"type": "integer", "minimum": 0, "description": "First tool index to read, zero-based, in name order. Defaults to 0."},
+                            "end": {"type": "integer", "minimum": 0, "description": "Index one past the last tool to read: [start, end). Defaults to start plus the window size; a wider range is narrowed to the cap."}
                           }
                         }
                         """)

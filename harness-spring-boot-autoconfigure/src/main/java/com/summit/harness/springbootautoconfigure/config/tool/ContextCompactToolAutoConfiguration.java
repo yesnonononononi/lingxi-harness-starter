@@ -44,9 +44,8 @@ public class ContextCompactToolAutoConfiguration {
                 .id(name)
                 .name(name)
                 .description("""
-                        Context compression tool. Call this tool when the conversation has accumulated too much content and you need to summarize the history to free up context.
-                        The 'context' parameter is required and must contain the full conversation history (as a JSON string of messages) that needs to be compressed.
-
+                        Compress the conversation: summarize the accumulated history to free up context. Call it
+                        when the history no longer fits; `context` carries the messages to compress.
                         """)
                 .parametersJsonSchema("""
                         {

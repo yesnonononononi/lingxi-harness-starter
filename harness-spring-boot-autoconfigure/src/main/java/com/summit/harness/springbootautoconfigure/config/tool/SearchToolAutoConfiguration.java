@@ -55,33 +55,27 @@ public class SearchToolAutoConfiguration {
                 .concurrentPolicy(ConcurrentPolicy.CONCURRENT)
                 .hasSideEffects(false)
                 .description("""
-                        Look up the tools callable in this run and return their names, descriptions and
-                        parameter schemas. Tools this run does not declare — remote (MCP) tools of a connected
-                        server and local tools disclosed on demand — are never declared as tools of their own:
-                        search for one or more here to get their schemas, then call them through call_tool with
-                        those exact names. Pass `keyword` for a single lookup or `keywords` (up to %d terms) to
-                        batch-fetch multiple tools in one call; hits are deduplicated and ranked by name
-                        relevance. Pass `scope` as an array to search only part of the sources: `"local"` for
-                        this run's own tools, `"mcp:<serverName>"` for one connected server, several entries
-                        to search them together. Omitting keyword, keywords and scope lists every callable
-                        tool; each hit carries `gateway` when it must be called through that entry, and omits
-                        it when the tool is declared and callable directly.
-                        """.formatted(SearchToolExecutor.MAX_KEYWORDS))
+                        Look up the tools callable in this run: names, descriptions and parameter schemas. A tool
+                        this run never declared — a remote (MCP) tool or a local tool disclosed on demand — is
+                        reachable only this way: find it here, then call it through call_tool with that exact
+                        name. Omitting keyword, keywords and scope lists every callable tool; a hit carries
+                        `gateway` when it must be called through that entry.
+                        """)
                 .parametersJsonSchema("""
                         {
                           "type": "object",
                           "properties": {
-                            "keyword": {"type": "string", "description": "Single fuzzy keyword matched against tool name and description. Optional; omit both keyword and keywords to list all callable tools in scope."},
+                            "keyword": {"type": "string", "description": "One fuzzy keyword matched against tool name and description."},
                             "keywords": {
                               "type": "array",
                               "items": {"type": "string"},
                               "maxItems": %d,
-                              "description": "Batch of up to %d fuzzy keywords to look up multiple tools in one call. Results are merged, deduplicated, and ranked by name relevance."
+                              "description": "Up to %d fuzzy keywords looked up in one call; merged, deduplicated, ranked by name relevance."
                             },
                             "scope": {
                               "type": "array",
                               "items": {"type": "string"},
-                              "description": "Sources to search instead of every one: `local` for this run's own tools, including the ones disclosed on demand, or `mcp:<serverName>` for one connected MCP server. Several entries search their union. An entry naming no such source returns no hits together with the names that exist in `servers`."
+                              "description": "Sources to search: `local` (this run's own tools, including the ones disclosed on demand), `mcp:<serverName>` for one connected server, or several entries (their union). An unknown source returns no hits plus the names that exist in `servers`."
                             }
                           }
                         }

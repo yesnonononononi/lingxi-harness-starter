@@ -47,18 +47,16 @@ public class CallToolAutoConfiguration {
                 .hasSideEffects(true)
                 .description("""
                         Call a tool this run did not declare as a definition of its own: a remote (MCP) tool of a
-                        connected server, or a local tool disclosed on demand. `search_tool` returns the exact name,
-                        description and parameter schema of such a tool; pass that name as `name` and an object
-                        matching its schema as `arguments`, e.g.
-                        {"name": "the_name_search_tool_returned", "arguments": {}}. A tool declared in this run is
-                        called directly and must never be passed here.
+                        connected server, or a local tool disclosed on demand. `search_tool` returns its exact
+                        name and schema; pass that name as `name` and an object matching its schema as
+                        `arguments`. A tool declared in this run is called directly and must never be passed here.
                         """)
                 .parametersJsonSchema("""
                         {
                           "type": "object",
                           "properties": {
                             "name": {"type": "string", "description": "Exact name of the tool, as returned by search_tool."},
-                            "arguments": {"type": "object", "additionalProperties": true, "description": "Arguments of that tool, matching its parameter schema. Omit when the tool takes none."}
+                            "arguments": {"type": "object", "additionalProperties": true, "description": "Arguments matching that tool's parameter schema. Omit when it takes none."}
                           },
                           "required": ["name"]
                         }
